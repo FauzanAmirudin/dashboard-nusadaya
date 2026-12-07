@@ -30,6 +30,7 @@ import { academicCalendarRoutes } from "./routes/academic-calendar";
 import { academicGradesRouter } from "./routes/academic-grades";
 import { akademikPaRouter } from "./routes/akademik-pa";
 import { attendanceRoutes } from "./routes/attendance";
+import { auditRoutes } from "./routes/audit";
 import { coursesRoutes } from "./routes/courses";
 import { curriculumRouter } from "./routes/curriculum";
 import { dashboardRoutes } from "./routes/dashboard";
@@ -204,6 +205,7 @@ const app = new Elysia()
 	.use(attendanceRoutes)
 	.use(selfieAttendanceRoutes)
 	.use(usersRoutes)
+	.use(auditRoutes)
 	.use(coursesRoutes)
 	.use(curriculumRouter)
 	.use(regionsRoutes)

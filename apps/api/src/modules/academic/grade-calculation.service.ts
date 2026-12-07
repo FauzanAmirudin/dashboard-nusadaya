@@ -4,7 +4,6 @@ import {
 	academicData,
 	academicDocuments,
 	academicKhsTranscripts,
-	auditLogs,
 	courseEnrollments,
 	courseGrades,
 	courseMeetingAttendances,
@@ -15,6 +14,10 @@ import {
 	students,
 	users,
 } from "../../db/schema";
+import {
+	recordGradeAudit,
+	recordGraduationStatusAudit,
+} from "../../lib/audit.service";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
 
 export interface GradeItem {
@@ -988,11 +991,23 @@ export class GradeCalculationService {
 			.where(eq(courseGrades.studentId, studentId));
 
 		// Catat audit log
-		await db.insert(auditLogs).values({
+		await recordGradeAudit({
 			userId: validPublisherId,
+			studentId,
+			panel: "akademik",
 			action: "PUBLISH_KHS",
 			entity: "student",
 			entityId: studentId,
+			targetLabel: `KHS Resmi Semester ${semester} (${docNumber})`,
+			afterData: {
+				documentNumber: docNumber,
+				semester,
+				gpa: summary.gpaDisplay,
+				totalSks: summary.totalSksTaken,
+				utsStatus: summary.utsStatus,
+				uasStatus: summary.uasStatus,
+			},
+			summary: `Menerbitkan KHS Resmi Semester ${semester} (${docNumber}, IPK ${summary.gpaDisplay})`,
 			details: {
 				documentNumber: docNumber,
 				semester,
@@ -1119,11 +1134,23 @@ export class GradeCalculationService {
 			.where(eq(courseGrades.studentId, studentId));
 
 		// Catat ke audit log
-		await db.insert(auditLogs).values({
+		await recordGraduationStatusAudit({
 			userId: validAdminId,
+			studentId,
+			panel: "akademik",
 			action: "SYNC_KHS_TO_MAGANG",
 			entity: "student",
 			entityId: studentId,
+			targetLabel: `Sinkronisasi KHS/Transkrip ke Magang — ${student.name}`,
+			afterData: {
+				nim: student.nim,
+				gpa: summary.gpaDisplay,
+				totalSks: summary.totalSksTaken,
+				praPasporKhs: true,
+				praPasporKrs: true,
+				praPasporTranskrip: true,
+			},
+			summary: `Menyinkronkan KHS & Transkrip (IPK ${summary.gpaDisplay}) ke panel Magang`,
 			details: {
 				nim: student.nim,
 				gpa: summary.gpaDisplay,

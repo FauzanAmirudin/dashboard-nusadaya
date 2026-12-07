@@ -22,11 +22,15 @@ import {
 	students,
 	users,
 } from "../db/schema";
+import { computeObjectDiff, recordGradeAudit } from "../lib/audit.service";
 import { cacheInvalidatePattern } from "../lib/cache";
 import { hasRole } from "../lib/permissions";
+import { notifyAfterMutation } from "../lib/realtime";
 import { GradeCalculationService } from "../modules/academic/grade-calculation.service";
 
 export const attendanceRoutes = new Elysia({ prefix: "/attendance" })
+	// Presensi berubah: layar KHS/CRM yang terbuka ikut diperbarui
+	.onAfterResponse(notifyAfterMutation("attendance"))
 	.onAfterResponse(async ({ request, set }) => {
 		if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
 			const status = typeof set.status === "number" ? set.status : 200;
@@ -673,10 +677,15 @@ export const attendanceRoutes = new Elysia({ prefix: "/attendance" })
 	})
 	.patch(
 		"/mahasiswa/:studentId/mata-kuliah/:courseGradeId",
-		async ({ params, body }) => {
+		async ({ params, body, user, request }: any) => {
 			const studentId = parseInt(params.studentId, 10);
 			const courseGradeId = parseInt(params.courseGradeId, 10);
 			const payload = body as any;
+
+			const prevGrade = await db.query.courseGrades.findFirst({
+				where: eq(courseGrades.id, courseGradeId),
+			});
+
 			const updateData: any = { updatedAt: new Date() };
 
 			if (payload.attendancePresent !== undefined)
@@ -725,12 +734,46 @@ export const attendanceRoutes = new Elysia({ prefix: "/attendance" })
 				);
 			}
 
-			return { success: true, data: result[0] };
+			const refreshedGrade = await db.query.courseGrades.findFirst({
+				where: eq(courseGrades.id, courseGradeId),
+			});
+			const diff = computeObjectDiff(
+				prevGrade as unknown as Record<string, unknown>,
+				(refreshedGrade || result[0] || updateData) as unknown as Record<
+					string,
+					unknown
+				>,
+				[
+					"practicalScore",
+					"theoryScore",
+					"finalScore",
+					"grade",
+					"attitudeNote",
+					"attendancePresent",
+				],
+			);
+			if (diff.changed && user) {
+				await recordGradeAudit({
+					user,
+					studentId,
+					panel: "akademik",
+					action: "COURSE_GRADE_UPDATED",
+					entity: "course_grade",
+					entityId: courseGradeId,
+					targetLabel: `${prevGrade?.courseCode || `MK #${courseGradeId}`} — ${prevGrade?.courseName || ""}`,
+					beforeData: diff.beforeData,
+					afterData: diff.afterData,
+					summary: `Memperbarui nilai MK ${prevGrade?.courseCode || `#${courseGradeId}`}: ${diff.changedKeys.join(", ")}`,
+					request,
+				});
+			}
+
+			return { success: true, data: refreshedGrade || result[0] };
 		},
 	)
 	.patch(
 		"/mahasiswa/:studentId/mata-kuliah-meeting/:courseId/:meetingId",
-		async ({ params, body, set }) => {
+		async ({ params, body, set, user, request }: any) => {
 			const studentId = parseInt(params.studentId, 10);
 			const courseId = parseInt(params.courseId, 10);
 			const meetingId = parseInt(params.meetingId, 10);
@@ -746,6 +789,7 @@ export const attendanceRoutes = new Elysia({ prefix: "/attendance" })
 					eq(courseMeetings.id, meetingId),
 					eq(courseMeetings.courseId, courseId),
 				),
+				with: { course: true },
 			});
 
 			if (!meeting) {
@@ -803,6 +847,38 @@ export const attendanceRoutes = new Elysia({ prefix: "/attendance" })
 					notes: notes || null,
 					theoryScore: theoryScore ?? null,
 					practicalScore: practicalScore ?? null,
+				});
+			}
+
+			const nextTheory =
+				theoryScore !== undefined
+					? theoryScore
+					: (existing?.theoryScore ?? null);
+			const nextPractical =
+				practicalScore !== undefined
+					? practicalScore
+					: (existing?.practicalScore ?? null);
+			const scoreDiff = computeObjectDiff(
+				{
+					theoryScore: existing?.theoryScore ?? null,
+					practicalScore: existing?.practicalScore ?? null,
+				},
+				{ theoryScore: nextTheory, practicalScore: nextPractical },
+				["theoryScore", "practicalScore"],
+			);
+			if (scoreDiff.changed && user) {
+				await recordGradeAudit({
+					user,
+					studentId,
+					panel: "akademik",
+					action: "MEETING_SCORE_UPDATED",
+					entity: "course_meeting_attendance",
+					entityId: meetingId,
+					targetLabel: `${meeting.course?.code || `MK #${courseId}`} • ${meeting.meetingLabel || `Pertemuan ${meeting.meetingNumber}`}`,
+					beforeData: scoreDiff.beforeData,
+					afterData: scoreDiff.afterData,
+					summary: `Mengubah nilai sesi ${meeting.meetingLabel || `Pertemuan #${meeting.meetingNumber}`} (${meeting.course?.name || `Course #${courseId}`})`,
+					request,
 				});
 			}
 
@@ -3229,18 +3305,15 @@ export async function syncAttendanceAggregate(studentId: number) {
 	if (existingCrm) {
 		const totalPractice = finalOdsTotal + finalPramagangTotal;
 		const presentPractice = finalOdsHadir + finalPramagangHadir;
-		if (totalPractice > 0 || presentPractice > 0) {
+		// Ikuti hasil hitung terbaru agar koreksi presensi (mis. presensi salah
+		// dihapus) ikut menurunkan angka. Bila belum ada sesi presensi sama
+		// sekali, angka lama (isian manual sebelum modul presensi) dibiarkan.
+		if (totalPractice > 0) {
 			await db
 				.update(crmData)
 				.set({
-					practiceDaysTotal: Math.max(
-						existingCrm.practiceDaysTotal || 0,
-						totalPractice,
-					),
-					practiceDaysPresent: Math.max(
-						existingCrm.practiceDaysPresent || 0,
-						presentPractice,
-					),
+					practiceDaysTotal: totalPractice,
+					practiceDaysPresent: Math.min(presentPractice, totalPractice),
 					updatedAt: new Date(),
 				})
 				.where(eq(crmData.studentId, studentId));

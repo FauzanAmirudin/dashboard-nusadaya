@@ -1,4 +1,5 @@
 import { Elysia } from "elysia";
+import { recordFileAudit } from "../../../lib/audit.service";
 import { fileService } from "../service/file.service";
 
 /**
@@ -37,6 +38,26 @@ export const deleteRoute = new Elysia().delete(
 			}
 
 			await fileService.deleteFile(params.id);
+
+			await recordFileAudit({
+				user,
+				studentId: record.studentId ?? null,
+				panel: record.panel ?? record.category ?? "system",
+				action: "FILE_DELETED",
+				entity: "file",
+				entityId: record.studentId ?? null,
+				targetLabel: `${record.originalName} (${record.panel || record.category}${record.documentKey ? ` / ${record.documentKey}` : ""})`,
+				beforeData: {
+					fileId: record.id,
+					fileName: record.originalName,
+					documentKey: record.documentKey,
+					panel: record.panel,
+					category: record.category,
+				},
+				afterData: null,
+				summary: `Menghapus file "${record.originalName}"`,
+				request: context.request,
+			});
 
 			return { success: true, message: "File berhasil dihapus" };
 		} catch (err) {

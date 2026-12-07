@@ -9,6 +9,7 @@ import {
 	students,
 	users,
 } from "../../db/schema";
+import { recordFileAudit, recordGradeAudit } from "../../lib/audit.service";
 import { resolveLegacyUploadsPath } from "../../lib/paths";
 import { hasRole } from "../../lib/permissions";
 import { fileService } from "../../modules/file/service/file.service";
@@ -220,6 +221,36 @@ export const departureAssessmentRoutes = new Elysia()
 				},
 			});
 
+			const prevScore = existing?.score ?? null;
+			const nextScore = updated?.score ?? null;
+			if (
+				prevScore !== nextScore ||
+				(notes !== undefined && notes !== existing?.notes)
+			) {
+				await recordGradeAudit({
+					user,
+					studentId: id,
+					panel: "akademik",
+					action: "DEPARTURE_ASSESSMENT_UPDATED",
+					entity: "departure_assessment",
+					entityId: id,
+					targetLabel: "Nilai Assessment Keberangkatan",
+					beforeData: {
+						score: prevScore,
+						notes: existing?.notes ?? null,
+						status: existing?.status ?? null,
+					},
+					afterData: {
+						score: nextScore,
+						notes: updated?.notes ?? null,
+						status: updated?.status ?? newStatus,
+					},
+					reason: notes ?? null,
+					summary: `Memperbarui nilai assessment keberangkatan${prevScore !== nextScore ? ` (${prevScore ?? "-"} → ${nextScore ?? "-"})` : ""}`,
+					request: context.request,
+				});
+			}
+
 			return { success: true, data: updated };
 		},
 		{
@@ -342,6 +373,29 @@ export const departureAssessmentRoutes = new Elysia()
 			const updated = await db.query.departureAssessments.findFirst({
 				where: eq(departureAssessments.studentId, id),
 				with: { assessedByUser: { columns: { fullName: true } } },
+			});
+
+			await recordFileAudit({
+				user,
+				studentId: id,
+				panel: "akademik",
+				action: "DOCUMENT_UPLOADED",
+				entity: "departure_assessment",
+				entityId: id,
+				targetLabel: `PDF Assessment Keberangkatan — ${file.name}`,
+				beforeData: existing?.resultFileUrl
+					? {
+							resultFileUrl: existing.resultFileUrl,
+							resultFileName: existing.resultFileName,
+						}
+					: null,
+				afterData: {
+					resultFileUrl: relativeUrl,
+					resultFileName: file.name,
+					resultFileSize: file.size,
+				},
+				summary: `Mengunggah PDF hasil assessment keberangkatan "${file.name}"`,
+				request: context.request,
 			});
 
 			return { success: true, data: updated };
@@ -470,6 +524,23 @@ export const departureAssessmentRoutes = new Elysia()
 				updatedAt: new Date(),
 			})
 			.where(eq(departureAssessments.studentId, id));
+
+		await recordFileAudit({
+			user,
+			studentId: id,
+			panel: "akademik",
+			action: "DOCUMENT_DELETED",
+			entity: "departure_assessment",
+			entityId: id,
+			targetLabel: `PDF Assessment Keberangkatan — ${existing.resultFileName || existing.resultFileUrl}`,
+			beforeData: {
+				resultFileUrl: existing.resultFileUrl,
+				resultFileName: existing.resultFileName,
+			},
+			afterData: { resultFileUrl: null, status: newStatus },
+			summary: `Menghapus PDF hasil assessment keberangkatan "${existing.resultFileName || existing.resultFileUrl}"`,
+			request: context.request,
+		});
 
 		return { success: true, message: "File berhasil dihapus" };
 	})

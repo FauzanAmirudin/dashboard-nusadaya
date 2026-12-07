@@ -13,8 +13,10 @@ import {
 	students,
 	users,
 } from "../db/schema";
+import { computeObjectDiff, recordGradeAudit } from "../lib/audit.service";
 import { cacheInvalidatePattern } from "../lib/cache";
 import { getValidUserId, hasRole } from "../lib/permissions";
+import { notifyAfterMutation } from "../lib/realtime";
 import {
 	checkStudentScheduleConflict,
 	getActiveAcademicTerm,
@@ -461,6 +463,8 @@ async function computeDosenRekap({
 }
 
 export const coursesRoutes = new Elysia({ prefix: "/courses" })
+	// Nilai & presensi kelas berubah: layar KHS/CRM yang terbuka ikut diperbarui
+	.onAfterResponse(notifyAfterMutation("courses"))
 	.onAfterResponse(async ({ request, set }) => {
 		if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
 			const status = typeof set.status === "number" ? set.status : 200;
@@ -1613,14 +1617,22 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 	// ==========================================
 	.post(
 		"/:id/meetings/:meetingId/attendances",
-		async ({ params, body, user, set }) => {
+		async ({ params, body, user, set, request }) => {
 			const courseId = parseInt(params.id, 10);
 			const meetingId = parseInt(params.meetingId, 10);
 			const input = body as any;
 
-			const course = await db.query.courses.findFirst({
-				where: eq(courses.id, courseId),
-			});
+			const [course, meetingInfo, prevAttendances] = await Promise.all([
+				db.query.courses.findFirst({
+					where: eq(courses.id, courseId),
+				}),
+				db.query.courseMeetings.findFirst({
+					where: eq(courseMeetings.id, meetingId),
+				}),
+				db.query.courseMeetingAttendances.findMany({
+					where: eq(courseMeetingAttendances.meetingId, meetingId),
+				}),
+			]);
 			if (!course) {
 				set.status = 404;
 				return { success: false, message: "Course not found" };
@@ -1634,6 +1646,17 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 			) {
 				set.status = 403;
 				return { success: false, message: "Forbidden" };
+			}
+
+			const prevScoreMap = new Map<
+				number,
+				{ theoryScore: number | null; practicalScore: number | null }
+			>();
+			for (const prev of prevAttendances) {
+				prevScoreMap.set(prev.studentId, {
+					theoryScore: prev.theoryScore ?? null,
+					practicalScore: prev.practicalScore ?? null,
+				});
 			}
 
 			// Delete existing attendances for this meeting
@@ -1662,6 +1685,37 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 				}));
 
 				await db.insert(courseMeetingAttendances).values(toInsert);
+
+				// Catat audit trail hanya untuk mahasiswa yang nilainya berubah
+				for (const item of toInsert) {
+					const prev = prevScoreMap.get(item.studentId) ?? {
+						theoryScore: null,
+						practicalScore: null,
+					};
+					const diff = computeObjectDiff(
+						prev,
+						{
+							theoryScore: item.theoryScore,
+							practicalScore: item.practicalScore,
+						},
+						["theoryScore", "practicalScore"],
+					);
+					if (diff.changed) {
+						await recordGradeAudit({
+							user,
+							studentId: item.studentId,
+							panel: "akademik",
+							action: "MEETING_SCORE_UPDATED",
+							entity: "course_meeting_attendance",
+							entityId: meetingId,
+							targetLabel: `${course.code} — ${meetingInfo?.meetingLabel || `Pertemuan ${meetingInfo?.meetingNumber ?? meetingId}`}`,
+							beforeData: diff.beforeData,
+							afterData: diff.afterData,
+							summary: `Menginput/mengubah nilai sesi ${meetingInfo?.meetingLabel || `Pertemuan #${meetingInfo?.meetingNumber ?? meetingId}`} (${course.name})`,
+							request,
+						});
+					}
+				}
 
 				// Auto-synchronize aggregate scores, attendance rate, and full AKD-06 academic calculation for each affected student
 				const studentIds = Array.from(

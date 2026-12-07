@@ -988,4 +988,71 @@ export async function ensureDatabaseSchema() {
 	} catch (err) {
 		console.warn("[Database] Schema check warning:", err);
 	}
+
+	await ensurePmbSchema();
+}
+
+/**
+ * Tambahan skema Panel PMB. Dipisah agar tetap diterapkan walaupun ada
+ * pemeriksaan lain di atas yang gagal. Semua perintah hanya menambah.
+ */
+async function ensurePmbSchema() {
+	try {
+		await client.unsafe(`
+			ALTER TABLE student_health
+				ADD COLUMN IF NOT EXISTS color_blind_test TEXT,
+				ADD COLUMN IF NOT EXISTS has_tattoo BOOLEAN DEFAULT false,
+				ADD COLUMN IF NOT EXISTS has_piercing_non_standard BOOLEAN DEFAULT false,
+				ADD COLUMN IF NOT EXISTS has_major_surgery_history BOOLEAN DEFAULT false,
+				ADD COLUMN IF NOT EXISTS has_chronic_disease BOOLEAN DEFAULT false,
+				ADD COLUMN IF NOT EXISTS mcu_consent_agreed BOOLEAN DEFAULT false;
+
+			ALTER TABLE pmb_form_tokens ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMP;
+
+			CREATE TABLE IF NOT EXISTS pmb_form_response_revisions (
+				id SERIAL PRIMARY KEY,
+				response_id INTEGER NOT NULL,
+				token_id INTEGER,
+				snapshot JSONB NOT NULL,
+				rejection_notes TEXT,
+				rejected_fields JSONB,
+				created_at TIMESTAMP NOT NULL DEFAULT now()
+			);
+			CREATE INDEX IF NOT EXISTS idx_pmb_form_response_revisions_response
+				ON pmb_form_response_revisions(response_id);
+
+			CREATE TABLE IF NOT EXISTS pmb_checklist_history (
+				id SERIAL PRIMARY KEY,
+				student_id INTEGER NOT NULL,
+				field TEXT NOT NULL,
+				value BOOLEAN NOT NULL,
+				source TEXT NOT NULL,
+				changed_by INTEGER,
+				changed_at TIMESTAMP NOT NULL DEFAULT now()
+			);
+			CREATE INDEX IF NOT EXISTS idx_pmb_checklist_history_student
+				ON pmb_checklist_history(student_id);
+
+			-- N10: versi lama menurunkan status ACC menjadi AMAN saat berkas
+			-- opsional dicentang. Hanya status yang dibetulkan; is_acc tidak disentuh.
+			CREATE TABLE IF NOT EXISTS app_migrations (
+				name TEXT PRIMARY KEY,
+				applied_at TIMESTAMP NOT NULL DEFAULT now()
+			);
+			DO $$
+			BEGIN
+				IF NOT EXISTS (SELECT 1 FROM app_migrations WHERE name = 'pmb_status_acc_v1') THEN
+					UPDATE pmb_data SET status = 'ACC'
+					WHERE is_acc AND status IS DISTINCT FROM 'ACC'
+						AND form_received AND data_inputted AND initial_follow_up
+						AND pas_foto AND doc_ktp AND doc_kk AND doc_cv AND doc_ijazah
+						AND doc_transkrip AND doc_passport_depan AND doc_skbm
+						AND doc_pre_mcu AND doc_sla;
+					INSERT INTO app_migrations(name) VALUES ('pmb_status_acc_v1');
+				END IF;
+			END $$;
+		`);
+	} catch (err) {
+		console.warn("[Database] PMB schema check warning:", err);
+	}
 }

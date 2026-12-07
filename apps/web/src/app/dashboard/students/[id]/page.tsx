@@ -75,6 +75,13 @@ const StatusPanel = dynamic(
 	() => import("@/components/panels/StatusPanel").then((m) => m.StatusPanel),
 	{ loading: () => <PanelSkeleton title="Status Mahasiswa" /> },
 );
+const AuditTrailTable = dynamic(
+	() =>
+		import("@/components/security/AuditTrailTable").then(
+			(m) => m.AuditTrailTable,
+		),
+	{ loading: () => <PanelSkeleton title="Riwayat Audit" /> },
+);
 
 import { AvatarPersonFallback } from "@/components/ui/AvatarPersonFallback";
 import {
@@ -99,6 +106,7 @@ import { PeminatanBadge } from "@/components/ui/PeminatanBadge";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { useRealtime } from "@/hooks/useRealtime";
 import { useStudentDetail } from "@/hooks/useStudentsList";
 import { api } from "@/lib/eden";
 import { hasRole, useAuthStore } from "@/store";
@@ -227,6 +235,21 @@ const NAV_LINKS = [
 			"dosen",
 		],
 	},
+	{
+		id: "audit",
+		label: "Riwayat Audit",
+		roles: [
+			"superadmin",
+			"akademik",
+			"evaluator",
+			"pmb",
+			"crm",
+			"finance",
+			"pa",
+			"magang",
+			"dosen",
+		],
+	},
 ];
 
 function normalizeTabId(raw: string | null | undefined): string | null {
@@ -253,6 +276,8 @@ function normalizeTabId(raw: string | null | undefined): string | null {
 	)
 		return "final-decision";
 	if (lower === "catatan" || lower === "catatan-internal") return "catatan";
+	if (lower === "audit" || lower === "riwayat" || lower === "audit-trail")
+		return "audit";
 	return lower;
 }
 
@@ -384,6 +409,12 @@ function StudentDetailContent() {
 		queryClient.invalidateQueries({ queryKey: ["finance-projections"] });
 		queryClient.invalidateQueries({ queryKey: ["students-list"] });
 	}, [refetchQuery, queryClient]);
+
+	// Hanya saat Panel PMB terbuka: panel lain punya form yang tidak boleh tertimpa
+	useRealtime(() => refetchQuery(), {
+		studentId: params.id as string,
+		enabled: (activeTab || requestedTab) === "pmb",
+	});
 
 	const handleCrmProgressChange = useCallback(
 		(completed: number, total: number) => {
@@ -1139,6 +1170,8 @@ function StudentDetailContent() {
 									/>
 								) : currentLink.id === "catatan" ? (
 									<CatatanPanel studentId={s.id} />
+								) : currentLink.id === "audit" ? (
+									<AuditTrailTable studentId={s.id} />
 								) : (
 									<Card className="bg-white border-slate-200 shadow-sm">
 										<CardHeader className="border-b border-slate-200 pb-4">

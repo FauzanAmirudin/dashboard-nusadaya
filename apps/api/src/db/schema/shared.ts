@@ -144,6 +144,13 @@ export const studentHealth = pgTable(
 		hasSurgery: boolean("has_surgery").default(false),
 		surgeryType: text("surgery_type"),
 		surgeryYear: integer("surgery_year"),
+		// Pra-MCU yang diisi mahasiswa di formulir PMB
+		colorBlindTest: text("color_blind_test"),
+		hasTattoo: boolean("has_tattoo").default(false),
+		hasPiercingNonStandard: boolean("has_piercing_non_standard").default(false),
+		hasMajorSurgeryHistory: boolean("has_major_surgery_history").default(false),
+		hasChronicDisease: boolean("has_chronic_disease").default(false),
+		mcuConsentAgreed: boolean("mcu_consent_agreed").default(false),
 		updatedAt: timestamp("updated_at").defaultNow().notNull(),
 	},
 	(t) => [index("idx_student_health_student_id").on(t.studentId)],

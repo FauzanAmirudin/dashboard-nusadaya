@@ -38,6 +38,12 @@ import {
 	vocabLogs,
 	weeklyEvents,
 } from "../../db/schema";
+import {
+	computeObjectDiff,
+	recordFileAudit,
+	recordGradeAudit,
+	recordGraduationStatusAudit,
+} from "../../lib/audit.service";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
 import { hasRole } from "../../lib/permissions";
 import { requireRole } from "../../middleware/rbac";
@@ -156,6 +162,41 @@ export const academicRoutes = new Elysia()
 					.where(eq(academicData.studentId, id));
 			}
 
+			const academicWatchedKeys = [
+				"pddiktiInput",
+				"attitudeIndicator",
+				"assignmentsCompleted",
+				"academicCommunication",
+				"assessmentCompleted",
+				"status",
+				"isAcc",
+			];
+			const diff = computeObjectDiff(
+				current as unknown as Record<string, unknown>,
+				{ ...(current || {}), ...cleanUpdates } as unknown as Record<
+					string,
+					unknown
+				>,
+				academicWatchedKeys.filter(
+					(k) => k === "status" || k in updates || k in cleanUpdates,
+				),
+			);
+			if (diff.changed) {
+				await recordGraduationStatusAudit({
+					user,
+					studentId: id,
+					panel: "akademik",
+					action: "ACADEMIC_INDICATOR_UPDATED",
+					entity: "academic_data",
+					entityId: id,
+					targetLabel: "Indikator Kelulusan Panel Akademik",
+					beforeData: diff.beforeData,
+					afterData: diff.afterData,
+					summary: `Memperbarui indikator kelulusan Akademik (${diff.changedKeys.join(", ")})`,
+					request: context.request,
+				});
+			}
+
 			await Promise.all([
 				cacheDel(`cache:student:${id}`),
 				cacheInvalidatePattern("cache:students:list:*"),
@@ -212,6 +253,23 @@ export const academicRoutes = new Elysia()
 			})
 			.where(eq(academicData.studentId, id));
 
+		await recordGraduationStatusAudit({
+			user,
+			studentId: id,
+			panel: "akademik",
+			action: "ACADEMIC_ACC_GRANTED",
+			entity: "academic_data",
+			entityId: id,
+			targetLabel: "Persetujuan (ACC) Panel Akademik",
+			beforeData: {
+				isAcc: Boolean(current?.isAcc),
+				status: current?.status ?? null,
+			},
+			afterData: { isAcc: true, status: "ACC" },
+			summary: "Memberikan ACC kelulusan akademik mahasiswa",
+			request: context.request,
+		});
+
 		return { success: true };
 	})
 	.delete("/:id/academic/acc", async (context) => {
@@ -253,6 +311,23 @@ export const academicRoutes = new Elysia()
 				status: fallbackStatus,
 			})
 			.where(eq(academicData.studentId, id));
+
+		await recordGraduationStatusAudit({
+			user,
+			studentId: id,
+			panel: "akademik",
+			action: "ACADEMIC_ACC_REVOKED",
+			entity: "academic_data",
+			entityId: id,
+			targetLabel: "Persetujuan (ACC) Panel Akademik",
+			beforeData: {
+				isAcc: Boolean(current?.isAcc),
+				status: current?.status ?? null,
+			},
+			afterData: { isAcc: false, status: fallbackStatus },
+			summary: `Membatalkan ACC panel Akademik (status kembali menjadi ${fallbackStatus})`,
+			request: context.request,
+		});
 
 		return { success: true };
 	})
@@ -302,10 +377,29 @@ export const academicRoutes = new Elysia()
 			return { success: false, message: "Forbidden" };
 		}
 
+		const docId = Number(params.docId);
+		const prevDoc = await db.query.academicDocuments.findFirst({
+			where: eq(academicDocuments.id, docId),
+		});
+
 		await db
 			.update(academicDocuments)
 			.set({ isVerified: true, verifiedAt: new Date(), verifiedBy: user.id })
-			.where(eq(academicDocuments.id, Number(params.docId)));
+			.where(eq(academicDocuments.id, docId));
+
+		await recordFileAudit({
+			user,
+			studentId: Number(params.id),
+			panel: "akademik",
+			action: "DOCUMENT_VERIFIED",
+			entity: "academic_document",
+			entityId: docId,
+			targetLabel: `${prevDoc?.fileName || `Doc #${docId}`} (akademik${prevDoc?.documentKey ? ` / ${prevDoc.documentKey}` : ""})`,
+			beforeData: { isVerified: Boolean(prevDoc?.isVerified) },
+			afterData: { isVerified: true, documentKey: prevDoc?.documentKey },
+			summary: `Memverifikasi berkas Akademik "${prevDoc?.fileName || `#${docId}`}"`,
+			request: context.request,
+		});
 
 		return { success: true };
 	})
@@ -329,6 +423,23 @@ export const academicRoutes = new Elysia()
 		}
 
 		await db.delete(academicDocuments).where(eq(academicDocuments.id, docId));
+		await recordFileAudit({
+			user,
+			studentId: Number(params.id),
+			panel: "akademik",
+			action: "DOCUMENT_DELETED",
+			entity: "academic_document",
+			entityId: docId,
+			targetLabel: `${doc.fileName} (akademik / ${doc.documentKey})`,
+			beforeData: {
+				documentKey: doc.documentKey,
+				fileName: doc.fileName,
+				fileUrl: doc.fileUrl,
+			},
+			afterData: null,
+			summary: `Menghapus berkas Akademik "${doc.fileName}" (${doc.documentKey})`,
+			request: context.request,
+		});
 		return { success: true };
 	})
 
@@ -409,6 +520,23 @@ export const academicRoutes = new Elysia()
 					},
 				});
 
+			await recordGradeAudit({
+				user,
+				studentId: id,
+				action: "COURSE_GRADE_ASSIGNED",
+				entity: "course_grade",
+				entityId: id,
+				targetLabel: `${input.courseCode} — ${input.courseName}`,
+				afterData: {
+					courseCode: input.courseCode,
+					courseName: input.courseName,
+					dosenId: input.dosenId,
+					hasKwu: input.hasKwu ?? false,
+				},
+				summary: `Menambahkan/memperbarui mata kuliah nilai ${input.courseCode} (${input.courseName})`,
+				request: context.request,
+			});
+
 			return { success: true };
 		},
 		{
@@ -433,7 +561,34 @@ export const academicRoutes = new Elysia()
 		}
 
 		const courseId = Number(params.courseId);
+		const prevCourse = await db.query.courseGrades.findFirst({
+			where: eq(courseGrades.id, courseId),
+		});
 		await db.delete(courseGrades).where(eq(courseGrades.id, courseId));
+
+		if (prevCourse) {
+			await recordGradeAudit({
+				user,
+				studentId: prevCourse.studentId,
+				action: "COURSE_GRADE_DELETED",
+				entity: "course_grade",
+				entityId: courseId,
+				targetLabel: `${prevCourse.courseCode} — ${prevCourse.courseName}`,
+				beforeData: {
+					courseCode: prevCourse.courseCode,
+					courseName: prevCourse.courseName,
+					practicalScore: prevCourse.practicalScore,
+					theoryScore: prevCourse.theoryScore,
+					utsScore: prevCourse.utsScore,
+					uasScore: prevCourse.uasScore,
+					finalScore: prevCourse.finalScore,
+					grade: prevCourse.grade,
+				},
+				afterData: null,
+				summary: `Menghapus entri nilai mata kuliah ${prevCourse.courseCode} (${prevCourse.courseName})`,
+				request: context.request,
+			});
+		}
 
 		return { success: true };
 	})
@@ -544,6 +699,45 @@ export const academicRoutes = new Elysia()
 					.where(eq(courseGrades.id, courseId));
 			}
 
+			const finalGradeRow = await db.query.courseGrades.findFirst({
+				where: eq(courseGrades.id, courseId),
+			});
+			const gradeDiff = computeObjectDiff(
+				current as unknown as Record<string, unknown>,
+				(finalGradeRow || updated || cleanUpdates) as unknown as Record<
+					string,
+					unknown
+				>,
+				[
+					"practicalScore",
+					"theoryScore",
+					"kwuScore",
+					"utsScore",
+					"uasScore",
+					"finalScore",
+					"grade",
+					"status",
+					"attitudeNote",
+					"attendancePresent",
+					"attendanceRate",
+					"entrepreneurScore",
+				],
+			);
+			if (gradeDiff.changed) {
+				await recordGradeAudit({
+					user,
+					studentId: id,
+					action: "COURSE_GRADE_UPDATED",
+					entity: "course_grade",
+					entityId: courseId,
+					targetLabel: `${current.courseCode} — ${current.courseName}`,
+					beforeData: gradeDiff.beforeData,
+					afterData: gradeDiff.afterData,
+					summary: `Mengubah nilai MK ${current.courseCode} (${current.courseName}): ${gradeDiff.changedKeys.join(", ")}`,
+					request: context.request,
+				});
+			}
+
 			// Recalculate GPA and sync to academic_data
 			const allGrades = await db.query.courseGrades.findMany({
 				where: eq(courseGrades.studentId, id),
@@ -622,6 +816,20 @@ export const academicRoutes = new Elysia()
 			})
 			.where(eq(courseGrades.id, courseId));
 
+		await recordGraduationStatusAudit({
+			user,
+			studentId: current.studentId,
+			panel: "akademik",
+			action: "COURSE_GRADE_ACC_GRANTED",
+			entity: "course_grade",
+			entityId: courseId,
+			targetLabel: `ACC MK ${current.courseCode} — ${current.courseName}`,
+			beforeData: { isAcc: Boolean(current.isAcc), grade: current.grade },
+			afterData: { isAcc: true, grade: current.grade },
+			summary: `Menyetujui (ACC) nilai akhir MK ${current.courseCode} (${current.courseName})`,
+			request: context.request,
+		});
+
 		return { success: true };
 	})
 	.post("/:id/course-grades/:courseId/unlock", async (context) => {
@@ -659,6 +867,20 @@ export const academicRoutes = new Elysia()
 				accBy: null,
 			})
 			.where(eq(courseGrades.id, courseId));
+
+		await recordGraduationStatusAudit({
+			user,
+			studentId: current.studentId,
+			panel: "akademik",
+			action: "COURSE_GRADE_UNLOCKED",
+			entity: "course_grade",
+			entityId: courseId,
+			targetLabel: `Buka Kunci MK ${current.courseCode} — ${current.courseName}`,
+			beforeData: { isAcc: Boolean(current.isAcc), grade: current.grade },
+			afterData: { isAcc: false, grade: current.grade },
+			summary: `Membuka kunci (Unlock) nilai MK ${current.courseCode} (${current.courseName})`,
+			request: context.request,
+		});
 
 		return { success: true };
 	})
@@ -748,6 +970,25 @@ export const academicRoutes = new Elysia()
 				.where(eq(courseGrades.id, courseId));
 		}
 
+		await recordFileAudit({
+			user,
+			studentId: id,
+			panel: "akademik",
+			action: "DOCUMENT_UPLOADED",
+			entity: "course_grade_document",
+			entityId: courseId,
+			targetLabel: `${file.name} (MK #${courseId} / ${documentKey})`,
+			afterData: {
+				courseGradeId: courseId,
+				documentKey,
+				fileName: file.name,
+				fileUrl: filePath,
+				fileSize: file.size,
+			},
+			summary: `Mengunggah berkas nilai MK "${file.name}" (${documentKey})`,
+			request: context.request,
+		});
+
 		return {
 			success: true,
 			message: "File berhasil diunggah",
@@ -811,10 +1052,29 @@ export const academicRoutes = new Elysia()
 				return { success: false, message: "Forbidden" };
 			}
 
+			const docId = Number(params.docId);
+			const prevDoc = await db.query.courseGradeDocuments.findFirst({
+				where: eq(courseGradeDocuments.id, docId),
+			});
+
 			await db
 				.update(courseGradeDocuments)
 				.set({ isVerified: true, verifiedAt: new Date(), verifiedBy: user.id })
-				.where(eq(courseGradeDocuments.id, Number(params.docId)));
+				.where(eq(courseGradeDocuments.id, docId));
+
+			await recordFileAudit({
+				user,
+				studentId: Number(params.id),
+				panel: "akademik",
+				action: "DOCUMENT_VERIFIED",
+				entity: "course_grade_document",
+				entityId: docId,
+				targetLabel: `${prevDoc?.fileName || `Doc #${docId}`} (course_grade / ${prevDoc?.documentKey || "-"})`,
+				beforeData: { isVerified: Boolean(prevDoc?.isVerified) },
+				afterData: { isVerified: true, documentKey: prevDoc?.documentKey },
+				summary: `Memverifikasi berkas MK "${prevDoc?.fileName || `#${docId}`}"`,
+				request: context.request,
+			});
 
 			return { success: true };
 		},
@@ -841,6 +1101,25 @@ export const academicRoutes = new Elysia()
 		await db
 			.delete(courseGradeDocuments)
 			.where(eq(courseGradeDocuments.id, docId));
+
+		await recordFileAudit({
+			user,
+			studentId: Number(params.id),
+			panel: "akademik",
+			action: "DOCUMENT_DELETED",
+			entity: "course_grade_document",
+			entityId: docId,
+			targetLabel: `${doc.fileName} (course_grade / ${doc.documentKey})`,
+			beforeData: {
+				documentKey: doc.documentKey,
+				fileName: doc.fileName,
+				fileUrl: doc.fileUrl,
+			},
+			afterData: null,
+			summary: `Menghapus berkas MK "${doc.fileName}" (${doc.documentKey})`,
+			request: context.request,
+		});
+
 		return { success: true };
 	})
 	.get("/:id/attitude-logs", async ({ params }) => {
@@ -873,6 +1152,22 @@ export const academicRoutes = new Elysia()
 				activenessScore: Number(input.activenessScore),
 				date: new Date(input.date),
 				notes: input.notes,
+			});
+			await recordGradeAudit({
+				user,
+				studentId: Number(params.id),
+				action: "ATTITUDE_SCORE_RECORDED",
+				entity: "academic_attitude_log",
+				entityId: Number(input.courseGradeId),
+				targetLabel: `Nilai Sikap MK #${input.courseGradeId}`,
+				afterData: {
+					courseGradeId: Number(input.courseGradeId),
+					disciplineScore: Number(input.disciplineScore),
+					activenessScore: Number(input.activenessScore),
+					notes: input.notes ?? null,
+				},
+				summary: `Mencatat nilai sikap (Disiplin: ${input.disciplineScore}, Keaktifan: ${input.activenessScore})`,
+				request: context.request,
 			});
 			return { success: true };
 		},
@@ -1028,7 +1323,9 @@ export const academicRoutes = new Elysia()
 	// AKD-06: 2. Pemicu Kalkulasi Ulang Nilai Mahasiswa
 	.post(
 		"/:id/academic/calculate-grades",
-		async ({ params, body, set }) => {
+		async (context) => {
+			const { params, body, set } = context;
+			const user = (context as any).user;
 			try {
 				const id = Number(params.id);
 				const semester = (body as any)?.semester
@@ -1038,6 +1335,25 @@ export const academicRoutes = new Elysia()
 					id,
 					semester,
 				);
+				if (user) {
+					await recordGradeAudit({
+						user,
+						studentId: id,
+						action: "CALCULATE_GRADES",
+						entity: "academic_data",
+						entityId: id,
+						targetLabel: `Kalkulasi Nilai Semester ${semester}`,
+						afterData: {
+							semester,
+							gpaDisplay: summary.gpaDisplay,
+							totalSksPassed: summary.totalSksPassed,
+							utsStatus: summary.utsStatus,
+							uasStatus: summary.uasStatus,
+						},
+						summary: `Menjalankan kalkulasi nilai Semester ${semester} (IPK ${summary.gpaDisplay}, UTS ${summary.utsStatus}, UAS ${summary.uasStatus})`,
+						request: context.request,
+					});
+				}
 				return {
 					success: true,
 					message: `Kalkulasi nilai otomatis berhasil! IPK: ${summary.gpaDisplay}, SKS Lulus: ${summary.totalSksPassed}`,
@@ -1128,9 +1444,14 @@ export const academicRoutes = new Elysia()
 		"/:id/academic/pddikti-report",
 		async (context) => {
 			const { params, body, set } = context;
+			const user = (context as any).user;
 			try {
 				const id = Number(params.id);
 				const { regNo, isReported = true } = (body as any) || {};
+				const prevAcad = await db.query.academicData.findFirst({
+					where: eq(academicData.studentId, id),
+					columns: { pddiktiReported: true, pddiktiRegNo: true },
+				});
 
 				await db
 					.update(academicData)
@@ -1142,6 +1463,30 @@ export const academicRoutes = new Elysia()
 						updatedAt: new Date(),
 					})
 					.where(eq(academicData.studentId, id));
+
+				if (user) {
+					await recordGraduationStatusAudit({
+						user,
+						studentId: id,
+						panel: "akademik",
+						action: "PDDIKTI_REPORT_UPDATED",
+						entity: "academic_data",
+						entityId: id,
+						targetLabel: "Pelaporan Feeder PDDIKTI",
+						beforeData: {
+							pddiktiReported: Boolean(prevAcad?.pddiktiReported),
+							pddiktiRegNo: prevAcad?.pddiktiRegNo ?? null,
+						},
+						afterData: {
+							pddiktiReported: isReported,
+							pddiktiRegNo: regNo || null,
+						},
+						summary: isReported
+							? `Menandai mahasiswa telah dilaporkan ke PDDIKTI${regNo ? ` (No. Reg: ${regNo})` : ""}`
+							: "Membatalkan status pelaporan PDDIKTI",
+						request: context.request,
+					});
+				}
 
 				await Promise.all([
 					cacheDel(`cache:student:${id}`),

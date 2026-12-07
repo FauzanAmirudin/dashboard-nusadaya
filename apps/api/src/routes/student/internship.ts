@@ -12,6 +12,7 @@ import {
 	students,
 	users,
 } from "../../db/schema";
+import { recordGraduationStatusAudit } from "../../lib/audit.service";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
 import { getMagangPrerequisites } from "../../lib/magang-prerequisites";
 
@@ -646,6 +647,23 @@ export const internshipRoutes = new Elysia()
 			})
 			.where(eq(internshipData.studentId, id));
 
+		await recordGraduationStatusAudit({
+			user,
+			studentId: id,
+			panel: "magang",
+			action: "INTERNSHIP_ACC_GRANTED",
+			entity: "internship_data",
+			entityId: id,
+			targetLabel: "Persetujuan (ACC) Panel Magang",
+			beforeData: {
+				isAcc: Boolean(internship.isAcc),
+				status: internship.status ?? null,
+			},
+			afterData: { isAcc: true, status: "ACC" },
+			summary: "Memberikan ACC kelayakan keberangkatan pada panel Magang",
+			request: context.request,
+		});
+
 		await Promise.all([
 			cacheDel(`cache:student:${id}`),
 			cacheInvalidatePattern("cache:students:*"),
@@ -698,6 +716,23 @@ export const internshipRoutes = new Elysia()
 				updatedAt: new Date(),
 			})
 			.where(eq(internshipData.studentId, id));
+
+		await recordGraduationStatusAudit({
+			user,
+			studentId: id,
+			panel: "magang",
+			action: "INTERNSHIP_ACC_REVOKED",
+			entity: "internship_data",
+			entityId: id,
+			targetLabel: "Persetujuan (ACC) Panel Magang",
+			beforeData: {
+				isAcc: Boolean(current?.isAcc),
+				status: current?.status ?? null,
+			},
+			afterData: { isAcc: false, status: fallbackStatus },
+			summary: `Membatalkan ACC panel Magang (status kembali menjadi ${fallbackStatus})`,
+			request: context.request,
+		});
 
 		await Promise.all([
 			cacheDel(`cache:student:${id}`),

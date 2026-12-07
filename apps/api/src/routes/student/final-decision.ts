@@ -34,6 +34,10 @@ import {
 	vocabLogs,
 	weeklyEvents,
 } from "../../db/schema";
+import {
+	recordFileAudit,
+	recordGraduationStatusAudit,
+} from "../../lib/audit.service";
 import { hasRole } from "../../lib/permissions";
 import { requireRole } from "../../middleware/rbac";
 import { fileService } from "../../modules/file/service/file.service";
@@ -172,7 +176,7 @@ export const finalDecisionRoutes = new Elysia()
 	.patch(
 		"/:id/final-decision",
 		async (context) => {
-			const { params, body, set } = context;
+			const { params, body, set, request } = context;
 			const user = (context as any).user;
 			const id = Number(params.id);
 
@@ -181,9 +185,15 @@ export const finalDecisionRoutes = new Elysia()
 				return { success: false, message: "Forbidden" };
 			}
 
-			const prevDecision = await db.query.finalDecision.findFirst({
+			let prevDecision = await db.query.finalDecision.findFirst({
 				where: eq(finalDecision.studentId, id),
 			});
+			if (!prevDecision) {
+				await db.insert(finalDecision).values({ studentId: id });
+				prevDecision = await db.query.finalDecision.findFirst({
+					where: eq(finalDecision.studentId, id),
+				});
+			}
 
 			await db
 				.update(finalDecision)
@@ -196,17 +206,35 @@ export const finalDecisionRoutes = new Elysia()
 				})
 				.where(eq(finalDecision.studentId, id));
 
-			if (prevDecision?.evaluatorDecision !== (body as any).evaluatorDecision) {
-				await db.insert(auditLogs).values({
-					userId: user.id,
+			const prevVal = prevDecision?.evaluatorDecision || "menunggu";
+			const nextVal = (body as any).evaluatorDecision;
+			if (
+				prevVal !== nextVal ||
+				(body as any).evaluatorNotes !== prevDecision?.evaluatorNotes
+			) {
+				await recordGraduationStatusAudit({
+					user,
+					studentId: id,
+					panel: "final_decision",
 					action: "UPDATE_EVALUATOR_DECISION",
 					entity: "final_decision",
 					entityId: id,
-					details: {
-						from: prevDecision?.evaluatorDecision || "menunggu",
-						to: (body as any).evaluatorDecision,
+					targetLabel: "Keputusan Final Evaluator",
+					beforeData: {
+						evaluatorDecision: prevVal,
+						evaluatorNotes: prevDecision?.evaluatorNotes ?? null,
 					},
-					createdAt: new Date(),
+					afterData: {
+						evaluatorDecision: nextVal,
+						evaluatorNotes: (body as any).evaluatorNotes ?? null,
+					},
+					reason: (body as any).evaluatorNotes ?? null,
+					summary: `Mengubah keputusan kelulusan Evaluator dari "${prevVal}" menjadi "${nextVal}"`,
+					details: {
+						from: prevVal,
+						to: nextVal,
+					},
+					request,
 				});
 			}
 
@@ -222,9 +250,15 @@ export const finalDecisionRoutes = new Elysia()
 	.patch(
 		"/:id/final-decision/director-approval",
 		async (context) => {
-			const { params, body, set } = context;
+			const { params, body, set, request } = context;
 			const user = (context as any).user;
 			const id = Number(params.id);
+			const payload = body as {
+				isApproved: boolean;
+				departureDate?: string;
+				notes?: string;
+				skDocumentUrl?: string | null;
+			};
 
 			// Hanya superadmin yang bisa melakukan director approval
 			if (user?.role !== "superadmin") {
@@ -232,31 +266,97 @@ export const finalDecisionRoutes = new Elysia()
 				return { success: false, message: "Forbidden" };
 			}
 
+			let prevRow = await db.query.finalDecision.findFirst({
+				where: eq(finalDecision.studentId, id),
+			});
+			if (!prevRow) {
+				await db.insert(finalDecision).values({ studentId: id });
+				prevRow = await db.query.finalDecision.findFirst({
+					where: eq(finalDecision.studentId, id),
+				});
+			}
+
+			const student = await db.query.students.findFirst({
+				where: eq(students.id, id),
+			});
+
+			if (payload.isApproved) {
+				if (prevRow?.evaluatorDecision !== "layak_berangkat") {
+					set.status = 400;
+					return {
+						success: false,
+						message:
+							"Mahasiswa belum dinyatakan layak berangkat oleh Evaluator",
+					};
+				}
+				if (student?.overallStatus !== "AMAN") {
+					set.status = 400;
+					return {
+						success: false,
+						message:
+							"Masih ada persyaratan divisi yang belum disetujui (TIDAK AMAN/PERLU PERHATIAN).",
+					};
+				}
+			}
+
+			const departureDate = payload.departureDate
+				? new Date(payload.departureDate)
+				: prevRow?.departureDate;
+
 			await db
 				.update(finalDecision)
 				.set({
-					isApprovedByDirector: (body as any).isApproved,
+					isApprovedByDirector: payload.isApproved,
+					departureDate,
+					notes: payload.notes !== undefined ? payload.notes : prevRow?.notes,
+					skDocumentUrl:
+						payload.skDocumentUrl !== undefined
+							? payload.skDocumentUrl
+							: prevRow?.skDocumentUrl,
 					updatedAt: new Date(),
 				})
 				.where(eq(finalDecision.studentId, id));
 
-			// Catat di audit log
-			await db.insert(auditLogs).values({
-				userId: user.id,
-				action: (body as any).isApproved
+			await recordGraduationStatusAudit({
+				user,
+				studentId: id,
+				panel: "final_decision",
+				action: payload.isApproved
 					? "DIRECTOR_APPROVED"
 					: "DIRECTOR_APPROVAL_REVOKED",
 				entity: "final_decision",
 				entityId: id,
-				details: null,
-				createdAt: new Date(),
+				targetLabel: `Persetujuan Direktur — ${student?.name || `#${id}`}`,
+				beforeData: {
+					isApprovedByDirector: Boolean(prevRow?.isApprovedByDirector),
+					departureDate: prevRow?.departureDate ?? null,
+				},
+				afterData: {
+					isApprovedByDirector: payload.isApproved,
+					departureDate: departureDate ?? null,
+					skDocumentUrl:
+						payload.skDocumentUrl !== undefined
+							? payload.skDocumentUrl
+							: (prevRow?.skDocumentUrl ?? null),
+				},
+				reason: payload.notes ?? null,
+				summary: payload.isApproved
+					? `Memberikan Persetujuan Akhir Direktur untuk ${student?.name || `#${id}`}`
+					: `Mencabut Persetujuan Akhir Direktur untuk ${student?.name || `#${id}`}`,
+				request,
 			});
 
-			return { success: true };
+			return {
+				success: true,
+				message: "Persetujuan direktur berhasil diperbarui",
+			};
 		},
 		{
 			body: t.Object({
 				isApproved: t.Boolean(),
+				departureDate: t.Optional(t.String()),
+				notes: t.Optional(t.String()),
+				skDocumentUrl: t.Optional(t.Union([t.String(), t.Null()])),
 			}),
 		},
 	)
@@ -360,6 +460,26 @@ export const finalDecisionRoutes = new Elysia()
 				})
 				.where(eq(finalDecision.studentId, studentId));
 
+			await recordFileAudit({
+				user,
+				studentId,
+				panel: "final_decision",
+				action: "SK_DIREKTUR_UPLOADED",
+				entity: "final_decision",
+				entityId: studentId,
+				targetLabel: `SK Direktur — ${file.name}`,
+				beforeData: row?.skDocumentUrl
+					? { skDocumentUrl: row.skDocumentUrl }
+					: null,
+				afterData: {
+					skDocumentUrl: fileUrl,
+					fileName: file.name,
+					fileSize: file.size,
+				},
+				summary: `Mengunggah dokumen SK Direktur "${file.name}"`,
+				request: context.request,
+			});
+
 			return {
 				success: true,
 				message: "SK Direktur berhasil diunggah",
@@ -375,12 +495,15 @@ export const finalDecisionRoutes = new Elysia()
 	)
 	.delete(
 		"/:id/final-decision/sk-document",
-		async ({ params, set, user }: any) => {
+		async ({ params, set, user, request }: any) => {
 			if (user?.role !== "superadmin") {
 				set.status = 403;
 				return { success: false, message: "Forbidden" };
 			}
 			const studentId = Number(params.id);
+			const prevRow = await db.query.finalDecision.findFirst({
+				where: eq(finalDecision.studentId, studentId),
+			});
 
 			await db
 				.update(finalDecision)
@@ -389,6 +512,22 @@ export const finalDecisionRoutes = new Elysia()
 					updatedAt: new Date(),
 				})
 				.where(eq(finalDecision.studentId, studentId));
+
+			await recordFileAudit({
+				user,
+				studentId,
+				panel: "final_decision",
+				action: "SK_DIREKTUR_DELETED",
+				entity: "final_decision",
+				entityId: studentId,
+				targetLabel: "SK Direktur",
+				beforeData: prevRow?.skDocumentUrl
+					? { skDocumentUrl: prevRow.skDocumentUrl }
+					: null,
+				afterData: { skDocumentUrl: null },
+				summary: "Menghapus dokumen SK Direktur",
+				request,
+			});
 
 			return { success: true, message: "SK Direktur berhasil dihapus" };
 		},

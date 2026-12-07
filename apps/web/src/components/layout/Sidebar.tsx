@@ -11,6 +11,7 @@ import {
 	DatabaseBackup,
 	GraduationCap,
 	HeartHandshake,
+	History,
 	LayoutDashboard,
 	LogOut,
 	PhoneCall,
@@ -243,6 +244,12 @@ const SIDEBAR_ITEMS: SidebarItem[] = [
 		label: "Standar Biaya Program",
 		href: "/dashboard/settings/program-fees",
 		roles: ["superadmin"],
+	},
+	{
+		icon: History,
+		label: "Audit Trail",
+		href: "/dashboard/audit-trail",
+		roles: ["superadmin", "akademik", "evaluator"],
 	},
 	{
 		icon: DatabaseBackup,
