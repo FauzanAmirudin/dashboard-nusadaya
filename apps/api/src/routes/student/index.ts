@@ -1,5 +1,6 @@
 import { Elysia } from "elysia";
 import { cacheInvalidatePattern } from "../../lib/cache";
+import { notifyFromStudentUrl } from "../../lib/realtime";
 import { academicRoutes } from "./academic";
 import { coreRoutes } from "./core";
 import { crmRoutes } from "./crm";
@@ -24,6 +25,8 @@ export const studentsRouter = new Elysia({ prefix: "/students" })
 					cacheInvalidatePattern("cache:mahasiswa:*"),
 					cacheInvalidatePattern("cache:dashboard:*"),
 				]);
+				// Beri tahu layar lain setelah cache bersih
+				notifyFromStudentUrl(request.url);
 			}
 		}
 	})

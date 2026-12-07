@@ -19,6 +19,7 @@ import {
 } from "../db/schema";
 import { cacheDel, cacheInvalidatePattern } from "../lib/cache";
 import { hasRole } from "../lib/permissions";
+import { notifyAfterMutation } from "../lib/realtime";
 import {
 	checkStudentScheduleConflict,
 	enrollCohortRombelToPackage,
@@ -31,6 +32,8 @@ import {
 } from "../modules/academic/curriculum.service";
 
 export const curriculumRouter = new Elysia()
+	// KRS/kurikulum berubah: layar KHS yang terbuka ikut diperbarui
+	.onAfterResponse(notifyAfterMutation("academic"))
 	// ─────────────────────────────────────────────────────────────────────────
 	// 1. PERIODE AKADEMIK (Academic Terms)
 	// ─────────────────────────────────────────────────────────────────────────

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useRealtime } from "@/hooks/useRealtime";
 import { api } from "@/lib/eden";
 import { hasRole, useAuthStore } from "@/store";
 import { formatDeviceDateTime } from "@/utils/format";
@@ -275,6 +276,12 @@ export function InternshipPanel({
 	useEffect(() => {
 		fetchInternshipData();
 	}, [studentId]);
+
+	// Prasyarat magang membaca data PMB & Finance
+	useRealtime(fetchInternshipData, {
+		studentId,
+		topics: ["pmb", "finance", "student"],
+	});
 
 	const handleLocalChange = (field: any, value: any) => {
 		if (!canEdit) return;

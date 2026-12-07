@@ -57,6 +57,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { useRealtime } from "@/hooks/useRealtime";
 import { API_URL, api, getToken } from "@/lib/eden";
 import { openDocumentReview } from "@/utils/document-review";
 import {
@@ -180,6 +181,9 @@ export function TabFeeSharing({ studentId, canEdit }: TabFeeSharingProps) {
 	useEffect(() => {
 		fetchRecipients();
 	}, [studentId]);
+
+	// Penerima baru dari PMB langsung tampil; nominal yang sedang diketik dipertahankan
+	useRealtime(fetchRecipients, { studentId });
 
 	// Open Modal Biaya Promosi
 	const handleOpenPromosiModal = () => {
@@ -470,12 +474,15 @@ export function TabFeeSharing({ studentId, canEdit }: TabFeeSharingProps) {
 				},
 			);
 			const json = await res.json();
-			if (res.ok && !json.error) {
+			if (res.ok && !json.error && json.success !== false) {
 				delete dirtyNominals.current[id];
 				toast.success("Nominal fee berhasil diperbarui");
 				fetchRecipients();
 			} else {
-				toast.error("Gagal memperbarui nominal fee");
+				toast.error(json.message || "Gagal memperbarui nominal fee");
+				// Ditolak: kembalikan ke nilai tersimpan
+				delete dirtyNominals.current[id];
+				fetchRecipients();
 			}
 		} catch (e) {
 			toast.error("Gagal memperbarui fee");

@@ -40,6 +40,7 @@ import { healthRoutes } from "./routes/health";
 import { magangRouter } from "./routes/magang";
 import { mahasiswaRouter } from "./routes/mahasiswa";
 import { paRouter } from "./routes/pa";
+import { realtimeRoutes } from "./routes/realtime";
 import { regionsRoutes } from "./routes/regions";
 import { schedulingRoutes } from "./routes/scheduling";
 import { selfieAttendanceRoutes } from "./routes/selfie-attendance";
@@ -158,6 +159,8 @@ const app = new Elysia()
 
 	// Auth routes (Modular)
 	.use(authRoutes)
+	// Pemberitahuan perubahan data (Server-Sent Events)
+	.use(realtimeRoutes)
 
 	.get("/users", async ({ query, user, sessionStatus, set }: any) => {
 		if (!user) {

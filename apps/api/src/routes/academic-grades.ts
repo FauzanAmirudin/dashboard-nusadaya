@@ -2,11 +2,13 @@ import { desc, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { db } from "../db";
 import { academicKhsTranscripts, students } from "../db/schema";
+import { notifyAfterMutation } from "../lib/realtime";
 import { requireRole } from "../middleware/rbac";
 import { GradeCalculationService } from "../modules/academic/grade-calculation.service";
 
 export const academicGradesRouter = new Elysia({ prefix: "/academic" })
 	.use(requireRole(["akademik", "superadmin", "dosen"]))
+	.onAfterResponse(notifyAfterMutation("academic"))
 
 	// 1. Kalkulasi Nilai Akhir Massal (Batch)
 	.post(

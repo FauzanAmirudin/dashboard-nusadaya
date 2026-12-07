@@ -50,7 +50,8 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import { getToken } from "@/lib/eden";
+import { useRealtime } from "@/hooks/useRealtime";
+import { authFetch, getToken } from "@/lib/eden";
 
 interface TabNilaiKhsProps {
 	studentId: number;
@@ -78,11 +79,10 @@ export function TabNilaiKhs({
 		async (isSilent = false) => {
 			if (!isSilent) setIsLoading(true);
 			try {
-				const res = await fetch(
-					`${API_URL}/students/${studentId}/academic/khs?semester=${selectedSemester}&_t=${Date.now()}`,
+				const res = await authFetch(
+					`/students/${studentId}/academic/khs?semester=${selectedSemester}&_t=${Date.now()}`,
 					{
 						headers: {
-							Authorization: `Bearer ${getToken()}`,
 							"Cache-Control": "no-cache",
 							Pragma: "no-cache",
 						},
@@ -100,7 +100,7 @@ export function TabNilaiKhs({
 				if (!isSilent) setIsLoading(false);
 			}
 		},
-		[API_URL, studentId, selectedSemester],
+		[studentId, selectedSemester],
 	);
 
 	const handleManualRecalculate = async () => {
@@ -184,13 +184,6 @@ export function TabNilaiKhs({
 		document.addEventListener("visibilitychange", handleFocus);
 		window.addEventListener("focus", handleFocus);
 
-		// Polling interval ringan setiap 8 detik saat tab aktif
-		const pollInterval = setInterval(() => {
-			if (document.visibilityState === "visible") {
-				fetchKhsData(true);
-			}
-		}, 8000);
-
 		return () => {
 			window.removeEventListener("academic-data-updated", handleSync);
 			window.removeEventListener("student-updated", handleSync);
@@ -198,10 +191,15 @@ export function TabNilaiKhs({
 			window.removeEventListener("course-attendance-updated", handleSync);
 			document.removeEventListener("visibilitychange", handleFocus);
 			window.removeEventListener("focus", handleFocus);
-			clearInterval(pollInterval);
 			if (bc) bc.close();
 		};
 	}, [fetchKhsData, studentId]);
+
+	// Pengganti polling 8 detik: muat ulang saat nilai, presensi, atau KRS berubah
+	useRealtime(() => fetchKhsData(true), {
+		studentId,
+		topics: ["academic", "course-grades", "courses", "attendance", "student"],
+	});
 
 	if (isLoading) {
 		return (

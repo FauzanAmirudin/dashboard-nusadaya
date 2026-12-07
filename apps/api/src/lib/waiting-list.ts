@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db";
 import { auditLogs, pmbPaymentPlan, students } from "../db/schema";
 import { cacheInvalidatePattern } from "./cache";
+import { notifyChange } from "./realtime";
 
 /** Batas bayar DP (hari kalender) sejak tagihan/VA diterbitkan. Belum ditagih = timer belum jalan. */
 export const BILLING_DUE_DAYS = 2;
@@ -61,6 +62,8 @@ export async function archiveOverdueWaitingStudents(): Promise<number> {
 		cacheInvalidatePattern("cache:students:list:*"),
 		cacheInvalidatePattern("cache:mahasiswa:*"),
 		cacheInvalidatePattern("cache:dashboard:*"),
+		cacheInvalidatePattern("cache:student:*"),
 	]);
+	for (const s of overdue) notifyChange("student", s.id);
 	return overdue.length;
 }

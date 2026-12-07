@@ -14,7 +14,7 @@ import {
 	Trash2,
 	User,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -45,6 +45,7 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
+import { useRealtime } from "@/hooks/useRealtime";
 import { api } from "@/lib/eden";
 import { useAuthStore } from "@/store";
 import { openDocumentReview } from "@/utils/document-review";
@@ -197,22 +198,43 @@ export function FinalDecisionPanel({
 	const canEdit = userRole === "superadmin" && isAllPanelsAcc;
 	const canApproveDirector = userRole === "superadmin" && isAllPanelsAcc;
 
-	const fetchData = async () => {
-		setIsLoading(true);
+	// Nilai terakhir dari server: pilihan yang belum disimpan tidak ditimpa
+	const savedForm = useRef<{ decision: string; notes: string } | null>(null);
+	const formRef = useRef({ decision: selectedDecision, notes });
+	formRef.current = { decision: selectedDecision, notes };
+
+	const fetchData = async (silent = false) => {
+		if (!silent) setIsLoading(true);
 		const res =
 			await api.students[studentId.toString()]["final-decision"].get();
 		if (res.data?.success && res.data.data) {
 			const fetched = res.data.data as FinalDecisionData;
+			const next = {
+				decision: fetched.decision?.evaluatorDecision || "menunggu",
+				notes: fetched.decision?.evaluatorNotes || "",
+			};
+			const current = formRef.current;
+			const dirty =
+				silent &&
+				savedForm.current !== null &&
+				(current.decision !== savedForm.current.decision ||
+					current.notes !== savedForm.current.notes);
 			setData(fetched);
-			setSelectedDecision(fetched.decision?.evaluatorDecision || "menunggu");
-			setNotes(fetched.decision?.evaluatorNotes || "");
+			if (!dirty) {
+				setSelectedDecision(next.decision);
+				setNotes(next.notes);
+			}
+			savedForm.current = next;
 		}
-		setIsLoading(false);
+		if (!silent) setIsLoading(false);
 	};
 
 	useEffect(() => {
 		fetchData();
 	}, [studentId]);
+
+	// Status ACC panel lain bisa berubah kapan saja
+	useRealtime(() => fetchData(true), { studentId });
 
 	const handleSave = async () => {
 		setIsSubmitting(true);

@@ -33,6 +33,7 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useRealtime } from "@/hooks/useRealtime";
 import { useStudentDetail } from "@/hooks/useStudentsList";
 import { api } from "@/lib/eden";
 import { hasRole, useAuthStore } from "@/store";
@@ -95,6 +96,12 @@ export function FinancePanel({ studentId, onUpdate }: FinancePanelProps) {
 	useEffect(() => {
 		fetchData();
 	}, [studentId]);
+
+	// Perubahan biaya & DP dari PMB langsung tampil
+	useRealtime(() => fetchData(true), {
+		studentId,
+		topics: ["pmb", "finance", "student"],
+	});
 
 	const refreshData = () => {
 		fetchData(true);

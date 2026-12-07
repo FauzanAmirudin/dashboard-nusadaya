@@ -30,6 +30,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { useRealtime } from "@/hooks/useRealtime";
 import { authFetch } from "@/lib/eden";
 
 interface WaitingRow {
@@ -62,22 +63,30 @@ export function WaitingListSection() {
 	const [nominal, setNominal] = useState("");
 	const [saving, setSaving] = useState(false);
 
-	const load = useCallback(async () => {
-		setLoading(true);
-		try {
-			const res = await authFetch(`/finance/waiting-list?archived=${archived}`);
-			const json = await res.json();
-			setRows(json?.success ? json.data : []);
-		} catch {
-			setRows([]);
-		} finally {
-			setLoading(false);
-		}
-	}, [archived]);
+	const load = useCallback(
+		async (silent = false) => {
+			if (!silent) setLoading(true);
+			try {
+				const res = await authFetch(
+					`/finance/waiting-list?archived=${archived}`,
+				);
+				const json = await res.json();
+				setRows(json?.success ? json.data : []);
+			} catch {
+				// Gagal muat ulang di latar belakang tidak mengosongkan daftar
+				if (!silent) setRows([]);
+			} finally {
+				setLoading(false);
+			}
+		},
+		[archived],
+	);
 
 	useEffect(() => {
 		load();
 	}, [load]);
+
+	useRealtime(() => load(true));
 
 	const openBilling = (r: WaitingRow) => {
 		setTarget(r);
