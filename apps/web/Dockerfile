@@ -6,7 +6,7 @@ WORKDIR /app
 RUN apk add --no-cache libc6-compat
 
 # Install bun for fast monorepo dependency installation
-RUN npm install -g bun
+RUN npm install -g bun@1.4.0
 
 # Copy package configurations
 COPY package.json bun.lock ./
@@ -14,7 +14,7 @@ COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 
 # Install all workspace dependencies
-RUN bun install
+RUN bun install --frozen-lockfile
 
 # Copy the rest of the project
 COPY . .

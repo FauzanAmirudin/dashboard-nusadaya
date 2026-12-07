@@ -20,10 +20,13 @@ build
 .cache
 **/.cache
 
-# Environment & Secrets
+# Environment & Secrets (termasuk di subfolder, mis. apps/api/.env)
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+!**/.env.example
 
 # Testing & Coverage
 coverage

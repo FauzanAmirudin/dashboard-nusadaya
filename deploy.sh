@@ -140,6 +140,8 @@ setup_env() {
         sed -i "s/POSTGRES_PASSWORD=your_secure_database_password/POSTGRES_PASSWORD=${DB_PASS}/g" .env
         sed -i "s/your_secure_database_password/${DB_PASS}/g" .env
         sed -i "s/JWT_SECRET=your_secure_jwt_secret_key_minimum_32_characters/JWT_SECRET=${JWT_SEC}/g" .env
+        OTP_SEC=$(openssl rand -hex 32 2>/dev/null || date +%s%N | sha256sum | head -c 64)
+        sed -i "s/OTP_HMAC_SECRET=generate_random_64_character_hex_secret_here/OTP_HMAC_SECRET=${OTP_SEC}/g" .env
 
         PUBLIC_IP=$(curl -s -4 --max-time 3 ifconfig.me 2>/dev/null || curl -s -4 --max-time 3 icanhazip.com 2>/dev/null || echo "127.0.0.1")
 
@@ -173,8 +175,60 @@ setup_env() {
     fi
 }
 
+# Periksa .env sebelum build: API menolak start di production bila secret lemah
+run_preflight() {
+    log_info "Memeriksa konfigurasi production (.env)..."
+    bash scripts/preflight-production.sh .env || {
+        log_error "Perbaiki .env terlebih dahulu. Deploy dibatalkan, container lama tidak diubah."
+        exit 1
+    }
+}
+
+# Dump database sebelum perubahan skema
+backup_database() {
+    if [ -z "$(docker compose ps -q db 2>/dev/null)" ]; then
+        log_warn "Container database belum berjalan; backup pra-update dilewati."
+        return 0
+    fi
+    mkdir -p backups
+    local file="backups/pre-update_$(date +%Y%m%d_%H%M%S).dump"
+    log_info "Membackup database ke ${file}..."
+    if docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$file" && [ -s "$file" ]; then
+        chmod 600 "$file"
+        log_success "Backup database tersimpan: ${file}"
+    else
+        rm -f "$file"
+        log_error "Backup database gagal. Update dibatalkan."
+        exit 1
+    fi
+}
+
+# Skema database. Database berisi: API menerapkan sendiri perubahan skema saat start.
+# drizzle db push hanya untuk database kosong, karena pada database berisi ia mengusulkan
+# menghapus kolom lama (kehilangan data). Perubahan skema baru wajib juga ditulis di
+# apps/api/src/db/index.ts.
+apply_schema() {
+    local has_users
+    has_users=$(echo "select count(*) from information_schema.tables where table_schema = 'public' and table_name = 'users'" |
+        docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At') || {
+        log_error "Tidak dapat memeriksa isi database."
+        exit 1
+    }
+    if [ "$has_users" = "0" ]; then
+        log_info "Database kosong: membuat tabel (drizzle db push)..."
+        docker compose exec -T api bun run db:push || {
+            log_error "Pembuatan tabel gagal."
+            exit 1
+        }
+        docker compose restart api
+    else
+        log_info "Database sudah berisi: perubahan skema diterapkan otomatis oleh API saat start."
+    fi
+}
+
 # 5. Build & Jalankan Docker Container
 start_containers() {
+    run_preflight
     log_info "Memulai proses build & deployment Docker..."
     docker compose build --pull
     docker compose up -d
@@ -195,10 +249,7 @@ start_containers() {
     fi
     log_success "Database PostgreSQL siap!"
 
-    log_info "Menerapkan migrasi skema database (drizzle db push)..."
-    docker compose exec -T api bun run db:push || {
-        log_warn "drizzle db:push selesai dengan catatan."
-    }
+    apply_schema
 
     echo ""
     log_warn "PERINGATAN SEEDER: Database seeder akan membuat akun demo default ('superadmin'/'password')."
@@ -316,6 +367,8 @@ cmd_stop() {
 
 cmd_db_push() {
     banner
+    backup_database
+    log_warn "Bila drizzle mengusulkan MENGHAPUS tabel atau kolom, jawab No: data tersebut akan hilang."
     log_info "Mendorong migrasi skema database..."
     docker compose exec api bun run db:push
     log_success "Skema database diperbarui."
@@ -332,11 +385,12 @@ cmd_update() {
     banner
     log_info "Mengambil update terbaru dari GitHub..."
     git pull origin main
+    run_preflight
+    backup_database
     log_info "Membangun ulang container..."
     docker compose build
     docker compose up -d
-    log_info "Mendorong pembaruan skema database..."
-    docker compose exec -T api bun run db:push || true
+    apply_schema
     log_success "Pembaruan berhasil diterapkan!"
     cmd_status
 }

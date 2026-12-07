@@ -1,4 +1,5 @@
-FROM oven/bun:1
+# Versi disamakan dengan lingkungan lokal (cek: bun --version)
+FROM oven/bun:1.4.0
 
 WORKDIR /app
 
@@ -8,7 +9,7 @@ COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 
 # Install all workspace dependencies
-RUN bun install
+RUN bun install --frozen-lockfile
 
 # Copy the rest of the project
 COPY . .

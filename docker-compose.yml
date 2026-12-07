@@ -17,6 +17,43 @@ services:
       timeout: 5s
       retries: 5
 
+  # Backup database otomatis (pg_dump versi sama dengan server database).
+  # Hasil: volume academic_backups, folder database/ (disimpan 14 hari).
+  db-backup:
+    image: postgres:15-alpine
+    restart: always
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      PGDATABASE: ${POSTGRES_DB:-nusadaya}
+      TZ: ${TZ:-Asia/Jakarta}
+    volumes:
+      - academic_backups:/backups
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        trap 'exit 0' TERM INT
+        mkdir -p /backups/database
+        while true; do
+          f=/backups/database/nusadaya_$$(date +%Y%m%d_%H%M%S).dump
+          if pg_dump -Fc -f "$$f.tmp" && pg_restore -l "$$f.tmp" > /dev/null; then
+            mv "$$f.tmp" "$$f"
+            find /backups/database -name '*.dump' -mtime +14 -delete
+            echo "Backup database OK: $$f"
+            wait_seconds=86400
+          else
+            rm -f "$$f.tmp"
+            echo "BACKUP DATABASE GAGAL, coba lagi 5 menit: $$(date)" >&2
+            wait_seconds=300
+          fi
+          sleep $$wait_seconds &
+          wait $$!
+        done
+    depends_on:
+      db:
+        condition: service_healthy
+
   redis:
     image: redis:7-alpine
     restart: always
@@ -41,6 +78,11 @@ services:
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-nusadaya}
       - JWT_SECRET=${JWT_SECRET}
+      # Wajib: tanpa ini API berjalan mode development (OTP hanya dicetak di log)
+      - NODE_ENV=production
+      - FRONTEND_URL=${FRONTEND_URL:-https://onedata-nusadaya.com}
+      - SUPERADMIN_EMAIL=${SUPERADMIN_EMAIL:-onedatanusadaya@gmail.com}
+      - SESSION_IDLE_TIMEOUT_SECONDS=${SESSION_IDLE_TIMEOUT_SECONDS:-1800}
       - REDIS_URL=redis://redis:6379
       - TZ=${TZ:-Asia/Jakarta}
       # Connection pool & cache configuration
