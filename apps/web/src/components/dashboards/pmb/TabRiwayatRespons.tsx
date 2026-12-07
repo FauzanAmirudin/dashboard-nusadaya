@@ -22,6 +22,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { useRealtime } from "@/hooks/useRealtime";
 import { authFetch } from "@/lib/eden";
 import { EmptyState, fmtDateTime, ListSkeleton } from "./shared";
 
@@ -49,8 +50,8 @@ export function TabRiwayatRespons() {
 	const [filterMonth, setFilterMonth] = useState("");
 	const [filterYear, setFilterYear] = useState("");
 
-	const fetchHistory = async () => {
-		setIsLoading(true);
+	const fetchHistory = async (silent = false) => {
+		if (!silent) setIsLoading(true);
 		try {
 			const query = new URLSearchParams();
 			if (filterMonth) query.append("month", filterMonth);
@@ -76,6 +77,8 @@ export function TabRiwayatRespons() {
 	useEffect(() => {
 		fetchHistory();
 	}, [filterMonth, filterYear]);
+
+	useRealtime(() => fetchHistory(true), { topics: ["form"] });
 
 	const filteredData = history.filter(
 		(h) =>

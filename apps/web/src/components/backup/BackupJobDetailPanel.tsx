@@ -207,10 +207,14 @@ export function BackupJobDetailPanel({
 
 							{job.errorMessage && (
 								<div className="pt-2">
-									<p className="text-xs font-semibold text-red-500 uppercase tracking-wider mb-1">
-										Pesan Error
+									<p
+										className={`text-xs font-semibold uppercase tracking-wider mb-1 ${job.status === "completed" ? "text-amber-600" : "text-red-500"}`}
+									>
+										{job.status === "completed" ? "Peringatan" : "Pesan Error"}
 									</p>
-									<p className="text-sm text-red-700 bg-red-50 p-3 rounded-lg border border-red-100">
+									<p
+										className={`text-sm p-3 rounded-lg border ${job.status === "completed" ? "text-amber-800 bg-amber-50 border-amber-100" : "text-red-700 bg-red-50 border-red-100"}`}
+									>
 										{job.errorMessage}
 									</p>
 								</div>

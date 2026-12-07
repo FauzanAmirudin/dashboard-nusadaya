@@ -8,7 +8,13 @@ import {
 	XCircle,
 } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+	type SetStateAction,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { toast } from "sonner";
 import { EmergencyContactsFields } from "@/components/common/EmergencyContactsFields";
 import {
@@ -46,6 +52,7 @@ import {
 	parseEmergencyContacts,
 	validateEmergencyContacts,
 } from "@/lib/emergency-contacts";
+import { lockedFormKeys, revertLocked } from "@/lib/form-lock";
 import {
 	INCOME_RANGE_OPTIONS,
 	LAST_EDUCATION_OPTIONS,
@@ -63,6 +70,16 @@ import {
 	validateIndonesianPhone,
 } from "@/utils/form-validators";
 
+const COLOR_BLIND_OPTIONS = [
+	"Tidak Buta Warna",
+	"Buta Warna Parsial",
+	"Buta Warna Total",
+	"Belum Pernah Tes",
+];
+
+const toToggle = (v: string) =>
+	v === "Ya" ? "ada" : v === "Tidak" ? "tidak" : "";
+
 const TABS = [
 	"Keterangan Mahasiswa",
 	"Keterangan Pendidikan",
@@ -78,6 +95,9 @@ import {
 	formatReferralCategory,
 	REFERRAL_CATEGORY_OPTIONS,
 } from "@/lib/referral";
+
+const preMcuAnswer = (d: any, value: unknown) =>
+	value ? "Ya" : d.colorBlindTest ? "Tidak" : "";
 
 const mapExistingDataToFormData = (d: any) => {
 	const formatDate = (val: any) => {
@@ -169,6 +189,13 @@ const mapExistingDataToFormData = (d: any) => {
 		ibuIncome: d.extraData?.ibuIncome || "",
 		waliIncome: d.extraData?.waliIncome || "",
 		congenitalDisease: d.congenitalDisease || "",
+		// Pra-MCU: tanpa hasil tes buta warna berarti belum pernah ditanya
+		colorBlindTest: d.colorBlindTest || "",
+		hasTattoo: preMcuAnswer(d, d.hasTattoo),
+		hasPiercingNonStandard: preMcuAnswer(d, d.hasPiercingNonStandard),
+		hasChronicDisease: preMcuAnswer(d, d.hasChronicDisease),
+		hasMajorSurgeryHistory: preMcuAnswer(d, d.hasMajorSurgeryHistory),
+		mcuConsentAgreed: preMcuAnswer(d, d.mcuConsentAgreed),
 		height: d.height ? String(d.height) : "",
 		weight: d.weight ? String(d.weight) : "",
 		clothingSize: cloth.clothingSize,
@@ -323,7 +350,7 @@ export default function FormMahasiswaPublic() {
 		return rejectedFields.filter((f) => f.tabIndex === currentTab);
 	}, [rejectedFields, currentTab]);
 
-	const [formData, setFormData] = useState({
+	const [formData, setFormDataRaw] = useState({
 		// Tab 1: Mahasiswa
 		name: "",
 		nickname: "",
@@ -372,6 +399,12 @@ export default function FormMahasiswaPublic() {
 		surgeryType: "",
 		surgeryYear: "",
 		congenitalDisease: "",
+		colorBlindTest: "",
+		hasTattoo: "",
+		hasPiercingNonStandard: "",
+		hasChronicDisease: "",
+		hasMajorSurgeryHistory: "",
+		mcuConsentAgreed: "",
 		height: "",
 		weight: "",
 		clothingSize: "",
@@ -438,6 +471,23 @@ export default function FormMahasiswaPublic() {
 		] as Array<{ name: string; phone: string; schoolOrRelation: string }>,
 	});
 
+	// Revisi: hanya kolom yang ditandai PMB (atau masih kosong) yang bisa diubah
+	const lockedRef = useRef<Set<string>>(new Set());
+	const [hasLockedFields, setHasLockedFields] = useState(false);
+	const warnLocked = () =>
+		toast.info(
+			"Kolom ini terkunci. Hanya bagian yang diminta PMB yang bisa diperbaiki.",
+			{ id: "locked-field" },
+		);
+	const setFormData = (update: SetStateAction<typeof formData>) => {
+		setFormDataRaw((prev) => {
+			const next = typeof update === "function" ? update(prev) : update;
+			const { value, rejected } = revertLocked(prev, next, lockedRef.current);
+			if (rejected) queueMicrotask(warnLocked);
+			return value;
+		});
+	};
+
 	// Validasi Token & Inisialisasi
 	useEffect(() => {
 		if (!token) return;
@@ -481,7 +531,13 @@ export default function FormMahasiswaPublic() {
 					) {
 						mapped.waliRole = "lainnya";
 					}
-					setFormData(mapped);
+					lockedRef.current = lockedFormKeys(
+						[...Object.keys(mapped), "profilePhotoUrl"],
+						data.editableKeys,
+						data.existingData,
+					);
+					setHasLockedFields(lockedRef.current.size > 0);
+					setFormDataRaw(mapped);
 					if (data.existingData.profilePhotoUrl) {
 						setPreviewUrl(data.existingData.profilePhotoUrl);
 					}
@@ -603,6 +659,11 @@ export default function FormMahasiswaPublic() {
 	const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
 		const file = e.target.files?.[0];
 		if (file) {
+			if (lockedRef.current.has("profilePhotoUrl")) {
+				e.target.value = "";
+				warnLocked();
+				return;
+			}
 			if (file.size > 2 * 1024 * 1024) {
 				toast.error("Ukuran file maksimal 2MB");
 				return;
@@ -836,6 +897,28 @@ export default function FormMahasiswaPublic() {
 					return false;
 				}
 			}
+
+			const preMcu: (keyof typeof formData)[] = [
+				"colorBlindTest",
+				"hasTattoo",
+				"hasPiercingNonStandard",
+				"hasChronicDisease",
+				...(formData.hasSurgery === "Ya"
+					? ["hasMajorSurgeryHistory" as const]
+					: []),
+				"mcuConsentAgreed",
+			];
+			if (
+				!checkEmpty(preMcu, {
+					colorBlindTest: "Hasil Tes Buta Warna",
+					hasTattoo: "Pertanyaan Tato",
+					hasPiercingNonStandard: "Pertanyaan Tindik",
+					hasChronicDisease: "Pertanyaan Penyakit Kronis",
+					hasMajorSurgeryHistory: "Pertanyaan Operasi Besar",
+					mcuConsentAgreed: "Kesediaan Ikut MCU Resmi",
+				})
+			)
+				return false;
 
 			if (
 				formData.clothingSize === "Lainnya" &&
@@ -1164,13 +1247,13 @@ export default function FormMahasiswaPublic() {
 			method: "POST",
 			body: fd,
 		});
-		if (uploadRes.ok) {
-			const uploadData = await uploadRes.json();
-			if (uploadData.success && uploadData.data?.url) {
-				return uploadData.data.url;
-			}
+		const uploadData = await uploadRes.json().catch(() => null);
+		if (uploadRes.ok && uploadData?.success && uploadData.data?.url) {
+			return uploadData.data.url as string;
 		}
-		return null;
+		throw new Error(
+			`${uploadData?.message || "Foto gagal diunggah."} Formulir belum dikirim, silakan coba lagi.`,
+		);
 	};
 
 	const handleSubmit = async () => {
@@ -1208,10 +1291,21 @@ export default function FormMahasiswaPublic() {
 				ibuIncome,
 				waliIncome,
 				waliRole: _waliRole,
+				hasTattoo,
+				hasPiercingNonStandard,
+				hasChronicDisease,
+				hasMajorSurgeryHistory,
+				mcuConsentAgreed,
 				...baseData
 			} = formData;
 			const payload = {
 				...baseData,
+				hasTattoo: hasTattoo === "Ya",
+				hasPiercingNonStandard: hasPiercingNonStandard === "Ya",
+				hasChronicDisease: hasChronicDisease === "Ya",
+				hasMajorSurgeryHistory:
+					hasSurgery === "Ya" && hasMajorSurgeryHistory === "Ya",
+				mcuConsentAgreed: mcuConsentAgreed === "Ya",
 				extraData: {
 					lastEducation,
 					priorCollege: hasStudiedCollege === "Ya" ? priorCollege : "",
@@ -1477,6 +1571,13 @@ export default function FormMahasiswaPublic() {
 								</ul>
 							)}
 						</div>
+					)}
+
+					{hasLockedFields && (
+						<p className="mb-6 border-l-2 border-amber-400 pl-3 text-sm text-slate-600">
+							Mode revisi: hanya bagian yang ditandai PMB dan kolom yang masih
+							kosong yang bisa diubah. Isian lain terkunci.
+						</p>
 					)}
 
 					{/* TAB 1: Keterangan Mahasiswa */}
@@ -2654,6 +2755,199 @@ export default function FormMahasiswaPublic() {
 											</div>
 										</div>
 									</HealthQuestion>
+								</div>
+							</section>
+							<section className="space-y-3">
+								<h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+									Pra-MCU
+								</h4>
+								<div className="space-y-2">
+									<Label className="flex items-center flex-wrap gap-1">
+										<span>Hasil Tes Buta Warna</span>{" "}
+										<span className="text-red-500">*</span>
+										<FieldRejectionBadge
+											fieldKey="colorBlindTest"
+											map={rejectedFieldsMap}
+										/>
+									</Label>
+									<Select
+										value={formData.colorBlindTest}
+										onValueChange={(v) => updateData("colorBlindTest", v)}
+									>
+										<SelectTrigger
+											className={getFieldBorderClass("colorBlindTest")}
+										>
+											<SelectValue placeholder="Pilih hasil tes" />
+										</SelectTrigger>
+										<SelectContent>
+											{COLOR_BLIND_OPTIONS.map((o) => (
+												<SelectItem key={o} value={o}>
+													{o}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+									<FieldRejectionAlert
+										fieldKey="colorBlindTest"
+										map={rejectedFieldsMap}
+									/>
+								</div>
+								<div className="divide-y divide-slate-100">
+									<div>
+										<HealthQuestion
+											label={
+												<span className="flex items-center flex-wrap gap-1">
+													<span>
+														Memiliki tato?{" "}
+														<span className="text-red-500">*</span>
+													</span>
+													<FieldRejectionBadge
+														fieldKey="hasTattoo"
+														map={rejectedFieldsMap}
+													/>
+												</span>
+											}
+											noLabel="Tidak"
+											yesLabel="Ya"
+											value={toToggle(formData.hasTattoo)}
+											onChange={(next) =>
+												updateData("hasTattoo", next === "ada" ? "Ya" : "Tidak")
+											}
+										/>
+										<div className="pb-3 empty:hidden">
+											<FieldRejectionAlert
+												fieldKey="hasTattoo"
+												map={rejectedFieldsMap}
+											/>
+										</div>
+									</div>
+									<div>
+										<HealthQuestion
+											label={
+												<span className="flex items-center flex-wrap gap-1">
+													<span>
+														Memiliki tindik di luar kewajaran?{" "}
+														<span className="text-red-500">*</span>
+													</span>
+													<FieldRejectionBadge
+														fieldKey="hasPiercingNonStandard"
+														map={rejectedFieldsMap}
+													/>
+												</span>
+											}
+											noLabel="Tidak"
+											yesLabel="Ya"
+											value={toToggle(formData.hasPiercingNonStandard)}
+											onChange={(next) =>
+												updateData(
+													"hasPiercingNonStandard",
+													next === "ada" ? "Ya" : "Tidak",
+												)
+											}
+										/>
+										<div className="pb-3 empty:hidden">
+											<FieldRejectionAlert
+												fieldKey="hasPiercingNonStandard"
+												map={rejectedFieldsMap}
+											/>
+										</div>
+									</div>
+									<div>
+										<HealthQuestion
+											label={
+												<span className="flex items-center flex-wrap gap-1">
+													<span>
+														Memiliki penyakit kronis (asma, diabetes, jantung,
+														hepatitis, dll)?{" "}
+														<span className="text-red-500">*</span>
+													</span>
+													<FieldRejectionBadge
+														fieldKey="hasChronicDisease"
+														map={rejectedFieldsMap}
+													/>
+												</span>
+											}
+											noLabel="Tidak"
+											yesLabel="Ya"
+											value={toToggle(formData.hasChronicDisease)}
+											onChange={(next) =>
+												updateData(
+													"hasChronicDisease",
+													next === "ada" ? "Ya" : "Tidak",
+												)
+											}
+										/>
+										<div className="pb-3 empty:hidden">
+											<FieldRejectionAlert
+												fieldKey="hasChronicDisease"
+												map={rejectedFieldsMap}
+											/>
+										</div>
+									</div>
+									{formData.hasSurgery === "Ya" && (
+										<div>
+											<HealthQuestion
+												label={
+													<span className="flex items-center flex-wrap gap-1">
+														<span>
+															Apakah operasi tersebut termasuk operasi besar?{" "}
+															<span className="text-red-500">*</span>
+														</span>
+														<FieldRejectionBadge
+															fieldKey="hasMajorSurgeryHistory"
+															map={rejectedFieldsMap}
+														/>
+													</span>
+												}
+												noLabel="Tidak"
+												yesLabel="Ya"
+												value={toToggle(formData.hasMajorSurgeryHistory)}
+												onChange={(next) =>
+													updateData(
+														"hasMajorSurgeryHistory",
+														next === "ada" ? "Ya" : "Tidak",
+													)
+												}
+											/>
+											<div className="pb-3 empty:hidden">
+												<FieldRejectionAlert
+													fieldKey="hasMajorSurgeryHistory"
+													map={rejectedFieldsMap}
+												/>
+											</div>
+										</div>
+									)}
+									<div>
+										<HealthQuestion
+											label={
+												<span className="flex items-center flex-wrap gap-1">
+													<span>
+														Bersedia mengikuti Medical Check-Up (MCU) resmi?{" "}
+														<span className="text-red-500">*</span>
+													</span>
+													<FieldRejectionBadge
+														fieldKey="mcuConsentAgreed"
+														map={rejectedFieldsMap}
+													/>
+												</span>
+											}
+											noLabel="Tidak bersedia"
+											yesLabel="Bersedia"
+											value={toToggle(formData.mcuConsentAgreed)}
+											onChange={(next) =>
+												updateData(
+													"mcuConsentAgreed",
+													next === "ada" ? "Ya" : "Tidak",
+												)
+											}
+										/>
+										<div className="pb-3 empty:hidden">
+											<FieldRejectionAlert
+												fieldKey="mcuConsentAgreed"
+												map={rejectedFieldsMap}
+											/>
+										</div>
+									</div>
 								</div>
 							</section>
 						</div>

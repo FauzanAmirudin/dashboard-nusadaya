@@ -15,6 +15,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { useRealtime } from "@/hooks/useRealtime";
 import { authFetch } from "@/lib/eden";
 import { formatReferralCategory } from "@/lib/referral";
 import { EmptyState, fmtDateTime, ListSkeleton } from "./shared";
@@ -34,8 +35,8 @@ export function TabRespons() {
 	const [isLoading, setIsLoading] = useState(true);
 	const [query, setQuery] = useState("");
 
-	const fetchResponses = async () => {
-		setIsLoading(true);
+	const fetchResponses = async (silent = false) => {
+		if (!silent) setIsLoading(true);
 		try {
 			const res = await authFetch("/pmb/form-responses");
 			const data = await res.json();
@@ -55,6 +56,8 @@ export function TabRespons() {
 	useEffect(() => {
 		fetchResponses();
 	}, []);
+
+	useRealtime(() => fetchResponses(true), { topics: ["form"] });
 
 	// Terbaru di atas; cari berdasarkan nama / nomor HP / sekolah.
 	const rows = useMemo(() => {

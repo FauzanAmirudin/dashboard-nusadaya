@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useRealtime } from "@/hooks/useRealtime";
 import { authFetch } from "@/lib/eden";
 import { TabFormulir } from "./TabFormulir";
 import { TabRespons } from "./TabRespons";
@@ -24,6 +25,8 @@ export function FormMahasiswaModule() {
 	useEffect(() => {
 		fetchPendingCount();
 	}, [activeTab]);
+
+	useRealtime(fetchPendingCount, { topics: ["form"] });
 
 	return (
 		<div className="space-y-6">

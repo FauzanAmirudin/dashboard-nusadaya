@@ -52,11 +52,13 @@ export class BackupRepository {
 		totalFiles: number,
 		totalSize: number,
 		processedFiles: number,
+		warning: string | null = null,
 	): Promise<void> {
 		await db
 			.update(backupJobs)
 			.set({
 				status: "completed",
+				errorMessage: warning,
 				completedAt: new Date(),
 				outputPath,
 				totalFiles,

@@ -18,7 +18,10 @@ import {
 	students,
 } from "../db/schema";
 import { cacheDel, cacheInvalidatePattern } from "../lib/cache";
+import { updateFeeRecipient } from "../lib/fee-sharing";
 import { getValidUserId, hasRole } from "../lib/permissions";
+import { FEE_RECIPIENT_FIELDS, recordPmbChange } from "../lib/pmb-audit";
+import { notifyChange } from "../lib/realtime";
 import { applyDpVerification } from "../lib/student-activation";
 import { computeBillingDueDate, overdueCondition } from "../lib/waiting-list";
 import { requireRole } from "../middleware/rbac";
@@ -31,6 +34,7 @@ async function invalidateFinanceCache(studentId?: number) {
 		cacheInvalidatePattern("cache:dashboard:*"),
 		studentId ? cacheDel(`cache:student:${studentId}`) : Promise.resolve(),
 	]);
+	notifyChange("finance", studentId ?? null);
 }
 
 export const financeRouter = new Elysia({ prefix: "/finance" })
@@ -1113,8 +1117,10 @@ export const financeRouter = new Elysia({ prefix: "/finance" })
 	.patch(
 		"/student/:studentId/registrasi",
 		async ({ params: { studentId }, body, set, user }: any) => {
-			if (!hasRole(user, "finance"))
+			if (!hasRole(user, "finance")) {
+				set.status = 403;
 				return { success: false, message: "Forbidden" };
+			}
 
 			const sId = parseInt(studentId);
 			const [prevFin, prevPlan] = await Promise.all([
@@ -1128,6 +1134,13 @@ export const financeRouter = new Elysia({ prefix: "/finance" })
 				}),
 			]);
 			const wasPaid = Boolean(prevFin?.registrasiStatus || prevPlan?.statusDp);
+			// Tanpa registrasiStatus di body, tanggal lunas yang tersimpan tidak diubah
+			const paidDate =
+				body.registrasiStatus === undefined
+					? undefined
+					: body.registrasiStatus
+						? new Date()
+						: null;
 			await db
 				.insert(financeData)
 				.values({
@@ -1135,7 +1148,7 @@ export const financeRouter = new Elysia({ prefix: "/finance" })
 					registrasiNominal: body.registrasiNominal,
 					registrasiStatus: body.registrasiStatus,
 					registrasiBuktiBayarUrl: body.registrasiBuktiBayarUrl,
-					registrasiPaidDate: body.registrasiStatus ? new Date() : null,
+					registrasiPaidDate: paidDate,
 				})
 				.onConflictDoUpdate({
 					target: financeData.studentId,
@@ -1143,10 +1156,21 @@ export const financeRouter = new Elysia({ prefix: "/finance" })
 						registrasiNominal: body.registrasiNominal,
 						registrasiStatus: body.registrasiStatus,
 						registrasiBuktiBayarUrl: body.registrasiBuktiBayarUrl,
-						registrasiPaidDate: body.registrasiStatus ? new Date() : null,
+						registrasiPaidDate: paidDate,
 						updatedAt: new Date(),
 					},
 				});
+			if (body.registrasiNominal !== undefined) {
+				await db
+					.update(pmbPaymentPlan)
+					.set({
+						totalDp: body.registrasiNominal,
+						pendaftaranDp: body.registrasiNominal,
+						pembayaranAwalDp: body.registrasiNominal,
+						updatedAt: new Date(),
+					})
+					.where(eq(pmbPaymentPlan.studentId, sId));
+			}
 
 			await invalidateFinanceCache(sId);
 
@@ -1356,20 +1380,37 @@ export const financeRouter = new Elysia({ prefix: "/finance" })
 	// Tab 2: Fee Sharing
 	.post(
 		"/fee-sharing/:studentId",
-		async ({ params: { studentId }, body, user }: any) => {
+		async ({ params: { studentId }, body, user, request }: any) => {
 			if (!hasRole(user, "pmb", "finance"))
 				return { success: false, message: "Forbidden" };
-			await db.insert(feeShareRecipients).values({
-				studentId: parseInt(studentId),
-				namaReferral: body.namaReferral,
-				kategori: body.kategori,
-				noRekening: body.noRekening,
-				namaBank: body.namaBank,
-				noHp: body.noHp,
-				nominalFee: body.nominalFee || 0,
-				statusPencairan: "belum_dibayarkan",
-				createdBy: user.id,
+			const [created] = await db
+				.insert(feeShareRecipients)
+				.values({
+					studentId: parseInt(studentId),
+					namaReferral: body.namaReferral,
+					kategori: body.kategori,
+					noRekening: body.noRekening,
+					namaBank: body.namaBank,
+					noHp: body.noHp,
+					nominalFee: body.nominalFee || 0,
+					statusPencairan: "belum_dibayarkan",
+					createdBy: user.id,
+				})
+				.returning();
+			await recordPmbChange({
+				user,
+				request,
+				studentId: created.studentId,
+				panel: "finance",
+				action: "FEE_RECIPIENT_CREATED",
+				entity: "fee_share_recipient",
+				entityId: created.id,
+				label: `Penerima fee ${created.namaReferral}`,
+				before: null,
+				after: created as Record<string, unknown>,
+				fields: FEE_RECIPIENT_FIELDS,
 			});
+			await invalidateFinanceCache(parseInt(studentId, 10));
 			return { success: true };
 		},
 		{
@@ -1452,6 +1493,7 @@ export const financeRouter = new Elysia({ prefix: "/finance" })
 					.where(eq(financeData.studentId, sId));
 			}
 
+			await invalidateFinanceCache(sId);
 			return { success: true, data: { totalBiayaPromosi } };
 		},
 		{
@@ -1462,39 +1504,24 @@ export const financeRouter = new Elysia({ prefix: "/finance" })
 	)
 	.patch(
 		"/fee-sharing/recipients/:recipientId",
-		async ({ params: { recipientId }, body, set, user }: any) => {
+		async ({ params: { recipientId }, body, set, user, request }: any) => {
 			if (!hasRole(user, "finance", "pmb")) {
 				set.status = 403;
 				return { success: false, message: "Forbidden" };
 			}
-			const recipientIdInt = parseInt(recipientId, 10);
-			const updatePayload: any = {
-				updatedAt: new Date(),
-			};
-			if (body.kategori !== undefined) updatePayload.kategori = body.kategori;
-			if (body.namaReferral !== undefined)
-				updatePayload.namaReferral = body.namaReferral;
-			if (body.noHp !== undefined) updatePayload.noHp = body.noHp;
-			if (body.noRekening !== undefined)
-				updatePayload.noRekening = body.noRekening;
-			if (body.namaBank !== undefined) updatePayload.namaBank = body.namaBank;
-			if (body.nominalFee !== undefined)
-				updatePayload.nominalFee = body.nominalFee;
-			if (body.statusPencairan !== undefined) {
-				updatePayload.statusPencairan = body.statusPencairan;
-				if (body.statusPencairan === "sudah_dibayarkan") {
-					updatePayload.tanggalCair = body.tanggalCair
-						? new Date(body.tanggalCair)
-						: new Date();
-				} else if (body.statusPencairan === "belum_dibayarkan") {
-					updatePayload.tanggalCair = null;
-				}
+			// Aturan sama dengan route PMB (status hanya Finance, status ikut pencairan)
+			const result = await updateFeeRecipient({
+				recipientId: parseInt(recipientId, 10),
+				body: body ?? {},
+				user,
+				request,
+				panel: "finance",
+			});
+			if (!result.ok) {
+				set.status = result.status;
+				return { success: false, message: result.message };
 			}
-
-			await db
-				.update(feeShareRecipients)
-				.set(updatePayload)
-				.where(eq(feeShareRecipients.id, recipientIdInt));
+			await invalidateFinanceCache(result.studentId);
 
 			return { success: true };
 		},

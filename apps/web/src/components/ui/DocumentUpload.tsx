@@ -20,7 +20,7 @@ import {
 	AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { API_URL } from "@/lib/eden";
+import { API_URL, authFetch } from "@/lib/eden";
 import { useAuthStore } from "@/store";
 import { openDocumentReview } from "@/utils/document-review";
 import { formatDeviceDateTime } from "@/utils/format";
@@ -48,6 +48,8 @@ interface DocumentUploadProps {
 	viewUrlBase?: string;
 	layout?: "horizontal" | "stacked";
 	className?: string;
+	/** Ubah nilainya untuk memuat ulang daftar berkas (mis. diunggah pengguna lain) */
+	refreshKey?: string;
 }
 
 export function DocumentUpload({
@@ -65,7 +67,14 @@ export function DocumentUpload({
 	viewUrlBase,
 	layout = "horizontal",
 	className,
+	refreshKey,
 }: DocumentUploadProps) {
+	// Pas foto, KTP, dan KK di PMB boleh berupa gambar; selain itu PDF
+	const allowImage =
+		panel === "pmb" && ["pas_foto", "ktp", "kk"].includes(documentKey);
+	const acceptedTypes = allowImage
+		? ["application/pdf", "image/jpeg", "image/png"]
+		: ["application/pdf"];
 	const { token } = useAuthStore();
 	const [isUploading, setIsUploading] = useState(false);
 	const [isLoading, setIsLoading] = useState(true);
@@ -79,11 +88,7 @@ export function DocumentUpload({
 					: `${API_URL}/students/${studentId}/${panel}/documents`;
 			const fetchUrl = `${baseUrl}?_t=${Date.now()}`;
 
-			const res = await fetch(fetchUrl, {
-				headers: {
-					Authorization: `Bearer ${token}`,
-				},
-			});
+			const res = await authFetch(fetchUrl);
 			if (res.ok) {
 				const data = await res.json();
 				if (data.success && data.data) {
@@ -134,15 +139,19 @@ export function DocumentUpload({
 
 	useEffect(() => {
 		fetchDocuments();
-	}, [studentId, panel, documentKey]);
+	}, [studentId, panel, documentKey, refreshKey]);
 
 	const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
 		if (!canEdit) return;
 		const file = e.target.files?.[0];
 		if (!file) return;
 
-		if (file.type !== "application/pdf") {
-			toast.error("Hanya file PDF yang diperbolehkan");
+		if (!acceptedTypes.includes(file.type)) {
+			toast.error(
+				allowImage
+					? "Hanya file PDF, JPG, atau PNG yang diperbolehkan"
+					: "Hanya file PDF yang diperbolehkan",
+			);
 			return;
 		}
 
@@ -418,7 +427,11 @@ export function DocumentUpload({
 									? "h-8 border border-dashed border-slate-200 hover:border-slate-300 bg-slate-50/60 hover:bg-slate-100 text-slate-500 text-xs font-medium"
 									: "h-9 border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-700 shadow-2xs text-xs font-medium"
 							}`}
-							title="Upload PDF (Maks 5MB)"
+							title={
+								allowImage
+									? "Upload PDF / JPG / PNG (Maks 5MB)"
+									: "Upload PDF (Maks 5MB)"
+							}
 						>
 							{isUploading ? (
 								<>
@@ -431,7 +444,9 @@ export function DocumentUpload({
 									<span>
 										{documents.length > 0
 											? "Unggah Versi Baru"
-											: "Unggah Berkas PDF"}
+											: allowImage
+												? "Unggah PDF / Foto"
+												: "Unggah Berkas PDF"}
 									</span>
 								</>
 							)}
@@ -448,7 +463,7 @@ export function DocumentUpload({
 					<input
 						id={`file-upload-${documentKey}`}
 						type="file"
-						accept="application/pdf"
+						accept={acceptedTypes.join(",")}
 						className="hidden"
 						onChange={handleUpload}
 						disabled={isUploading || !canEdit}

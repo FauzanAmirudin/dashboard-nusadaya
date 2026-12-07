@@ -47,6 +47,12 @@ import {
 	resolvePanelAndTabSubdir,
 	sanitizeSegment,
 } from "../utils/backup-naming";
+import {
+	collectFormResponsesSnapshot,
+	collectPmbSnapshot,
+	type DataFile,
+	writeDataFile,
+} from "./pmb-snapshot";
 import { retentionService } from "./retention.service";
 
 const ulid = monotonicFactory();
@@ -501,6 +507,39 @@ export class BackupService {
 				}
 			}
 
+			// 4b. Arsip data PMB (isian panel, bukan berkas)
+			const dataFiles: DataFile[] = [];
+			const includesPmbData =
+				!filters.category &&
+				(!filters.panel || filters.panel.toLowerCase() === "pmb");
+			if (includesPmbData) {
+				for (const studentId of studentIds) {
+					const snapshot = await collectPmbSnapshot(studentId);
+					const meta = studentMap.get(studentId);
+					if (!snapshot || !meta) continue;
+					dataFiles.push(
+						await writeDataFile(
+							outputDir,
+							join("students", meta.folderName, "00_Data", "pmb.json"),
+							snapshot,
+							studentId,
+						),
+					);
+				}
+				if (backupType === "full") {
+					dataFiles.push(
+						await writeDataFile(
+							outputDir,
+							join("pmb", "form-responses.json"),
+							await collectFormResponsesSnapshot(),
+							null,
+						),
+					);
+				}
+			}
+
+			totalSize += dataFiles.reduce((sum, f) => sum + f.size, 0);
+
 			// 5. Generate manifest.json
 			await generateManifest(outputDir, {
 				backup_id: jobId,
@@ -511,6 +550,7 @@ export class BackupService {
 				total_files: manifestFiles.length,
 				total_size: totalSize,
 				files: manifestFiles,
+				...(dataFiles.length > 0 ? { data_files: dataFiles } : {}),
 				...(skippedFiles.length > 0 ? { skipped_files: skippedFiles } : {}),
 			});
 
@@ -521,6 +561,10 @@ export class BackupService {
 				manifestFiles.length,
 				totalSize,
 				processed,
+				// Backup tetap selesai, tetapi berkas yang terlewat wajib terlihat
+				skippedFiles.length > 0
+					? `Peringatan: ${skippedFiles.length} berkas tidak ditemukan di storage dan tidak ikut dibackup. Rinciannya ada di manifest.json (skipped_files).`
+					: null,
 			);
 
 			// 7. Jalankan Retention Policy (pembersihan backup lama)

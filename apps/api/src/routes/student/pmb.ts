@@ -5,6 +5,7 @@ import {
 	feeDisbursementLogs,
 	feeShareRecipients,
 	financeData,
+	pmbChecklistHistory,
 	pmbData,
 	pmbDocuments,
 	pmbFeeDisbursements,
@@ -12,12 +13,29 @@ import {
 	students,
 	users,
 } from "../../db/schema";
+import {
+	recordFileAudit,
+	recordGraduationStatusAudit,
+} from "../../lib/audit.service";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
+import { deleteFeeRecipient, updateFeeRecipient } from "../../lib/fee-sharing";
+import { partitionError, talanganError } from "../../lib/finance-limits";
 import { getValidUserId, hasRole } from "../../lib/permissions";
 import {
 	getPmbAccRequirements,
 	PMB_REQUIRED_DOC_FIELDS,
 } from "../../lib/pmb-acc-requirements";
+import {
+	FEE_RECIPIENT_FIELDS,
+	PAYMENT_PLAN_FIELDS,
+	PMB_TEXT_FIELDS,
+	recordPmbChange,
+} from "../../lib/pmb-audit";
+import {
+	applyPmbChecklist,
+	uncheckPmbItemIfNoFile,
+} from "../../lib/pmb-checklist";
+import { denyStudentRead } from "../../lib/student-access";
 import { applyDpVerification } from "../../lib/student-activation";
 import { fileService } from "../../modules/file/service/file.service";
 import { invalidateFinanceCaches } from "./finance";
@@ -43,29 +61,14 @@ export const pmbRoutes = new Elysia()
 				return { success: false, message: "Forbidden" };
 			}
 			const id = parseInt(params.id, 10);
+			const before = await db.query.pmbData.findFirst({
+				where: eq(pmbData.studentId, id),
+			});
 
-			// Update pmbData
+			// Data teks: hanya kolom yang dikirim yang berubah
 			await db
 				.update(pmbData)
 				.set({
-					formReceived: body.formReceived,
-					documentsComplete: body.documentsComplete,
-					dataInputted: body.dataInputted,
-					initialFollowUp: body.initialFollowUp,
-					pasFoto: body.pasFoto ?? false,
-					docKtp: body.docKtp ?? false,
-					docKk: body.docKk ?? false,
-					docCv: body.docCv ?? false,
-					docIjazah: body.docIjazah ?? false,
-					docTranskrip: body.docTranskrip ?? false,
-					docPassportDepan: body.docPassportDepan ?? false,
-					docPassportVisa: body.docPassportVisa ?? false,
-					docSkbm: body.docSkbm ?? false,
-					docPreMcu: body.docPreMcu ?? false,
-					docMcu: body.docMcu ?? false,
-					docBpjs: body.docBpjs ?? false,
-					docSla: body.docSla ?? false,
-					docSertifikasiBahasa: body.docSertifikasiBahasa ?? false,
 					notes: body.notes,
 					rekomendasi: body.rekomendasi,
 					timVisit: body.timVisit,
@@ -78,27 +81,31 @@ export const pmbRoutes = new Elysia()
 				})
 				.where(eq(pmbData.studentId, id));
 
-			// Status otomatis dari 13 berkas wajib (berkas opsional tidak dihitung).
-			// ACC hanya direset jika ada berkas WAJIB yang belum lengkap.
-			const requiredCount = PMB_REQUIRED_DOC_FIELDS.length;
-			const checkedCount = PMB_REQUIRED_DOC_FIELDS.filter((k) =>
-				Boolean((body as Record<string, unknown>)[k]),
-			).length;
+			// Checklist, riwayat, status, dan reset ACC dikelola satu jalur
+			await applyPmbChecklist({
+				studentId: id,
+				changes: body,
+				source: "manual",
+				userId: await getValidUserId(user),
+			});
 
-			let newStatus: "ACC" | "AMAN" | "PROSES" | "BUTUH_PERHATIAN" =
-				"BUTUH_PERHATIAN";
-			if (checkedCount === requiredCount) newStatus = "AMAN";
-			else if (checkedCount >= 4) newStatus = "PROSES";
-
-			await db
-				.update(pmbData)
-				.set({
-					status: newStatus,
-					...(checkedCount < requiredCount
-						? { isAcc: false, accAt: null, accBy: null }
-						: {}),
-				})
-				.where(eq(pmbData.studentId, id));
+			const sent = Object.fromEntries(
+				PMB_TEXT_FIELDS.filter((key) => (body as any)[key] !== undefined).map(
+					(key) => [key, (body as any)[key]],
+				),
+			);
+			await recordPmbChange({
+				user,
+				request: context.request,
+				studentId: id,
+				action: "PMB_DATA_UPDATED",
+				entity: "pmb_data",
+				entityId: id,
+				label: "Data PMB",
+				before: before as Record<string, unknown> | undefined,
+				after: { ...before, ...sent },
+				fields: PMB_TEXT_FIELDS,
+			});
 
 			await invalidatePmbCache(id);
 
@@ -132,9 +139,57 @@ export const pmbRoutes = new Elysia()
 				mitraSponsor: t.Optional(t.String()),
 				koordinator: t.Optional(t.String()),
 				rumahJuang: t.Optional(t.Boolean()),
+				isGapYear: t.Optional(t.Boolean()),
 			}),
 		},
 	)
+	// Ubah sebagian checklist: dua pengguna tidak saling menimpa centang lain
+	.patch(
+		"/:id/pmb/checklist",
+		async (context) => {
+			const { params, body, set } = context;
+			const user = (context as any).user;
+			if (!hasRole(user, "pmb")) {
+				set.status = 403;
+				return { success: false, message: "Forbidden" };
+			}
+			const id = parseInt(params.id, 10);
+			await applyPmbChecklist({
+				studentId: id,
+				changes: { ...body.changes, isGapYear: body.isGapYear },
+				source: "manual",
+				userId: await getValidUserId(user),
+			});
+			await invalidatePmbCache(id);
+			return { success: true };
+		},
+		{
+			body: t.Object({
+				changes: t.Optional(t.Record(t.String(), t.Boolean())),
+				isGapYear: t.Optional(t.Boolean()),
+			}),
+		},
+	)
+	.get("/:id/pmb/checklist-history", async (context) => {
+		const id = Number(context.params.id);
+		const denied = await denyStudentRead(context, id);
+		if (denied) return denied;
+		const history = await db
+			.select({
+				id: pmbChecklistHistory.id,
+				field: pmbChecklistHistory.field,
+				value: pmbChecklistHistory.value,
+				source: pmbChecklistHistory.source,
+				changedAt: pmbChecklistHistory.changedAt,
+				changedByName: users.fullName,
+			})
+			.from(pmbChecklistHistory)
+			.leftJoin(users, eq(users.id, pmbChecklistHistory.changedBy))
+			.where(eq(pmbChecklistHistory.studentId, id))
+			.orderBy(desc(pmbChecklistHistory.changedAt))
+			.limit(200);
+		return { success: true, data: history };
+	})
 	.patch(
 		"/:id/pmb/rumah-juang",
 		async (context) => {
@@ -184,6 +239,20 @@ export const pmbRoutes = new Elysia()
 					.where(eq(pmbData.studentId, id));
 			}
 
+			await recordPmbChange({
+				user,
+				request: context.request,
+				studentId: id,
+				panel: "crm",
+				action: "RUMAH_JUANG_UPDATED",
+				entity: "pmb_data",
+				entityId: id,
+				label: "Fasilitas Rumah Juang",
+				before: { rumahJuang: existingPmb?.rumahJuang ?? null },
+				after: { rumahJuang: body.rumahJuang },
+				fields: ["rumahJuang"],
+			});
+
 			await invalidatePmbCache(id);
 
 			return {
@@ -198,8 +267,10 @@ export const pmbRoutes = new Elysia()
 		},
 	)
 	// Syarat ACC PMB per tab (dipakai badge tab & ringkasan di Panel PMB)
-	.get("/:id/pmb/acc-requirements", async ({ params }) => {
-		const id = parseInt(params.id, 10);
+	.get("/:id/pmb/acc-requirements", async (context) => {
+		const id = parseInt(context.params.id, 10);
+		const denied = await denyStudentRead(context, id);
+		if (denied) return denied;
 		return { success: true, data: await getPmbAccRequirements(id) };
 	})
 	.post("/:id/pmb/acc", async (context) => {
@@ -222,6 +293,11 @@ export const pmbRoutes = new Elysia()
 			};
 		}
 
+		const prevPmb = await db.query.pmbData.findFirst({
+			where: eq(pmbData.studentId, id),
+			columns: { isAcc: true, status: true },
+		});
+
 		await db
 			.update(pmbData)
 			.set({
@@ -231,6 +307,23 @@ export const pmbRoutes = new Elysia()
 				status: "ACC",
 			})
 			.where(eq(pmbData.studentId, id));
+
+		await recordGraduationStatusAudit({
+			user,
+			studentId: id,
+			panel: "pmb",
+			action: "PMB_ACC_GRANTED",
+			entity: "pmb_data",
+			entityId: id,
+			targetLabel: "Persetujuan (ACC) Panel PMB",
+			beforeData: {
+				isAcc: Boolean(prevPmb?.isAcc),
+				status: prevPmb?.status ?? null,
+			},
+			afterData: { isAcc: true, status: "ACC" },
+			summary: "Memberikan ACC kelayakan pada panel PMB",
+			request: context.request,
+		});
 
 		await invalidatePmbCache(id);
 
@@ -269,12 +362,32 @@ export const pmbRoutes = new Elysia()
 			})
 			.where(eq(pmbData.studentId, id));
 
+		await recordGraduationStatusAudit({
+			user,
+			studentId: id,
+			panel: "pmb",
+			action: "PMB_ACC_REVOKED",
+			entity: "pmb_data",
+			entityId: id,
+			targetLabel: "Persetujuan (ACC) Panel PMB",
+			beforeData: {
+				isAcc: Boolean(currentPmb?.isAcc),
+				status: currentPmb?.status ?? null,
+			},
+			afterData: { isAcc: false, status: newStatus },
+			summary: `Membatalkan ACC panel PMB (status kembali menjadi ${newStatus})`,
+			request: context.request,
+		});
+
 		await invalidatePmbCache(id);
 
 		return { success: true };
 	})
-	.get("/:id/pmb", async ({ params, set }) => {
+	.get("/:id/pmb", async (context) => {
+		const { params, set } = context;
 		const id = Number(params.id);
+		const denied = await denyStudentRead(context, id);
+		if (denied) return denied;
 		const pmb = await db.query.pmbData.findFirst({
 			where: eq(pmbData.studentId, id),
 			with: {
@@ -301,8 +414,10 @@ export const pmbRoutes = new Elysia()
 			data: { ...rest, accByUser, paymentPlan, finance },
 		};
 	})
-	.get("/:id/pmb/documents", async ({ params }) => {
-		const id = Number(params.id);
+	.get("/:id/pmb/documents", async (context) => {
+		const id = Number(context.params.id);
+		const denied = await denyStudentRead(context, id);
+		if (denied) return denied;
 		const docs = await db.query.pmbDocuments.findMany({
 			where: eq(pmbDocuments.studentId, id),
 			orderBy: [desc(pmbDocuments.uploadedAt)],
@@ -331,6 +446,10 @@ export const pmbRoutes = new Elysia()
 			if (!user) {
 				set.status = 401;
 				return { success: false, message: "Unauthorized" };
+			}
+			if (!hasRole(user, "pmb")) {
+				set.status = 403;
+				return { success: false, message: "Forbidden" };
 			}
 
 			const id = Number(params.id);
@@ -415,6 +534,25 @@ export const pmbRoutes = new Elysia()
 				uploadedBy: user.id,
 			});
 
+			await recordFileAudit({
+				user,
+				studentId: id,
+				panel: "pmb",
+				action: "DOCUMENT_UPLOADED",
+				entity: "pmb_document",
+				entityId: id,
+				targetLabel: `${file.name} (pmb / ${documentKey})`,
+				afterData: {
+					documentKey,
+					fileName: file.name,
+					fileUrl,
+					fileSize: file.size,
+					mimeType: file.type,
+				},
+				summary: `Mengunggah berkas PMB "${file.name}" (${documentKey})`,
+				request: context.request,
+			});
+
 			await invalidatePmbCache(id);
 
 			return { success: true, message: "File berhasil diupload" };
@@ -425,13 +563,16 @@ export const pmbRoutes = new Elysia()
 			}),
 		},
 	)
-	.get("/:id/pmb/documents/:docId/download", async ({ params, set }) => {
+	.get("/:id/pmb/documents/:docId/download", async (context) => {
+		const { params, set } = context;
+		const denied = await denyStudentRead(context, Number(params.id));
+		if (denied) return denied;
 		const docId = Number(params.docId);
 		const doc = await db.query.pmbDocuments.findFirst({
 			where: eq(pmbDocuments.id, docId),
 		});
 
-		if (!doc) {
+		if (!doc || doc.studentId !== Number(params.id)) {
 			set.status = 404;
 			return { success: false, message: "File tidak ditemukan" };
 		}
@@ -457,10 +598,33 @@ export const pmbRoutes = new Elysia()
 			return { success: false, message: "Forbidden" };
 		}
 
+		const docId = Number(params.docId);
+		const prevDoc = await db.query.pmbDocuments.findFirst({
+			where: eq(pmbDocuments.id, docId),
+		});
+		if (!prevDoc || prevDoc.studentId !== Number(params.id)) {
+			set.status = 404;
+			return { success: false, message: "File tidak ditemukan" };
+		}
+
 		await db
 			.update(pmbDocuments)
 			.set({ isVerified: true, verifiedAt: new Date(), verifiedBy: user.id })
-			.where(eq(pmbDocuments.id, Number(params.docId)));
+			.where(eq(pmbDocuments.id, docId));
+
+		await recordFileAudit({
+			user,
+			studentId: Number(params.id),
+			panel: "pmb",
+			action: "DOCUMENT_VERIFIED",
+			entity: "pmb_document",
+			entityId: docId,
+			targetLabel: `${prevDoc?.fileName || `Doc #${docId}`} (pmb${prevDoc?.documentKey ? ` / ${prevDoc.documentKey}` : ""})`,
+			beforeData: { isVerified: Boolean(prevDoc?.isVerified) },
+			afterData: { isVerified: true, documentKey: prevDoc?.documentKey },
+			summary: `Memverifikasi berkas PMB "${prevDoc?.fileName || `#${docId}`}"`,
+			request: context.request,
+		});
 
 		await invalidatePmbCache(Number(params.id));
 
@@ -481,17 +645,41 @@ export const pmbRoutes = new Elysia()
 			where: eq(pmbDocuments.id, docId),
 		});
 
-		if (!doc) {
+		if (!doc || doc.studentId !== Number(params.id)) {
 			set.status = 404;
 			return { success: false, message: "File tidak ditemukan" };
 		}
 
 		await db.delete(pmbDocuments).where(eq(pmbDocuments.id, docId));
+		await uncheckPmbItemIfNoFile(
+			doc.studentId,
+			doc.documentKey,
+			await getValidUserId(user),
+		);
+		await recordFileAudit({
+			user,
+			studentId: Number(params.id),
+			panel: "pmb",
+			action: "DOCUMENT_DELETED",
+			entity: "pmb_document",
+			entityId: docId,
+			targetLabel: `${doc.fileName} (pmb / ${doc.documentKey})`,
+			beforeData: {
+				documentKey: doc.documentKey,
+				fileName: doc.fileName,
+				fileUrl: doc.fileUrl,
+			},
+			afterData: null,
+			summary: `Menghapus berkas PMB "${doc.fileName}" (${doc.documentKey})`,
+			request: context.request,
+		});
 		await invalidatePmbCache(Number(params.id));
 		return { success: true };
 	})
-	.get("/:id/pmb/payment-plan", async ({ params }) => {
-		const id = parseInt(params.id, 10);
+	.get("/:id/pmb/payment-plan", async (context) => {
+		const id = parseInt(context.params.id, 10);
+		const denied = await denyStudentRead(context, id);
+		if (denied) return denied;
 		const plan = await db.query.pmbPaymentPlan.findFirst({
 			where: eq(pmbPaymentPlan.studentId, id),
 		});
@@ -593,6 +781,50 @@ export const pmbRoutes = new Elysia()
 					: (existingPlan?.totalBiaya ?? 0),
 			);
 
+			// Tolak bila data sudah diubah orang lain sejak form dibuka
+			if (
+				body.expectedUpdatedAt &&
+				existingPlan &&
+				existingPlan.updatedAt.toISOString() !== body.expectedUpdatedAt
+			) {
+				set.status = 409;
+				return {
+					success: false,
+					code: "STALE_DATA",
+					message:
+						"Data biaya sudah diubah pengguna lain. Muat ulang data lalu ulangi perubahan.",
+				};
+			}
+
+			const existingFin = await db.query.financeData.findFirst({
+				where: eq(financeData.studentId, id),
+			});
+
+			// DP yang sudah diverifikasi lunas hanya boleh diubah Finance
+			const dpPaid = Boolean(
+				existingPlan?.statusDp || existingFin?.registrasiStatus,
+			);
+			const currentDp =
+				existingPlan?.totalDp ||
+				existingPlan?.pendaftaranDp ||
+				existingPlan?.pembayaranAwalDp ||
+				0;
+			if (
+				dpPaid &&
+				effectiveDp !== undefined &&
+				effectiveDp !== currentDp &&
+				effectiveDp !== (existingFin?.registrasiNominal ?? currentDp) &&
+				!hasRole(user, "finance")
+			) {
+				set.status = 409;
+				return {
+					success: false,
+					code: "DP_LOCKED",
+					message:
+						"DP sudah diverifikasi lunas. Perubahan nominal DP hanya dapat dilakukan tim Finance.",
+				};
+			}
+
 			if (
 				effectiveTotalBiaya > 0 &&
 				effectiveDp !== undefined &&
@@ -603,6 +835,38 @@ export const pmbRoutes = new Elysia()
 					success: false,
 					message: `Nominal DP Pendaftaran (Rp ${effectiveDp.toLocaleString("id-ID")}) tidak boleh melebihi Total Biaya Pendidikan (Rp ${effectiveTotalBiaya.toLocaleString("id-ID")}).`,
 				};
+			}
+
+			// Jangan sampai total / DP baru merusak pembagian termin yang sudah dibuat Finance
+			if (existingFin) {
+				const oldTotal = existingFin.totalBiayaPendidikan || 0;
+				const totalLowered =
+					body.totalBiaya !== undefined &&
+					body.totalBiaya !== oldTotal &&
+					(oldTotal === 0 || body.totalBiaya < oldTotal);
+				const dpRaised =
+					effectiveDp !== undefined &&
+					effectiveDp > (existingFin.registrasiNominal || 0);
+				if (totalLowered || dpRaised) {
+					const limitError =
+						partitionError({
+							total: effectiveTotalBiaya,
+							registrasi: effectiveDp ?? (existingFin.registrasiNominal || 0),
+							semester: existingFin.mandiriSemesterNominal || 0,
+							interview: existingFin.mandiriInterviewNominal || 0,
+							keberangkatan: existingFin.mandiriKeberangkatanNominal || 0,
+						}) ??
+						(totalLowered
+							? talanganError(
+									effectiveTotalBiaya,
+									existingFin.talanganTotalPengajuan || 0,
+								)
+							: null);
+					if (limitError) {
+						set.status = 400;
+						return { success: false, message: limitError };
+					}
+				}
 			}
 
 			if (existingPlan) {
@@ -627,9 +891,13 @@ export const pmbRoutes = new Elysia()
 							body.statusDp !== undefined
 								? body.statusDp
 								: existingPlan.statusDp,
-						janjiTahap2: body.janjiTahap2
-							? new Date(body.janjiTahap2)
-							: existingPlan.janjiTahap2,
+						// tidak dikirim: tetap; dikirim kosong: dihapus
+						janjiTahap2:
+							body.janjiTahap2 === undefined
+								? existingPlan.janjiTahap2
+								: body.janjiTahap2
+									? new Date(body.janjiTahap2)
+									: null,
 						janjiTahap2Nominal:
 							body.janjiTahap2Nominal !== undefined
 								? body.janjiTahap2Nominal
@@ -638,9 +906,13 @@ export const pmbRoutes = new Elysia()
 							body.janjiTahap2Notes !== undefined
 								? body.janjiTahap2Notes
 								: existingPlan.janjiTahap2Notes,
-						janjiTahap3: body.janjiTahap3
-							? new Date(body.janjiTahap3)
-							: existingPlan.janjiTahap3,
+						// tidak dikirim: tetap; dikirim kosong: dihapus
+						janjiTahap3:
+							body.janjiTahap3 === undefined
+								? existingPlan.janjiTahap3
+								: body.janjiTahap3
+									? new Date(body.janjiTahap3)
+									: null,
 						janjiTahap3Nominal:
 							body.janjiTahap3Nominal !== undefined
 								? body.janjiTahap3Nominal
@@ -675,10 +947,6 @@ export const pmbRoutes = new Elysia()
 			}
 
 			// Sinkronisasi Langsung ke financeData (Panel Finance Registrasi & Total Biaya)
-			const existingFin = await db.query.financeData.findFirst({
-				where: eq(financeData.studentId, id),
-			});
-
 			if (existingFin) {
 				const finUpdates: Record<string, any> = {
 					updatedAt: new Date(),
@@ -709,6 +977,22 @@ export const pmbRoutes = new Elysia()
 				});
 			}
 
+			const planAfter = await db.query.pmbPaymentPlan.findFirst({
+				where: eq(pmbPaymentPlan.studentId, id),
+			});
+			await recordPmbChange({
+				user,
+				request: context.request,
+				studentId: id,
+				action: "PMB_PAYMENT_PLAN_UPDATED",
+				entity: "pmb_payment_plan",
+				entityId: planAfter?.id ?? null,
+				label: "Skema biaya PMB",
+				before: existingPlan as Record<string, unknown> | undefined,
+				after: planAfter as Record<string, unknown> | undefined,
+				fields: PAYMENT_PLAN_FIELDS,
+			});
+
 			if (body.statusDp !== undefined && body.statusDp !== prevPaid) {
 				await applyDpVerification({
 					studentId: id,
@@ -738,12 +1022,16 @@ export const pmbRoutes = new Elysia()
 				janjiTahap3Nominal: t.Optional(t.Number()),
 				janjiTahap3Notes: t.Optional(t.String()),
 				pengajuanDanaTalangan: t.Optional(t.String()),
+				// updatedAt saat form dibuka (opsional) untuk mencegah saling timpa
+				expectedUpdatedAt: t.Optional(t.String()),
 			}),
 		},
 	)
 	// Fee Share Recipients Routes (Table: feeShareRecipients)
-	.get("/:id/pmb/fee-share-recipients", async ({ params }) => {
-		const id = parseInt(params.id, 10);
+	.get("/:id/pmb/fee-share-recipients", async (context) => {
+		const id = parseInt(context.params.id, 10);
+		const denied = await denyStudentRead(context, id);
+		if (denied) return denied;
 		const recipients = await db.query.feeShareRecipients.findMany({
 			where: eq(feeShareRecipients.studentId, id),
 			with: {
@@ -782,10 +1070,26 @@ export const pmbRoutes = new Elysia()
 					noRekening: body.noRekening || null,
 					namaBank: body.namaBank || null,
 					nominalFee: body.nominalFee || 0,
-					statusPencairan: body.statusPencairan || "belum_dibayarkan",
+					// Status awal selain "belum" hanya boleh ditetapkan Finance
+					statusPencairan:
+						(hasRole(user, "finance") && body.statusPencairan) ||
+						"belum_dibayarkan",
 					createdBy: user.id,
 				})
 				.returning();
+
+			await recordPmbChange({
+				user,
+				request: context.request,
+				studentId: id,
+				action: "FEE_RECIPIENT_CREATED",
+				entity: "fee_share_recipient",
+				entityId: newRecipient.id,
+				label: `Penerima fee ${newRecipient.namaReferral}`,
+				before: null,
+				after: newRecipient as Record<string, unknown>,
+				fields: FEE_RECIPIENT_FIELDS,
+			});
 
 			await invalidatePmbCache(id);
 
@@ -814,36 +1118,17 @@ export const pmbRoutes = new Elysia()
 				return { success: false, message: "Forbidden" };
 			}
 
-			const recipientId = parseInt(params.recipientId, 10);
-			const updatePayload: any = {
-				updatedAt: new Date(),
-			};
-			if (body.kategori !== undefined) updatePayload.kategori = body.kategori;
-			if (body.namaReferral !== undefined)
-				updatePayload.namaReferral = body.namaReferral;
-			if (body.namaInstitusi !== undefined)
-				updatePayload.namaInstitusi = body.namaInstitusi;
-			if (body.noHp !== undefined) updatePayload.noHp = body.noHp;
-			if (body.noRekening !== undefined)
-				updatePayload.noRekening = body.noRekening;
-			if (body.namaBank !== undefined) updatePayload.namaBank = body.namaBank;
-			if (body.nominalFee !== undefined)
-				updatePayload.nominalFee = body.nominalFee;
-			if (body.statusPencairan !== undefined) {
-				updatePayload.statusPencairan = body.statusPencairan;
-				if (body.statusPencairan === "sudah_dibayarkan") {
-					updatePayload.tanggalCair = body.tanggalCair
-						? new Date(body.tanggalCair)
-						: new Date();
-				} else {
-					updatePayload.tanggalCair = null;
-				}
+			const result = await updateFeeRecipient({
+				recipientId: parseInt(params.recipientId, 10),
+				studentId: parseInt(params.id, 10),
+				body,
+				user,
+				request: context.request,
+			});
+			if (!result.ok) {
+				set.status = result.status;
+				return { success: false, message: result.message };
 			}
-
-			await db
-				.update(feeShareRecipients)
-				.set(updatePayload)
-				.where(eq(feeShareRecipients.id, recipientId));
 
 			await invalidatePmbCache(parseInt(params.id, 10));
 
@@ -870,28 +1155,16 @@ export const pmbRoutes = new Elysia()
 			set.status = 403;
 			return { success: false, message: "Forbidden" };
 		}
-		const recipientId = parseInt(params.recipientId, 10);
-
-		const recipient = await db.query.feeShareRecipients.findFirst({
-			where: eq(feeShareRecipients.id, recipientId),
+		const result = await deleteFeeRecipient({
+			recipientId: parseInt(params.recipientId, 10),
+			studentId: parseInt(params.id, 10),
+			user,
+			request: context.request,
 		});
-
-		if (recipient?.invoiceFileUrl) {
-			try {
-				const fileId = recipient.invoiceFileUrl
-					.split("/files/")[1]
-					?.split("/")[0];
-				if (fileId) {
-					await fileService.deleteFile(fileId);
-				}
-			} catch (_) {
-				// Abaikan error jika file tidak ditemukan
-			}
+		if (!result.ok) {
+			set.status = result.status;
+			return { success: false, message: result.message };
 		}
-
-		await db
-			.delete(feeShareRecipients)
-			.where(eq(feeShareRecipients.id, recipientId));
 		await invalidatePmbCache(parseInt(params.id, 10));
 		return { success: true };
 	})
@@ -916,6 +1189,18 @@ export const pmbRoutes = new Elysia()
 			if (!file) {
 				set.status = 400;
 				return { success: false, message: "File tidak ditemukan" };
+			}
+
+			const owned = await db.query.feeShareRecipients.findFirst({
+				where: and(
+					eq(feeShareRecipients.id, recipientId),
+					eq(feeShareRecipients.studentId, studentId),
+				),
+				columns: { id: true },
+			});
+			if (!owned) {
+				set.status = 404;
+				return { success: false, message: "Penerima fee tidak ditemukan" };
 			}
 
 			// Upload invoice via FileService
@@ -945,6 +1230,23 @@ export const pmbRoutes = new Elysia()
 				})
 				.where(eq(feeShareRecipients.id, recipientId));
 
+			await recordFileAudit({
+				user,
+				studentId,
+				panel: "finance",
+				action: "FEE_INVOICE_UPLOADED",
+				entity: "fee_share_recipient",
+				entityId: recipientId,
+				targetLabel: `Invoice Fee Share #${recipientId} — ${file.name}`,
+				afterData: {
+					recipientId,
+					fileName: file.name,
+					invoiceFileUrl: filePath,
+				},
+				summary: `Mengunggah invoice fee sharing "${file.name}" (Penerima #${recipientId})`,
+				request: context.request,
+			});
+
 			await invalidatePmbCache(studentId);
 
 			return { success: true, message: "Invoice berhasil diupload" };
@@ -957,10 +1259,17 @@ export const pmbRoutes = new Elysia()
 	)
 	.get(
 		"/:id/pmb/fee-share-recipients/:recipientId/invoice",
-		async ({ params, set }) => {
+		async (context) => {
+			const { params, set } = context;
+			const studentId = parseInt(params.id, 10);
+			const denied = await denyStudentRead(context, studentId);
+			if (denied) return denied;
 			const recipientId = parseInt(params.recipientId, 10);
 			const recipient = await db.query.feeShareRecipients.findFirst({
-				where: eq(feeShareRecipients.id, recipientId),
+				where: and(
+					eq(feeShareRecipients.id, recipientId),
+					eq(feeShareRecipients.studentId, studentId),
+				),
 			});
 
 			if (!recipient?.invoiceFileUrl) {

@@ -1,12 +1,25 @@
-import { and, desc, eq, gte, lte } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lte } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { db } from "../db";
-import { pmbFormResponses, pmbFormTokens, students, users } from "../db/schema";
+import {
+	pmbFormResponseRevisions,
+	pmbFormResponses,
+	pmbFormTokens,
+	students,
+	users,
+} from "../db/schema";
 import { normalizeEmergencyContacts } from "../lib/emergency-contacts";
 import { normalizeExtraData } from "../lib/extra-data";
+import {
+	applyRevisionLock,
+	editableKeys,
+	missingRequiredAnswers,
+} from "../lib/form-revision";
+import { coerceFormValues, FormValueError } from "../lib/form-values";
 import { hasRole } from "../lib/permissions";
+import { notifyChange } from "../lib/realtime";
 import { fileService } from "../modules/file/service/file.service";
-import { createStudentPipeline } from "./student/core";
+import { afterStudentCreated, createStudentPipeline } from "./student/core";
 
 // Helper Auth Guard PMB Admin
 function checkPmbAdminAuth(context: any): {
@@ -57,6 +70,25 @@ function checkPmbAdminAuth(context: any): {
 	return { authorized: true, user };
 }
 
+/**
+ * Tanda revisi yang berlaku: penolakan aktif, atau penolakan terakhir bila
+ * pendaftar sudah mengirim ulang tetapi belum diproses admin.
+ */
+async function activeRevisionMarks(response: any) {
+	if (!response) return null;
+	if (response.status === "REJECTED") return response;
+	if (response.status !== "PENDING") return null;
+	const revisions = await db.query.pmbFormResponseRevisions.findMany({
+		where: eq(pmbFormResponseRevisions.responseId, response.id),
+		orderBy: [desc(pmbFormResponseRevisions.id)],
+		limit: 20,
+	});
+	const rejected = revisions.find(
+		(r) => (r.snapshot as any)?.status === "REJECTED",
+	);
+	return rejected ? (rejected.snapshot as any) : null;
+}
+
 export const formRegisterRoutes = new Elysia()
 	// 1. PUBLIC: Validate Token
 	.get("/form/:token", async ({ params, set }) => {
@@ -67,7 +99,7 @@ export const formRegisterRoutes = new Elysia()
 			},
 		});
 
-		if (!tokenRecord) {
+		if (!tokenRecord || tokenRecord.revokedAt) {
 			set.status = 404;
 			return { valid: false, message: "Token tidak ditemukan" };
 		}
@@ -82,8 +114,13 @@ export const formRegisterRoutes = new Elysia()
 			};
 		}
 
+		const marks = await activeRevisionMarks(tokenRecord.response);
+		const editable = marks ? editableKeys(marks) : null;
+
 		return {
 			valid: true,
+			// null = semua kolom boleh diubah
+			editableKeys: editable ? [...editable] : null,
 			existingData: tokenRecord.response || null,
 			responseStatus: tokenRecord.response?.status || null,
 			rejectionNotes: tokenRecord.response?.rejectionNotes || null,
@@ -103,6 +140,7 @@ export const formRegisterRoutes = new Elysia()
 			if (
 				!tokenRecord ||
 				tokenRecord.isUsed ||
+				tokenRecord.revokedAt ||
 				tokenRecord.response?.status === "APPROVED"
 			) {
 				set.status = 400;
@@ -166,6 +204,7 @@ export const formRegisterRoutes = new Elysia()
 			if (
 				!tokenRecord ||
 				tokenRecord.isUsed ||
+				tokenRecord.revokedAt ||
 				tokenRecord.response?.status === "APPROVED"
 			) {
 				set.status = 400;
@@ -177,20 +216,13 @@ export const formRegisterRoutes = new Elysia()
 
 			// Format data
 			const insertData: any = { ...body };
-			if (insertData.birthDate)
-				insertData.birthDate = new Date(insertData.birthDate);
-			if (insertData.ayahBirthDate)
-				insertData.ayahBirthDate = new Date(insertData.ayahBirthDate);
-			if (insertData.ibuBirthDate)
-				insertData.ibuBirthDate = new Date(insertData.ibuBirthDate);
-			if (insertData.waliBirthDate)
-				insertData.waliBirthDate = new Date(insertData.waliBirthDate);
-
-			if (insertData.graduationYear)
-				insertData.graduationYear = Number(insertData.graduationYear);
-			if (insertData.batch) insertData.batch = Number(insertData.batch);
-			if (insertData.height) insertData.height = Number(insertData.height);
-			if (insertData.weight) insertData.weight = Number(insertData.weight);
+			try {
+				coerceFormValues(insertData);
+			} catch (err) {
+				if (!(err instanceof FormValueError)) throw err;
+				set.status = 400;
+				return { success: false, valid: false, message: err.message };
+			}
 
 			if (typeof insertData.friendContacts === "string") {
 				try {
@@ -209,28 +241,64 @@ export const formRegisterRoutes = new Elysia()
 			delete insertData.emergencyContactPhone;
 			delete insertData.emergencyContactRelation;
 
+			// Foto yang sudah tersimpan tidak boleh tertimpa kiriman kosong
+			if (!insertData.profilePhotoUrl) delete insertData.profilePhotoUrl;
+
+			const existing = tokenRecord.response;
+			const marks = await activeRevisionMarks(existing);
+			const data = existing
+				? applyRevisionLock(
+						insertData,
+						existing,
+						marks ? editableKeys(marks) : null,
+					)
+				: insertData;
+
+			const missing = missingRequiredAnswers({ ...(existing ?? {}), ...data });
+			if (missing.length > 0) {
+				set.status = 400;
+				return {
+					success: false,
+					valid: false,
+					message: `Data wajib belum lengkap: ${missing.join(", ")}.`,
+				};
+			}
+
 			// Save / Update Response
-			if (tokenRecord.response) {
-				await db
-					.update(pmbFormResponses)
-					.set({
-						...insertData,
-						status: "PENDING",
-						submittedAt: new Date(),
-						rejectionNotes: null,
-						rejectedTabs: [],
-						rejectedFields: [],
-						processedAt: null,
-						processedBy: null,
-					})
-					.where(eq(pmbFormResponses.id, tokenRecord.response.id));
+			if (existing) {
+				await db.transaction(async (tx) => {
+					// Simpan isian lama sebelum ditimpa
+					await tx.insert(pmbFormResponseRevisions).values({
+						responseId: existing.id,
+						tokenId: existing.tokenId,
+						snapshot: JSON.parse(JSON.stringify(existing)),
+						rejectionNotes: existing.rejectionNotes,
+						rejectedFields: (existing.rejectedFields ?? []).map(
+							(f: any) => f.fieldKey,
+						),
+					});
+					await tx
+						.update(pmbFormResponses)
+						.set({
+							...(data as any),
+							status: "PENDING",
+							submittedAt: new Date(),
+							rejectionNotes: null,
+							rejectedTabs: [],
+							rejectedFields: [],
+							processedAt: null,
+							processedBy: null,
+						})
+						.where(eq(pmbFormResponses.id, existing.id));
+				});
 			} else {
 				await db.insert(pmbFormResponses).values({
 					tokenId: tokenRecord.id,
 					status: "PENDING",
-					...insertData,
+					...(data as any),
 				});
 			}
+			notifyChange("form");
 
 			return { success: true };
 		},
@@ -275,6 +343,12 @@ export const formRegisterRoutes = new Elysia()
 				height: t.Optional(t.Any()),
 				weight: t.Optional(t.Any()),
 				clothingSize: t.Optional(t.String()),
+				colorBlindTest: t.Optional(t.String()),
+				hasTattoo: t.Optional(t.Boolean()),
+				hasPiercingNonStandard: t.Optional(t.Boolean()),
+				hasMajorSurgeryHistory: t.Optional(t.Boolean()),
+				hasChronicDisease: t.Optional(t.Boolean()),
+				mcuConsentAgreed: t.Optional(t.Boolean()),
 
 				// Tab 4
 				ayahName: t.Optional(t.String()),
@@ -360,6 +434,7 @@ export const formRegisterRoutes = new Elysia()
 		if (!auth.authorized) return auth.response;
 
 		const tokens = await db.query.pmbFormTokens.findMany({
+			where: isNull(pmbFormTokens.revokedAt),
 			with: {
 				creator: { columns: { fullName: true } },
 				response: {
@@ -472,10 +547,10 @@ export const formRegisterRoutes = new Elysia()
 			if (!auth.authorized) return auth.response;
 			const user = auth.user;
 
-			const { params, body } = context;
+			const { params, body, set } = context;
 			const id = parseInt(params.id, 10);
 
-			await db
+			const [rejected] = await db
 				.update(pmbFormResponses)
 				.set({
 					status: "REJECTED",
@@ -485,7 +560,18 @@ export const formRegisterRoutes = new Elysia()
 					processedAt: new Date(),
 					processedBy: user.id,
 				})
-				.where(eq(pmbFormResponses.id, id));
+				.where(
+					and(
+						eq(pmbFormResponses.id, id),
+						eq(pmbFormResponses.status, "PENDING"),
+					),
+				)
+				.returning({ id: pmbFormResponses.id });
+			if (!rejected) {
+				set.status = 400;
+				return { success: false, message: "Respons sudah diproses" };
+			}
+			notifyChange("form");
 
 			return { success: true };
 		},
@@ -651,6 +737,12 @@ export const formRegisterRoutes = new Elysia()
 					height: response.height ? Number(response.height) : undefined,
 					weight: response.weight ? Number(response.weight) : undefined,
 					clothingSize: response.clothingSize,
+					colorBlindTest: response.colorBlindTest,
+					hasTattoo: response.hasTattoo,
+					hasPiercingNonStandard: response.hasPiercingNonStandard,
+					hasMajorSurgeryHistory: response.hasMajorSurgeryHistory,
+					hasChronicDisease: response.hasChronicDisease,
+					mcuConsentAgreed: response.mcuConsentAgreed,
 
 					// Parents array (Task B-2)
 					parents,
@@ -726,33 +818,51 @@ export const formRegisterRoutes = new Elysia()
 					studentStatus: "menunggu_pembayaran",
 				};
 
-				// Use the existing student creation pipeline
-				const { student } = await createStudentPipeline(
-					studentPayload,
-					user.id,
-				);
+				// Satu transaksi: gagal di tengah tidak meninggalkan akun yatim
+				const student = await db.transaction(async (tx) => {
+					// Klaim lebih dulu: dua klik ACC bersamaan hanya satu yang lolos
+					const [claimed] = await tx
+						.update(pmbFormResponses)
+						.set({
+							status: "APPROVED",
+							processedAt: new Date(),
+							processedBy: user.id,
+						})
+						.where(
+							and(
+								eq(pmbFormResponses.id, id),
+								eq(pmbFormResponses.status, "PENDING"),
+							),
+						)
+						.returning({ id: pmbFormResponses.id });
+					if (!claimed) throw new Error("Respons sudah diproses");
 
-				// Update response status to APPROVED
-				await db
-					.update(pmbFormResponses)
-					.set({
-						status: "APPROVED",
-						processedAt: new Date(),
-						processedBy: user.id,
-						studentId: student.id,
-					})
-					.where(eq(pmbFormResponses.id, id));
-
-				// Lock token
-				if (response.tokenId) {
-					await db
+					const created = await createStudentPipeline(
+						studentPayload,
+						user.id,
+						tx,
+					);
+					await tx
+						.update(pmbFormResponses)
+						.set({ studentId: created.student.id })
+						.where(eq(pmbFormResponses.id, id));
+					// Lock token
+					await tx
 						.update(pmbFormTokens)
 						.set({ isUsed: true, usedAt: new Date() })
 						.where(eq(pmbFormTokens.id, response.tokenId));
-				}
+					return created.student;
+				});
+
+				await afterStudentCreated(student.id);
+				notifyChange("form");
 
 				return { success: true, data: student };
 			} catch (error: any) {
+				if (error.message === "Respons sudah diproses") {
+					set.status = 409;
+					return { success: false, message: error.message };
+				}
 				console.error("Failed to approve form response:", error);
 				set.status = 500;
 				return { success: false, message: error.message };
@@ -779,7 +889,32 @@ export const formRegisterRoutes = new Elysia()
 			set.status = 404;
 			return { success: false, message: "Token not found" };
 		}
-		await db.delete(pmbFormResponses).where(eq(pmbFormResponses.tokenId, id));
-		await db.delete(pmbFormTokens).where(eq(pmbFormTokens.id, id));
+		const response = await db.query.pmbFormResponses.findFirst({
+			where: eq(pmbFormResponses.tokenId, id),
+			columns: { id: true, status: true },
+		});
+		if (!response) {
+			await db.delete(pmbFormTokens).where(eq(pmbFormTokens.id, id));
+		} else {
+			// Link dimatikan, data pendaftar tetap tersimpan untuk riwayat & backup
+			await db.transaction(async (tx) => {
+				await tx
+					.update(pmbFormTokens)
+					.set({ revokedAt: new Date() })
+					.where(eq(pmbFormTokens.id, id));
+				if (response.status === "PENDING") {
+					await tx
+						.update(pmbFormResponses)
+						.set({
+							status: "REJECTED",
+							rejectionNotes: "Tautan formulir dicabut oleh admin PMB",
+							processedAt: new Date(),
+							processedBy: auth.user.id,
+						})
+						.where(eq(pmbFormResponses.id, response.id));
+				}
+			});
+		}
+		notifyChange("form");
 		return { success: true };
 	});

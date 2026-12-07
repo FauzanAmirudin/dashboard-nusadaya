@@ -13,6 +13,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { useRealtime } from "@/hooks/useRealtime";
 import { authFetch } from "@/lib/eden";
 import {
 	EmptyState,
@@ -33,8 +34,8 @@ export function TabFormulir() {
 	const [isCreating, setIsCreating] = useState(false);
 	const [copiedId, setCopiedId] = useState<number | null>(null);
 
-	const fetchTokens = async () => {
-		setIsLoading(true);
+	const fetchTokens = async (silent = false) => {
+		if (!silent) setIsLoading(true);
 		try {
 			const res = await authFetch("/pmb/form-tokens");
 			const data = await res.json();
@@ -54,6 +55,8 @@ export function TabFormulir() {
 	useEffect(() => {
 		fetchTokens();
 	}, []);
+
+	useRealtime(() => fetchTokens(true), { topics: ["form"] });
 
 	const generateToken = async () => {
 		setIsCreating(true);

@@ -32,6 +32,13 @@ export interface ManifestData {
 	total_files: number;
 	total_size: number;
 	files: ManifestFile[];
+	/** Arsip data JSON; tidak dihitung dalam total_files */
+	data_files?: {
+		path: string;
+		size: number;
+		checksum: string;
+		studentId: number | null;
+	}[];
 	skipped_files?: ManifestSkippedFile[];
 }
 

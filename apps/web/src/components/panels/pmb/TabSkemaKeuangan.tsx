@@ -16,7 +16,7 @@ import {
 	Plane,
 	ShieldCheck,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { FilePreviewDialog } from "@/components/panels/finance/FilePreviewDialog";
 import { Badge } from "@/components/ui/badge";
@@ -28,8 +28,54 @@ import {
 } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { API_URL, getToken } from "@/lib/eden";
+import { useRealtime } from "@/hooks/useRealtime";
+import { API_URL, authFetch, getToken } from "@/lib/eden";
+import { hasRole, useAuthStore } from "@/store";
 import { openDocumentReview } from "@/utils/document-review";
+
+interface Promises {
+	janjiTahap2: string;
+	janjiTahap2Nominal: number;
+	janjiTahap2Notes: string;
+	janjiTahap3: string;
+	janjiTahap3Nominal: number;
+	janjiTahap3Notes: string;
+}
+
+/** Total biaya, DP, dan janji bayar dari data { paymentPlan, finance } */
+function readScheme(source: any) {
+	const plan = source?.paymentPlan;
+	const finance = source?.finance;
+	const total =
+		plan?.totalBiaya > 0
+			? plan.totalBiaya
+			: finance?.totalBiayaPendidikan > 0
+				? finance.totalBiayaPendidikan
+				: 0;
+	const dp =
+		plan?.totalDp > 0
+			? plan.totalDp
+			: plan?.pendaftaranDp > 0
+				? plan.pendaftaranDp
+				: Number(finance?.registrasiNominal) || 0;
+	const day = (value: unknown) => (value ? String(value).slice(0, 10) : "");
+	const promises: Promises = {
+		janjiTahap2: day(plan?.janjiTahap2),
+		janjiTahap2Nominal: plan?.janjiTahap2Nominal || 0,
+		janjiTahap2Notes: plan?.janjiTahap2Notes || "",
+		janjiTahap3: day(plan?.janjiTahap3),
+		janjiTahap3Nominal: plan?.janjiTahap3Nominal || 0,
+		janjiTahap3Notes: plan?.janjiTahap3Notes || "",
+	};
+	return {
+		total: Number(total),
+		dp: Number(dp),
+		promises,
+		updatedAt: (plan?.updatedAt
+			? new Date(plan.updatedAt).toISOString()
+			: undefined) as string | undefined,
+	};
+}
 
 interface TabSkemaKeuanganProps {
 	studentId: number;
@@ -45,33 +91,30 @@ export function TabSkemaKeuangan({
 	onUpdate,
 }: TabSkemaKeuanganProps) {
 	const queryClient = useQueryClient();
+	const { user } = useAuthStore();
 	const [isSaving, setIsSaving] = useState(false);
 	const [isEditing, setIsEditing] = useState(false);
 	const [inputWarning, setInputWarning] = useState<string | null>(null);
 
-	const initialTotalBiaya =
-		pmbData?.paymentPlan?.totalBiaya && pmbData.paymentPlan.totalBiaya > 0
-			? pmbData.paymentPlan.totalBiaya
-			: pmbData?.finance?.totalBiayaPendidikan &&
-					pmbData.finance.totalBiayaPendidikan > 0
-				? pmbData.finance.totalBiayaPendidikan
-				: (pmbData?.paymentPlan?.totalBiaya ??
-					pmbData?.finance?.totalBiayaPendidikan ??
-					0);
-
-	const initialPendaftaranDp =
-		pmbData?.paymentPlan?.totalDp && pmbData.paymentPlan.totalDp > 0
-			? pmbData.paymentPlan.totalDp
-			: pmbData?.paymentPlan?.pendaftaranDp &&
-					pmbData.paymentPlan.pendaftaranDp > 0
-				? pmbData.paymentPlan.pendaftaranDp
-				: (pmbData?.finance?.registrasiNominal ?? 0);
-
-	const [totalBiaya, setTotalBiaya] = useState<number>(initialTotalBiaya);
-	const [pendaftaranDp, setPendaftaranDp] =
-		useState<number>(initialPendaftaranDp);
-	const [dpWarning, setDpWarning] = useState<string | null>(null);
 	const [financeDetail, setFinanceDetail] = useState<any>(null);
+
+	// Nilai server: hasil ambil terbaru menang atas data bawaan dari panel induk
+	const server = readScheme(financeDetail ?? pmbData);
+
+	const [totalBiaya, setTotalBiaya] = useState<number>(server.total);
+	const [pendaftaranDp, setPendaftaranDp] = useState<number>(server.dp);
+	const [promises, setPromises] = useState<Promises>(server.promises);
+	/** Keadaan saat tombol Edit ditekan: dasar untuk mengirim yang berubah saja */
+	const baseRef = useRef(server);
+	const promiseKey = JSON.stringify(server.promises);
+
+	useEffect(() => {
+		if (isEditing) return;
+		setTotalBiaya(server.total);
+		setPendaftaranDp(server.dp);
+		setPromises(JSON.parse(promiseKey));
+	}, [isEditing, server.total, server.dp, promiseKey]);
+	const [dpWarning, setDpWarning] = useState<string | null>(null);
 	const [programDefaults, setProgramDefaults] = useState<any[]>([]);
 	const [previewModal, setPreviewModal] = useState<{
 		open: boolean;
@@ -95,29 +138,13 @@ export function TabSkemaKeuangan({
 
 	const fetchFinanceData = async () => {
 		try {
-			const res = await fetch(`${API_URL}/finance/student/${studentId}`, {
-				headers: { Authorization: `Bearer ${getToken()}` },
+			const res = await authFetch(`/finance/student/${studentId}`, {
 				cache: "no-store",
 			});
 			if (res.ok) {
 				const json = await res.json();
 				if (json.success && json.data) {
 					setFinanceDetail(json.data);
-					if (json.data.finance?.totalBiayaPendidikan > 0) {
-						setTotalBiaya((prev) =>
-							prev === 0 ? json.data.finance.totalBiayaPendidikan : prev,
-						);
-					}
-					const incomingDp =
-						json.data.paymentPlan?.totalDp ??
-						json.data.paymentPlan?.pendaftaranDp ??
-						json.data.finance?.registrasiNominal ??
-						json.data.pmbDp;
-					if (incomingDp !== undefined && incomingDp !== null) {
-						setPendaftaranDp((prev) =>
-							prev === 0 ? Number(incomingDp) || 0 : prev,
-						);
-					}
 				}
 			}
 		} catch (error) {
@@ -128,17 +155,9 @@ export function TabSkemaKeuangan({
 	useEffect(() => {
 		fetchFinanceData();
 		fetchProgramDefaults();
-
-		// Menambahkan event listener agar otomatis fetch saat user kembali ke tab browser ini
-		const handleFocus = () => {
-			fetchFinanceData();
-		};
-
-		window.addEventListener("focus", handleFocus);
-		return () => {
-			window.removeEventListener("focus", handleFocus);
-		};
 	}, [studentId]);
+
+	useRealtime(fetchFinanceData, { studentId });
 
 	const handleTotalBiayaChange = (e: React.ChangeEvent<HTMLInputElement>) => {
 		const rawValue = e.target.value;
@@ -240,23 +259,33 @@ export function TabSkemaKeuangan({
 			);
 			return;
 		}
+		const base = baseRef.current;
+		const changes: Record<string, unknown> = {};
+		const total = Math.max(0, Math.floor(Number(totalBiaya)) || 0);
+		const dp = Math.max(0, Math.floor(Number(pendaftaranDp)) || 0);
+		if (total !== base.total) changes.totalBiaya = total;
+		if (dp !== base.dp) {
+			changes.pendaftaranDp = dp;
+			changes.totalDp = dp;
+		}
+		for (const key of Object.keys(promises) as (keyof Promises)[]) {
+			if (promises[key] !== base.promises[key]) changes[key] = promises[key];
+		}
+		if (Object.keys(changes).length === 0) {
+			setIsEditing(false);
+			return;
+		}
+
 		setIsSaving(true);
 		try {
-			const res = await fetch(
-				`${API_URL}/students/${studentId}/pmb/payment-plan`,
-				{
-					method: "PUT",
-					headers: {
-						Authorization: `Bearer ${getToken()}`,
-						"Content-Type": "application/json",
-					},
-					body: JSON.stringify({
-						totalBiaya: Math.max(0, Math.floor(Number(totalBiaya)) || 0),
-						pendaftaranDp: Math.max(0, Math.floor(Number(pendaftaranDp)) || 0),
-						totalDp: Math.max(0, Math.floor(Number(pendaftaranDp)) || 0),
-					}),
-				},
-			);
+			const res = await authFetch(`/students/${studentId}/pmb/payment-plan`, {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					...changes,
+					...(base.updatedAt ? { expectedUpdatedAt: base.updatedAt } : {}),
+				}),
+			});
 			if (res.ok) {
 				toast.success(
 					"Total Biaya & DP Pendaftaran berhasil disimpan & tersinkronisasi ke Panel Finance",
@@ -270,7 +299,15 @@ export function TabSkemaKeuangan({
 				queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
 			} else {
 				const json = await res.json().catch(() => null);
-				toast.error(json?.message || "Gagal menyimpan Total Biaya Pendidikan");
+				toast.error(json?.message || "Gagal menyimpan Total Biaya Pendidikan", {
+					duration: 6000,
+				});
+				// Data di server sudah berbeda: tutup form dan tampilkan yang terbaru
+				if (res.status === 409) {
+					setIsEditing(false);
+					fetchFinanceData();
+					onUpdate();
+				}
 			}
 		} catch (error) {
 			toast.error("Terjadi kesalahan jaringan");
@@ -280,8 +317,6 @@ export function TabSkemaKeuangan({
 	};
 
 	const handleCancelEdit = () => {
-		setTotalBiaya(initialTotalBiaya);
-		setPendaftaranDp(initialPendaftaranDp);
 		setInputWarning(null);
 		setDpWarning(null);
 		setIsEditing(false);
@@ -294,6 +329,12 @@ export function TabSkemaKeuangan({
 			maximumFractionDigits: 0,
 		}).format(num || 0);
 	};
+
+	const latest = financeDetail ?? pmbData;
+	const dpPaid = Boolean(
+		latest?.finance?.registrasiStatus || latest?.paymentPlan?.statusDp,
+	);
+	const dpLocked = dpPaid && !hasRole(user, "finance", "superadmin");
 
 	const financeState = financeDetail?.finance || {};
 	const customFields = financeDetail?.customFields || [];
@@ -554,7 +595,10 @@ export function TabSkemaKeuangan({
 						<div className="flex items-center gap-2">
 							{!isEditing ? (
 								<Button
-									onClick={() => setIsEditing(true)}
+									onClick={() => {
+										baseRef.current = server;
+										setIsEditing(true);
+									}}
 									variant="outline"
 									className="h-10 border-blue-200 text-[#0517B0] hover:bg-blue-50 text-sm font-semibold"
 								>
@@ -702,7 +746,7 @@ export function TabSkemaKeuangan({
 								inputMode="numeric"
 								pattern="[0-9]*"
 								maxLength={9}
-								disabled={!isEditing || !canEdit}
+								disabled={!isEditing || !canEdit || dpLocked}
 								value={
 									pendaftaranDp === 0 || !pendaftaranDp ? "" : pendaftaranDp
 								}
@@ -714,6 +758,13 @@ export function TabSkemaKeuangan({
 								placeholder="Nominal DP (Contoh: 3000000)"
 							/>
 						</div>
+
+						{dpLocked && (
+							<p className="text-xs text-slate-500">
+								DP sudah diverifikasi lunas. Perubahan nominal hanya oleh
+								Finance.
+							</p>
+						)}
 
 						{dpWarning && (
 							<div className="flex items-center gap-1.5 text-xs font-medium text-amber-700 bg-amber-50 p-2 rounded-lg border border-amber-200 mt-1.5 animate-in fade-in">
@@ -738,6 +789,74 @@ export function TabSkemaKeuangan({
 								: "Belum ada DP ditentukan"}
 						</p>
 					</div>
+				</div>
+			</section>
+
+			{/* Janji pembayaran bertahap */}
+			<section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+				<div className="border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-6">
+					<h3 className="text-sm sm:text-base font-bold text-slate-900">
+						Janji pembayaran tahap 2 & 3
+					</h3>
+					<p className="text-xs text-slate-500 mt-0.5">
+						Disimpan bersama tombol Simpan pada bagian biaya di atas.
+					</p>
+				</div>
+				<div className="grid gap-6 p-4 sm:p-6 md:grid-cols-2">
+					{([2, 3] as const).map((stage) => {
+						const dateKey = `janjiTahap${stage}` as const;
+						const nominalKey = `janjiTahap${stage}Nominal` as const;
+						const notesKey = `janjiTahap${stage}Notes` as const;
+						const locked = !isEditing || !canEdit;
+						return (
+							<div key={stage} className="space-y-2">
+								<h4 className="text-sm font-bold text-slate-700">
+									Tahap {stage}
+								</h4>
+								<Label className="text-xs text-slate-600" htmlFor={dateKey}>
+									Tanggal janji bayar
+								</Label>
+								<Input
+									id={dateKey}
+									type="date"
+									disabled={locked}
+									value={promises[dateKey]}
+									onChange={(e) =>
+										setPromises((p) => ({ ...p, [dateKey]: e.target.value }))
+									}
+								/>
+								<Label className="text-xs text-slate-600" htmlFor={nominalKey}>
+									Nominal (Rp)
+								</Label>
+								<Input
+									id={nominalKey}
+									type="text"
+									inputMode="numeric"
+									maxLength={9}
+									disabled={locked}
+									value={promises[nominalKey] || ""}
+									onChange={(e) => {
+										const digits = e.target.value.replace(/[^0-9]/g, "");
+										setPromises((p) => ({
+											...p,
+											[nominalKey]: Number(digits.slice(0, 9)) || 0,
+										}));
+									}}
+								/>
+								<Label className="text-xs text-slate-600" htmlFor={notesKey}>
+									Catatan
+								</Label>
+								<Input
+									id={notesKey}
+									disabled={locked}
+									value={promises[notesKey]}
+									onChange={(e) =>
+										setPromises((p) => ({ ...p, [notesKey]: e.target.value }))
+									}
+								/>
+							</div>
+						);
+					})}
 				</div>
 			</section>
 

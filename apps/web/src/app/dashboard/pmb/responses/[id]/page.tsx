@@ -22,6 +22,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { PeminatanBadge } from "@/components/ui/PeminatanBadge";
 import { Textarea } from "@/components/ui/textarea";
+import { useRealtime } from "@/hooks/useRealtime";
 import { authFetch } from "@/lib/eden";
 import { parseEmergencyContacts } from "@/lib/emergency-contacts";
 import { formatReferralCategory } from "@/lib/referral";
@@ -266,6 +267,14 @@ export default function ResponseDetailPage() {
 			fetchData();
 		}
 	}, [id]);
+
+	// Pendaftar mengirim ulang atau staf lain memproses
+	useRealtime(
+		() => {
+			if (id) fetchData();
+		},
+		{ topics: ["form"] },
+	);
 
 	const handleApprove = async (totalBiaya: number, pendaftaranDp: number) => {
 		setIsProcessing(true);
@@ -661,6 +670,50 @@ export default function ResponseDetailPage() {
 							{data.healthExtra?.hasSurgery
 								? `Pernah — ${data.healthExtra.surgeryType || "-"} (${data.healthExtra.surgeryYear || "-"})`
 								: "Tidak pernah"}
+						</span>
+						<span className="text-slate-500">Tes Buta Warna</span>
+						<span className="sm:col-span-2 font-medium mb-3 sm:mb-0 [overflow-wrap:anywhere]">
+							{data.colorBlindTest || "Belum ditanyakan"}
+						</span>
+						<span className="text-slate-500">Tato</span>
+						<span className="sm:col-span-2 font-medium mb-3 sm:mb-0 [overflow-wrap:anywhere]">
+							{data.colorBlindTest
+								? data.hasTattoo
+									? "Ya"
+									: "Tidak"
+								: "Belum ditanyakan"}
+						</span>
+						<span className="text-slate-500">Tindik di Luar Kewajaran</span>
+						<span className="sm:col-span-2 font-medium mb-3 sm:mb-0 [overflow-wrap:anywhere]">
+							{data.colorBlindTest
+								? data.hasPiercingNonStandard
+									? "Ya"
+									: "Tidak"
+								: "Belum ditanyakan"}
+						</span>
+						<span className="text-slate-500">Penyakit Kronis</span>
+						<span className="sm:col-span-2 font-medium mb-3 sm:mb-0 [overflow-wrap:anywhere]">
+							{data.colorBlindTest
+								? data.hasChronicDisease
+									? "Ya"
+									: "Tidak"
+								: "Belum ditanyakan"}
+						</span>
+						<span className="text-slate-500">Operasi Besar</span>
+						<span className="sm:col-span-2 font-medium mb-3 sm:mb-0 [overflow-wrap:anywhere]">
+							{data.colorBlindTest
+								? data.hasMajorSurgeryHistory
+									? "Ya"
+									: "Tidak"
+								: "Belum ditanyakan"}
+						</span>
+						<span className="text-slate-500">Kesediaan MCU Resmi</span>
+						<span className="sm:col-span-2 font-medium mb-3 sm:mb-0 [overflow-wrap:anywhere]">
+							{data.colorBlindTest
+								? data.mcuConsentAgreed
+									? "Bersedia"
+									: "Tidak bersedia"
+								: "Belum ditanyakan"}
 						</span>
 					</div>
 				</DetailSection>

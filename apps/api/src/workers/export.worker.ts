@@ -10,6 +10,7 @@ import { setJobProgress } from "../lib/job";
 import { resolveStoragePath } from "../lib/paths";
 import { dequeue } from "../lib/queue";
 import { backupService } from "../modules/backup/service/backup.service";
+import { collectPmbSnapshot } from "../modules/backup/service/pmb-snapshot";
 import {
 	buildClearBackupFilename,
 	formatStudentFolderName,
@@ -69,9 +70,8 @@ async function processStudentZip(jobId: string, studentId: number) {
 			},
 		);
 
-		if (items.length === 0) {
-			throw new Error("Tidak ada file untuk mahasiswa ini.");
-		}
+		// Data isian PMB selalu ikut, termasuk untuk mahasiswa yang belum punya berkas
+		const snapshot = await collectPmbSnapshot(studentId);
 
 		const studentFolder = formatStudentFolderName(studentRecord);
 
@@ -121,6 +121,11 @@ async function processStudentZip(jobId: string, studentId: number) {
 			};
 
 			(async () => {
+				if (snapshot) {
+					archive.append(Buffer.from(JSON.stringify(snapshot, null, 2)), {
+						name: `${studentFolder}/00_Data/pmb.json`,
+					});
+				}
 				for (const item of items) {
 					try {
 						if (item.fileRecord) {

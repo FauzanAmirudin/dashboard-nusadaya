@@ -33,6 +33,11 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
+	blankToNull,
+	changedPayload,
+	STUDENT_PAYLOAD_OPTIONS,
+} from "@/lib/changed-payload";
+import {
 	getDefaultCohortOption,
 	getDynamicCohortOptions,
 } from "@/lib/cohort-generator";
@@ -116,6 +121,7 @@ export default function EditStudentPage() {
 	const cohortOptions = getDynamicCohortOptions();
 	const defaultCohort = getDefaultCohortOption();
 
+	const initialForm = useRef<any>(null);
 	const [formData, setFormData] = useState({
 		// Tab 1: Mahasiswa
 		nim: "",
@@ -273,8 +279,7 @@ export default function EditStudentPage() {
 					const ibu: any = parents.find((p: any) => p.type === "ibu") || {};
 					const wali: any = parents.find((p: any) => p.type === "wali") || {};
 
-					setFormData((prev) => ({
-						...prev,
+					const loaded = {
 						// Tab 1
 						nim: std.nim || "",
 						name: std.name || "",
@@ -402,7 +407,12 @@ export default function EditStudentPage() {
 									: wali.name
 										? "lainnya"
 										: "ayah",
-					}));
+					};
+					setFormData((prev) => {
+						const next = { ...prev, ...loaded };
+						initialForm.current = next;
+						return next;
+					});
 				}
 			} catch (e) {
 				console.error(e);
@@ -873,234 +883,247 @@ export default function EditStudentPage() {
 		toast.success("Data wali berhasil disalin dari data Ibu");
 	};
 
+	/** Bentuk payload dari isian form; dipakai untuk data awal dan data sekarang */
+	const buildPayload = (form: typeof formData) => {
+		// Build parents array
+		const parents = [];
+		if (form.ayahName) {
+			parents.push({
+				type: "ayah",
+				name: form.ayahName,
+				birthPlace: form.ayahBirthPlace || undefined,
+				birthDate: form.ayahBirthDate
+					? new Date(form.ayahBirthDate).toISOString()
+					: undefined,
+				religion: form.ayahReligion || undefined,
+				nationality:
+					form.ayahNationality === "Lainnya"
+						? form.ayahNationalityOther
+						: form.ayahNationality || undefined,
+				education: form.ayahEducation || undefined,
+				job: form.ayahJob || undefined,
+				income: form.ayahIncome || undefined,
+				address: form.ayahAddress || undefined,
+				phone: form.ayahPhone || undefined,
+				email: form.ayahEmail || undefined,
+				status: form.ayahStatus || undefined,
+			});
+		}
+		if (form.ibuName) {
+			parents.push({
+				type: "ibu",
+				name: form.ibuName,
+				birthPlace: form.ibuBirthPlace || undefined,
+				birthDate: form.ibuBirthDate
+					? new Date(form.ibuBirthDate).toISOString()
+					: undefined,
+				religion: form.ibuReligion || undefined,
+				nationality:
+					form.ibuNationality === "Lainnya"
+						? form.ibuNationalityOther
+						: form.ibuNationality || undefined,
+				education: form.ibuEducation || undefined,
+				job: form.ibuJob || undefined,
+				income: form.ibuIncome || undefined,
+				address: form.ibuAddress || undefined,
+				phone: form.ibuPhone || undefined,
+				email: form.ibuEmail || undefined,
+				status: form.ibuStatus || undefined,
+			});
+		}
+		if (form.waliRole === "ayah") {
+			if (form.ayahName) {
+				parents.push({
+					type: "wali",
+					name: form.ayahName,
+					birthPlace: form.ayahBirthPlace || undefined,
+					birthDate: form.ayahBirthDate
+						? new Date(form.ayahBirthDate).toISOString()
+						: undefined,
+					religion: form.ayahReligion || undefined,
+					nationality:
+						form.ayahNationality === "Lainnya"
+							? form.ayahNationalityOther
+							: form.ayahNationality || undefined,
+					education: form.ayahEducation || undefined,
+					job: form.ayahJob || undefined,
+					income: form.ayahIncome || undefined,
+					address: form.ayahAddress || undefined,
+					phone: form.ayahPhone || undefined,
+					email: form.ayahEmail || undefined,
+					status: form.ayahStatus || undefined,
+					guardianRelation: "Ayah Kandung",
+				});
+			}
+		} else if (form.waliRole === "ibu") {
+			if (form.ibuName) {
+				parents.push({
+					type: "wali",
+					name: form.ibuName,
+					birthPlace: form.ibuBirthPlace || undefined,
+					birthDate: form.ibuBirthDate
+						? new Date(form.ibuBirthDate).toISOString()
+						: undefined,
+					religion: form.ibuReligion || undefined,
+					nationality:
+						form.ibuNationality === "Lainnya"
+							? form.ibuNationalityOther
+							: form.ibuNationality || undefined,
+					education: form.ibuEducation || undefined,
+					job: form.ibuJob || undefined,
+					income: form.ibuIncome || undefined,
+					address: form.ibuAddress || undefined,
+					phone: form.ibuPhone || undefined,
+					email: form.ibuEmail || undefined,
+					status: form.ibuStatus || undefined,
+					guardianRelation: "Ibu Kandung",
+				});
+			}
+		} else if (form.waliName) {
+			parents.push({
+				type: "wali",
+				name: form.waliName,
+				birthPlace: form.waliBirthPlace || undefined,
+				birthDate: form.waliBirthDate
+					? new Date(form.waliBirthDate).toISOString()
+					: undefined,
+				religion: form.waliReligion || undefined,
+				nationality:
+					form.waliNationality === "Lainnya"
+						? form.waliNationalityOther
+						: form.waliNationality || undefined,
+				education: form.waliEducation || undefined,
+				job: form.waliJob || undefined,
+				income: form.waliIncome || undefined,
+				address: form.waliAddress || undefined,
+				phone: form.waliPhone || undefined,
+				email: form.waliEmail || undefined,
+				guardianRelation: form.waliGuardianRelation || undefined,
+			});
+		}
+
+		const payload = {
+			// Tab 1
+			nim: form.nim || undefined,
+			name: form.name,
+			nickname: form.nickname || undefined,
+			gender: form.gender || undefined,
+			birthPlace: form.birthPlace || undefined,
+			birthDate: form.birthDate
+				? new Date(form.birthDate).toISOString()
+				: undefined,
+			religion: form.religion || undefined,
+			nationality:
+				form.nationality === "Lainnya"
+					? form.nationalityOther
+					: form.nationality || undefined,
+			addressStreet: form.addressStreet || undefined,
+			addressRt: form.addressRt || undefined,
+			addressRw: form.addressRw || undefined,
+			addressNo: form.addressNo || undefined,
+			addressVillage: form.addressVillage || undefined,
+			addressDistrict: form.addressDistrict || undefined,
+			addressCity: form.addressCity || undefined,
+			addressProvince: form.addressProvince || undefined,
+			livingWith: form.livingWith || undefined,
+			phone: form.phone || undefined,
+			email: form.email || undefined,
+			profilePhotoUrl: undefined as string | undefined,
+
+			// Tab 2
+			schoolOrigin: form.schoolOrigin || undefined,
+			lastEducation: form.lastEducation || undefined,
+			priorCollege: form.hasStudiedCollege === "Ya" ? form.priorCollege : "",
+			schoolAddress: form.schoolAddress || undefined,
+			schoolMajor: form.schoolMajor || undefined,
+			graduationYear: form.graduationYear
+				? parseInt(form.graduationYear, 10)
+				: undefined,
+			program: form.program,
+			subProgram: form.subProgram || undefined,
+			classType: form.classType || undefined,
+			academicYear: form.academicYear || undefined,
+			cohort: parseInt(form.cohort, 10),
+			batch: form.cohort ? parseInt(form.cohort, 10) : undefined,
+
+			// Tab 3
+			bloodType: form.bloodType || undefined,
+			diseaseHistory: form.diseaseHistory || undefined,
+			congenitalDisease: form.congenitalDisease || undefined,
+			height: form.height ? parseInt(form.height, 10) : undefined,
+			weight: form.weight ? parseInt(form.weight, 10) : undefined,
+			clothingSize:
+				form.clothingSize === "Lainnya"
+					? form.clothingSizeOther
+					: form.clothingSize || undefined,
+			hasBoneFracture: form.hasBoneFracture === "Ya",
+			boneFractureLocation:
+				form.hasBoneFracture === "Ya"
+					? form.boneFractureLocation || undefined
+					: undefined,
+			boneFractureYear:
+				form.hasBoneFracture === "Ya" && form.boneFractureYear
+					? parseInt(form.boneFractureYear, 10)
+					: undefined,
+			hasSurgery: form.hasSurgery === "Ya",
+			surgeryType:
+				form.hasSurgery === "Ya" ? form.surgeryType || undefined : undefined,
+			surgeryYear:
+				form.hasSurgery === "Ya" && form.surgeryYear
+					? parseInt(form.surgeryYear, 10)
+					: undefined,
+
+			// Parents
+			// Isian orang tua yang dikosongkan dikirim null; tidak ada orang tua = []
+			parents: parents.map(blankToNull),
+
+			// Extras
+			paId:
+				form.paId && form.paId !== "unassigned"
+					? parseInt(form.paId, 10)
+					: undefined,
+			studentStatus: form.studentStatus || "aktif",
+			destinationCountry: form.destinationCountry || undefined,
+			period: form.period || undefined,
+			rekomendasi: form.rekomendasi || undefined,
+			timVisit: form.timVisit || undefined,
+			timSosialisasi: form.timSosialisasi || undefined,
+			roReferral: form.roReferral || undefined,
+			mitraSponsor: form.mitraSponsor || undefined,
+			koordinator: form.koordinator || undefined,
+			referralCategory: form.referralCategory || undefined,
+			referralInstitutionName: form.referralInstitutionName || undefined,
+			referralContactName: form.referralContactName || undefined,
+			referralContactPhone: form.referralContactPhone || undefined,
+			recommendedBy: form.recommendedBy || undefined,
+			recommenderName: form.recommenderName || undefined,
+			emergencyContacts: form.emergencyContacts
+				.filter((c) => c.name.trim() && c.phone.trim())
+				.map((c) => ({
+					name: c.name.trim(),
+					phone: c.phone.trim(),
+					relation: c.relation.trim(),
+					...(c.note.trim() ? { note: c.note.trim() } : {}),
+				})),
+		};
+
+		return payload;
+	};
+
 	const handleSubmit = async () => {
 		if (!validateTab(currentTab)) return;
 
 		setIsLoading(true);
 		try {
-			// Build parents array
-			const parents = [];
-			if (formData.ayahName) {
-				parents.push({
-					type: "ayah",
-					name: formData.ayahName,
-					birthPlace: formData.ayahBirthPlace || undefined,
-					birthDate: formData.ayahBirthDate
-						? new Date(formData.ayahBirthDate).toISOString()
-						: undefined,
-					religion: formData.ayahReligion || undefined,
-					nationality:
-						formData.ayahNationality === "Lainnya"
-							? formData.ayahNationalityOther
-							: formData.ayahNationality || undefined,
-					education: formData.ayahEducation || undefined,
-					job: formData.ayahJob || undefined,
-					income: formData.ayahIncome || undefined,
-					address: formData.ayahAddress || undefined,
-					phone: formData.ayahPhone || undefined,
-					email: formData.ayahEmail || undefined,
-					status: formData.ayahStatus || undefined,
-				});
+			if (!initialForm.current) {
+				toast.error("Data mahasiswa belum termuat. Muat ulang halaman.");
+				return;
 			}
-			if (formData.ibuName) {
-				parents.push({
-					type: "ibu",
-					name: formData.ibuName,
-					birthPlace: formData.ibuBirthPlace || undefined,
-					birthDate: formData.ibuBirthDate
-						? new Date(formData.ibuBirthDate).toISOString()
-						: undefined,
-					religion: formData.ibuReligion || undefined,
-					nationality:
-						formData.ibuNationality === "Lainnya"
-							? formData.ibuNationalityOther
-							: formData.ibuNationality || undefined,
-					education: formData.ibuEducation || undefined,
-					job: formData.ibuJob || undefined,
-					income: formData.ibuIncome || undefined,
-					address: formData.ibuAddress || undefined,
-					phone: formData.ibuPhone || undefined,
-					email: formData.ibuEmail || undefined,
-					status: formData.ibuStatus || undefined,
-				});
-			}
-			if (formData.waliRole === "ayah") {
-				if (formData.ayahName) {
-					parents.push({
-						type: "wali",
-						name: formData.ayahName,
-						birthPlace: formData.ayahBirthPlace || undefined,
-						birthDate: formData.ayahBirthDate
-							? new Date(formData.ayahBirthDate).toISOString()
-							: undefined,
-						religion: formData.ayahReligion || undefined,
-						nationality:
-							formData.ayahNationality === "Lainnya"
-								? formData.ayahNationalityOther
-								: formData.ayahNationality || undefined,
-						education: formData.ayahEducation || undefined,
-						job: formData.ayahJob || undefined,
-						income: formData.ayahIncome || undefined,
-						address: formData.ayahAddress || undefined,
-						phone: formData.ayahPhone || undefined,
-						email: formData.ayahEmail || undefined,
-						status: formData.ayahStatus || undefined,
-						guardianRelation: "Ayah Kandung",
-					});
-				}
-			} else if (formData.waliRole === "ibu") {
-				if (formData.ibuName) {
-					parents.push({
-						type: "wali",
-						name: formData.ibuName,
-						birthPlace: formData.ibuBirthPlace || undefined,
-						birthDate: formData.ibuBirthDate
-							? new Date(formData.ibuBirthDate).toISOString()
-							: undefined,
-						religion: formData.ibuReligion || undefined,
-						nationality:
-							formData.ibuNationality === "Lainnya"
-								? formData.ibuNationalityOther
-								: formData.ibuNationality || undefined,
-						education: formData.ibuEducation || undefined,
-						job: formData.ibuJob || undefined,
-						income: formData.ibuIncome || undefined,
-						address: formData.ibuAddress || undefined,
-						phone: formData.ibuPhone || undefined,
-						email: formData.ibuEmail || undefined,
-						status: formData.ibuStatus || undefined,
-						guardianRelation: "Ibu Kandung",
-					});
-				}
-			} else if (formData.waliName) {
-				parents.push({
-					type: "wali",
-					name: formData.waliName,
-					birthPlace: formData.waliBirthPlace || undefined,
-					birthDate: formData.waliBirthDate
-						? new Date(formData.waliBirthDate).toISOString()
-						: undefined,
-					religion: formData.waliReligion || undefined,
-					nationality:
-						formData.waliNationality === "Lainnya"
-							? formData.waliNationalityOther
-							: formData.waliNationality || undefined,
-					education: formData.waliEducation || undefined,
-					job: formData.waliJob || undefined,
-					income: formData.waliIncome || undefined,
-					address: formData.waliAddress || undefined,
-					phone: formData.waliPhone || undefined,
-					email: formData.waliEmail || undefined,
-					guardianRelation: formData.waliGuardianRelation || undefined,
-				});
-			}
-
-			const payload = {
-				// Tab 1
-				nim: formData.nim || undefined,
-				name: formData.name,
-				nickname: formData.nickname || undefined,
-				gender: formData.gender || undefined,
-				birthPlace: formData.birthPlace || undefined,
-				birthDate: formData.birthDate
-					? new Date(formData.birthDate).toISOString()
-					: undefined,
-				religion: formData.religion || undefined,
-				nationality:
-					formData.nationality === "Lainnya"
-						? formData.nationalityOther
-						: formData.nationality || undefined,
-				addressStreet: formData.addressStreet || undefined,
-				addressRt: formData.addressRt || undefined,
-				addressRw: formData.addressRw || undefined,
-				addressNo: formData.addressNo || undefined,
-				addressVillage: formData.addressVillage || undefined,
-				addressDistrict: formData.addressDistrict || undefined,
-				addressCity: formData.addressCity || undefined,
-				addressProvince: formData.addressProvince || undefined,
-				livingWith: formData.livingWith || undefined,
-				phone: formData.phone || undefined,
-				email: formData.email || undefined,
-				profilePhotoUrl: undefined as string | undefined,
-
-				// Tab 2
-				schoolOrigin: formData.schoolOrigin || undefined,
-				lastEducation: formData.lastEducation || undefined,
-				priorCollege:
-					formData.hasStudiedCollege === "Ya" ? formData.priorCollege : "",
-				schoolAddress: formData.schoolAddress || undefined,
-				schoolMajor: formData.schoolMajor || undefined,
-				graduationYear: formData.graduationYear
-					? parseInt(formData.graduationYear, 10)
-					: undefined,
-				program: formData.program,
-				subProgram: formData.subProgram || undefined,
-				classType: formData.classType || undefined,
-				academicYear: formData.academicYear || undefined,
-				cohort: parseInt(formData.cohort, 10),
-				batch: formData.cohort ? parseInt(formData.cohort, 10) : undefined,
-
-				// Tab 3
-				bloodType: formData.bloodType || undefined,
-				diseaseHistory: formData.diseaseHistory || undefined,
-				congenitalDisease: formData.congenitalDisease || undefined,
-				height: formData.height ? parseInt(formData.height, 10) : undefined,
-				weight: formData.weight ? parseInt(formData.weight, 10) : undefined,
-				clothingSize:
-					formData.clothingSize === "Lainnya"
-						? formData.clothingSizeOther
-						: formData.clothingSize || undefined,
-				hasBoneFracture: formData.hasBoneFracture === "Ya",
-				boneFractureLocation:
-					formData.hasBoneFracture === "Ya"
-						? formData.boneFractureLocation || undefined
-						: undefined,
-				boneFractureYear:
-					formData.hasBoneFracture === "Ya" && formData.boneFractureYear
-						? parseInt(formData.boneFractureYear, 10)
-						: undefined,
-				hasSurgery: formData.hasSurgery === "Ya",
-				surgeryType:
-					formData.hasSurgery === "Ya"
-						? formData.surgeryType || undefined
-						: undefined,
-				surgeryYear:
-					formData.hasSurgery === "Ya" && formData.surgeryYear
-						? parseInt(formData.surgeryYear, 10)
-						: undefined,
-
-				// Parents
-				parents: parents.length > 0 ? parents : undefined,
-
-				// Extras
-				paId:
-					formData.paId && formData.paId !== "unassigned"
-						? parseInt(formData.paId, 10)
-						: undefined,
-				studentStatus: formData.studentStatus || "aktif",
-				destinationCountry: formData.destinationCountry || undefined,
-				period: formData.period || undefined,
-				rekomendasi: formData.rekomendasi || undefined,
-				timVisit: formData.timVisit || undefined,
-				timSosialisasi: formData.timSosialisasi || undefined,
-				roReferral: formData.roReferral || undefined,
-				mitraSponsor: formData.mitraSponsor || undefined,
-				koordinator: formData.koordinator || undefined,
-				referralCategory: formData.referralCategory || undefined,
-				referralInstitutionName: formData.referralInstitutionName || undefined,
-				referralContactName: formData.referralContactName || undefined,
-				referralContactPhone: formData.referralContactPhone || undefined,
-				recommendedBy: formData.recommendedBy || undefined,
-				recommenderName: formData.recommenderName || undefined,
-				emergencyContacts: formData.emergencyContacts
-					.filter((c) => c.name.trim() && c.phone.trim())
-					.map((c) => ({
-						name: c.name.trim(),
-						phone: c.phone.trim(),
-						relation: c.relation.trim(),
-						...(c.note.trim() ? { note: c.note.trim() } : {}),
-					})),
-			};
+			const payload: Record<string, unknown> = changedPayload(
+				buildPayload(initialForm.current),
+				buildPayload(formData),
+				STUDENT_PAYLOAD_OPTIONS,
+			);
 
 			// 1. Upload foto profil jika ada file baru yang dipilih
 			let uploadedPhotoUrl: string | undefined;
@@ -1134,8 +1157,9 @@ export default function EditStudentPage() {
 				payload.profilePhotoUrl = uploadedPhotoUrl;
 			}
 
-			const { data: resData, error } =
-				await api.students[id as string].put(payload);
+			const { data: resData, error } = await api.students[id as string].put(
+				payload as any,
+			);
 
 			if (error || !resData?.success) {
 				toast.error(

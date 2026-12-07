@@ -161,9 +161,42 @@ export const pmbFormTokens = pgTable(
 		createdBy: integer("created_by").references(() => users.id),
 		isUsed: boolean("is_used").default(false),
 		usedAt: timestamp("used_at"),
+		// Link dicabut admin: tidak bisa dipakai lagi, riwayat respons tetap tersimpan
+		revokedAt: timestamp("revoked_at"),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
 	},
 	(t) => [index("idx_pmb_form_tokens_token").on(t.token)],
+);
+
+// 15b. Salinan isian lama sebelum ditimpa kiriman revisi
+// Tanpa foreign key: riwayat harus tetap ada walau data induk berubah
+export const pmbFormResponseRevisions = pgTable(
+	"pmb_form_response_revisions",
+	{
+		id: serial("id").primaryKey(),
+		responseId: integer("response_id").notNull(),
+		tokenId: integer("token_id"),
+		snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+		rejectionNotes: text("rejection_notes"),
+		rejectedFields: jsonb("rejected_fields").$type<string[]>(),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+	},
+	(t) => [index("idx_pmb_form_response_revisions_response").on(t.responseId)],
+);
+
+// 15c. Riwayat centang checklist PMB (siapa, kapan, dari mana)
+export const pmbChecklistHistory = pgTable(
+	"pmb_checklist_history",
+	{
+		id: serial("id").primaryKey(),
+		studentId: integer("student_id").notNull(),
+		field: text("field").notNull(),
+		value: boolean("value").notNull(),
+		source: text("source").notNull(), // "manual" | "upload" | "delete"
+		changedBy: integer("changed_by"),
+		changedAt: timestamp("changed_at").defaultNow().notNull(),
+	},
+	(t) => [index("idx_pmb_checklist_history_student").on(t.studentId)],
 );
 
 export const pmbFormResponses = pgTable(

@@ -39,7 +39,8 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import { API_URL, getToken } from "@/lib/eden";
+import { useRealtime } from "@/hooks/useRealtime";
+import { API_URL, authFetch, getToken } from "@/lib/eden";
 import { openDocumentReview } from "@/utils/document-review";
 import {
 	filterNumeric,
@@ -106,11 +107,8 @@ export function TabFeeSharing({
 
 	const fetchFeeShareRecipients = async () => {
 		try {
-			const res = await fetch(
-				`${API_URL}/students/${studentId}/pmb/fee-share-recipients`,
-				{
-					headers: { Authorization: `Bearer ${getToken()}` },
-				},
+			const res = await authFetch(
+				`/students/${studentId}/pmb/fee-share-recipients`,
 			);
 			if (res.ok) {
 				const json = await res.json();
@@ -131,15 +129,13 @@ export function TabFeeSharing({
 		};
 
 		window.addEventListener("fee-sharing-updated", handleFeeUpdate);
-		window.addEventListener("focus", fetchFeeShareRecipients);
-		const interval = setInterval(fetchFeeShareRecipients, 10000);
 
 		return () => {
 			window.removeEventListener("fee-sharing-updated", handleFeeUpdate);
-			window.removeEventListener("focus", fetchFeeShareRecipients);
-			clearInterval(interval);
 		};
 	}, [studentId]);
+
+	useRealtime(fetchFeeShareRecipients, { studentId });
 
 	const handleOpenAddModal = () => {
 		setEditingRecipient(null);
@@ -220,7 +216,8 @@ export function TabFeeSharing({
 				fetchFeeShareRecipients();
 				onUpdate();
 			} else {
-				toast.error("Gagal menyimpan data penerima fee");
+				const json = await res.json().catch(() => null);
+				toast.error(json?.message || "Gagal menyimpan data penerima fee");
 			}
 		} catch (error) {
 			toast.error("Terjadi kesalahan jaringan");
@@ -242,7 +239,8 @@ export function TabFeeSharing({
 				fetchFeeShareRecipients();
 				onUpdate();
 			} else {
-				toast.error("Gagal menghapus penerima fee");
+				const json = await res.json().catch(() => null);
+				toast.error(json?.message || "Gagal menghapus penerima fee");
 			}
 		} catch (error) {
 			toast.error("Terjadi kesalahan jaringan");
@@ -413,7 +411,11 @@ export function TabFeeSharing({
 			<Button
 				variant="outline"
 				onClick={() => setDeletingFeeId(rec.id)}
-				disabled={rec.statusPencairan === "sudah_dibayarkan"}
+				disabled={
+					rec.statusPencairan !== "belum_dibayarkan" ||
+					Boolean(rec.disbursementLogs?.length)
+				}
+				title="Penerima yang sudah punya pencairan tidak dapat dihapus"
 				className={`h-10 md:h-9 px-3 text-sm text-rose-700 border-rose-200 hover:bg-rose-50 ${full ? "flex-1" : ""}`}
 			>
 				Hapus

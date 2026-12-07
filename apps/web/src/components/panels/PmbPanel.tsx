@@ -24,7 +24,8 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { API_URL, api, getToken } from "@/lib/eden";
+import { useRealtime } from "@/hooks/useRealtime";
+import { api, authFetch } from "@/lib/eden";
 import { hasRole, useAuthStore } from "@/store";
 import { formatDeviceDateTime } from "@/utils/format";
 import { calculatePmbChecklist } from "@/utils/panel-logic";
@@ -114,12 +115,7 @@ export function PmbPanel({
 
 	const fetchDocuments = async () => {
 		try {
-			const res = await fetch(
-				`${API_URL}/students/${studentId}/pmb/documents`,
-				{
-					headers: { Authorization: `Bearer ${getToken()}` },
-				},
-			);
+			const res = await authFetch(`/students/${studentId}/pmb/documents`);
 			if (res.ok) {
 				const json = await res.json();
 				if (json.success) {
@@ -135,6 +131,15 @@ export function PmbPanel({
 		fetchPmbData();
 		fetchDocuments();
 	}, [studentId]);
+
+	// Perubahan oleh pengguna lain (Finance, CRM, unggahan) langsung tampil
+	useRealtime(
+		() => {
+			fetchPmbData();
+			fetchDocuments();
+		},
+		{ studentId },
+	);
 
 	const {
 		mainCompletedCount,
@@ -453,6 +458,18 @@ export function PmbPanel({
 					</div>
 				</div>
 			</section>
+
+			{isAcc && accReq && !accReq.ok && (
+				<div
+					role="alert"
+					className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+				>
+					<p className="font-semibold">
+						Sudah ACC, tetapi ada syarat yang sekarang tidak terpenuhi.
+					</p>
+					<p className="mt-0.5 text-xs">{accReq.missing.join(" · ")}</p>
+				</div>
+			)}
 
 			{/* Sub-tab bergaya tombol segmen: jelas bisa diklik, tab aktif menonjol */}
 			<Tabs

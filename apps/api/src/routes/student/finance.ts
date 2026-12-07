@@ -37,11 +37,16 @@ import {
 	vocabLogs,
 	weeklyEvents,
 } from "../../db/schema";
+import {
+	recordFileAudit,
+	recordGraduationStatusAudit,
+} from "../../lib/audit.service";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
 import {
 	computeFinanceAccRequirements,
 	parseTidakBerlaku,
 } from "../../lib/finance-acc-requirements";
+import { partitionError, talanganError } from "../../lib/finance-limits";
 import { getValidUserId, hasRole } from "../../lib/permissions";
 import { applyDpVerification } from "../../lib/student-activation";
 import { requireRole } from "../../middleware/rbac";
@@ -163,7 +168,7 @@ export const financeRoutes = new Elysia()
 			}
 
 			// Total Biaya Pendidikan hanya bisa di-edit oleh PMB / Superadmin
-			if (user.role !== "superadmin" && user.role !== "pmb") {
+			if (!hasRole(user, "pmb")) {
 				delete updates.totalBiayaPendidikan;
 			}
 
@@ -256,27 +261,31 @@ export const financeRoutes = new Elysia()
 							? Number(cleanUpdates.mandiriKeberangkatanNominal)
 							: (current?.mandiriKeberangkatanNominal ?? 0);
 
-					const totalPartisi = reg + sem + intv + keb;
-					if (totalPartisi > totalBiayaPendidikan) {
+					const limitError = partitionError({
+						total: totalBiayaPendidikan,
+						registrasi: reg,
+						semester: sem,
+						interview: intv,
+						keberangkatan: keb,
+					});
+					if (limitError) {
 						set.status = 400;
-						return {
-							success: false,
-							message: `Total pembagian termin (Rp ${totalPartisi.toLocaleString("id-ID")}) melebihi Total Biaya Pendidikan yang ditetapkan PMB (Rp ${totalBiayaPendidikan.toLocaleString("id-ID")}). Kelebihan: Rp ${(totalPartisi - totalBiayaPendidikan).toLocaleString("id-ID")}.`,
-						};
+						return { success: false, message: limitError };
 					}
 				}
 
 				if (
 					cleanUpdates.talanganTotalPengajuan !== undefined &&
-					cleanUpdates.talanganTotalPengajuan !== null &&
-					Number(cleanUpdates.talanganTotalPengajuan) > totalBiayaPendidikan
+					cleanUpdates.talanganTotalPengajuan !== null
 				) {
-					const talanganNominal = Number(cleanUpdates.talanganTotalPengajuan);
-					set.status = 400;
-					return {
-						success: false,
-						message: `Total pengajuan dana talangan (Rp ${talanganNominal.toLocaleString("id-ID")}) tidak boleh melebihi Total Biaya Pendidikan (Rp ${totalBiayaPendidikan.toLocaleString("id-ID")}).`,
-					};
+					const limitError = talanganError(
+						totalBiayaPendidikan,
+						Number(cleanUpdates.talanganTotalPengajuan),
+					);
+					if (limitError) {
+						set.status = 400;
+						return { success: false, message: limitError };
+					}
 				}
 			}
 
@@ -439,6 +448,20 @@ export const financeRoutes = new Elysia()
 				}
 			}
 
+			// Total biaya yang diubah lewat route ini juga harus tampil di Panel PMB
+			if (
+				cleanUpdates.totalBiayaPendidikan !== undefined &&
+				cleanUpdates.totalBiayaPendidikan !== null
+			) {
+				await db
+					.update(pmbPaymentPlan)
+					.set({
+						totalBiaya: cleanUpdates.totalBiayaPendidikan,
+						updatedAt: new Date(),
+					})
+					.where(eq(pmbPaymentPlan.studentId, id));
+			}
+
 			// Aktivasi mahasiswa + penerbitan NIM saat DP diverifikasi lunas (Segmen 5 & 12)
 			let nimIssued: string | undefined;
 			let studentStatus: string | undefined;
@@ -576,6 +599,23 @@ export const financeRoutes = new Elysia()
 			})
 			.where(eq(financeData.studentId, id));
 
+		await recordGraduationStatusAudit({
+			user,
+			studentId: id,
+			panel: "finance",
+			action: "FINANCE_ACC_GRANTED",
+			entity: "finance_data",
+			entityId: id,
+			targetLabel: "Persetujuan (ACC) Panel Finance",
+			beforeData: {
+				isAcc: Boolean(currentFinance?.isAcc),
+				status: currentFinance?.status ?? null,
+			},
+			afterData: { isAcc: true, status: "ACC" },
+			summary: "Memberikan ACC kelayakan pada panel Keuangan",
+			request: context.request,
+		});
+
 		await invalidateFinanceCaches(id);
 
 		return { success: true };
@@ -633,6 +673,23 @@ export const financeRoutes = new Elysia()
 				status: fallbackStatus,
 			})
 			.where(eq(financeData.studentId, id));
+
+		await recordGraduationStatusAudit({
+			user,
+			studentId: id,
+			panel: "finance",
+			action: "FINANCE_ACC_REVOKED",
+			entity: "finance_data",
+			entityId: id,
+			targetLabel: "Persetujuan (ACC) Panel Finance",
+			beforeData: {
+				isAcc: Boolean(currentFinance?.isAcc),
+				status: currentFinance?.status ?? null,
+			},
+			afterData: { isAcc: false, status: fallbackStatus },
+			summary: `Membatalkan ACC panel Keuangan (status kembali menjadi ${fallbackStatus})`,
+			request: context.request,
+		});
 
 		await invalidateFinanceCaches(id);
 
@@ -695,10 +752,29 @@ export const financeRoutes = new Elysia()
 			return { success: false, message: "Forbidden" };
 		}
 
+		const docId = Number(params.docId);
+		const prevDoc = await db.query.financeDocuments.findFirst({
+			where: eq(financeDocuments.id, docId),
+		});
+
 		await db
 			.update(financeDocuments)
 			.set({ isVerified: true, verifiedAt: new Date(), verifiedBy: user.id })
-			.where(eq(financeDocuments.id, Number(params.docId)));
+			.where(eq(financeDocuments.id, docId));
+
+		await recordFileAudit({
+			user,
+			studentId: Number(params.id),
+			panel: "finance",
+			action: "DOCUMENT_VERIFIED",
+			entity: "finance_document",
+			entityId: docId,
+			targetLabel: `${prevDoc?.fileName || `Doc #${docId}`} (finance${prevDoc?.documentKey ? ` / ${prevDoc.documentKey}` : ""})`,
+			beforeData: { isVerified: Boolean(prevDoc?.isVerified) },
+			afterData: { isVerified: true, documentKey: prevDoc?.documentKey },
+			summary: `Memverifikasi berkas Keuangan "${prevDoc?.fileName || `#${docId}`}"`,
+			request: context.request,
+		});
 
 		return { success: true };
 	})
@@ -722,6 +798,23 @@ export const financeRoutes = new Elysia()
 		}
 
 		await db.delete(financeDocuments).where(eq(financeDocuments.id, docId));
+		await recordFileAudit({
+			user,
+			studentId: Number(params.id),
+			panel: "finance",
+			action: "DOCUMENT_DELETED",
+			entity: "finance_document",
+			entityId: docId,
+			targetLabel: `${doc.fileName} (finance / ${doc.documentKey})`,
+			beforeData: {
+				documentKey: doc.documentKey,
+				fileName: doc.fileName,
+				fileUrl: doc.fileUrl,
+			},
+			afterData: null,
+			summary: `Menghapus berkas Keuangan "${doc.fileName}" (${doc.documentKey})`,
+			request: context.request,
+		});
 		return { success: true };
 	})
 	.get("/:id/finance/semesters", async ({ params }) => {

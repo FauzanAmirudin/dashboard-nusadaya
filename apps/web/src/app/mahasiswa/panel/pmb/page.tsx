@@ -29,6 +29,7 @@ import {
 	CardTitle,
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { useRealtime } from "@/hooks/useRealtime";
 import { api } from "@/lib/eden";
 import { useAuthStore } from "@/store";
 import { formatRupiah } from "@/utils/format";
@@ -46,8 +47,12 @@ export default function PmbPanelMahasiswa() {
 		}
 	}, [user, hasHydrated, isAuthenticated]);
 
-	const fetchData = async () => {
-		setLoading(true);
+	useRealtime(() => fetchData(true), {
+		enabled: mounted && user?.role === "mahasiswa",
+	});
+
+	const fetchData = async (silent = false) => {
+		if (!silent) setLoading(true);
 		try {
 			const res = await api.mahasiswa.panel.pmb.get();
 			if (res.data?.success) {

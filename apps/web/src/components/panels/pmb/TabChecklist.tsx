@@ -213,28 +213,10 @@ export function TabChecklist({
 		setLocalChecks(newState);
 		setLoadingItem(propKey);
 
-		const payload = {
-			formReceived: newState.formReceived,
-			documentsComplete: newState.documentsComplete,
-			dataInputted: newState.dataInputted,
-			initialFollowUp: newState.initialFollowUp,
-			pasFoto: newState.pasFoto,
-			docKtp: newState.docKtp,
-			docKk: newState.docKk,
-			docCv: newState.docCv,
-			docIjazah: newState.docIjazah,
-			docTranskrip: newState.docTranskrip,
-			docPassportDepan: newState.docPassportDepan,
-			docPassportVisa: newState.docPassportVisa,
-			docSkbm: newState.docSkbm,
-			docPreMcu: newState.docPreMcu,
-			docMcu: newState.docMcu,
-			docBpjs: newState.docBpjs,
-			docSla: newState.docSla,
-			docSertifikasiBahasa: newState.docSertifikasiBahasa,
-		};
-
-		const { error } = await api.students[studentId.toString()].pmb.put(payload);
+		// Hanya kolom yang diklik yang dikirim, agar tidak menimpa centang pengguna lain
+		const { error } = await api.students[
+			studentId.toString()
+		].pmb.checklist.patch({ changes: { [propKey]: checked } });
 		if (error) {
 			setLocalChecks(prevState);
 			toast.error("Gagal menyimpan perubahan status checklist");
@@ -291,6 +273,33 @@ export function TabChecklist({
 		setLoadingItem(null);
 	};
 
+	const handleGapYearChange = async (checked: boolean) => {
+		if (!canEdit) return;
+		setLoadingItem("isGapYear");
+		const { error } = await api.students[
+			studentId.toString()
+		].pmb.checklist.patch({ isGapYear: checked });
+		if (error) toast.error("Gagal menyimpan status gap year");
+		else {
+			toast.success("Status gap year disimpan");
+			queryClient.invalidateQueries({
+				queryKey: ["student", studentId.toString()],
+			});
+			onUpdate();
+		}
+		setLoadingItem(null);
+	};
+
+	/** Berubah bila daftar berkas untuk kunci ini berubah di server */
+	const fileSignature = (key: string) =>
+		(documents[key] ?? []).map((d) => `${d.id}:${d.isVerified}`).join(",");
+
+	const NON_FILE_ITEMS = [
+		"form_received",
+		"data_inputted",
+		"initial_follow_up",
+	];
+
 	const optionalDocs = ADDITIONAL_DOCS.filter((d) => d.isOptional);
 
 	// Label tanpa penanda "(Opsional)" karena sudah dikelompokkan
@@ -334,6 +343,13 @@ export function TabChecklist({
 							{cleanLabel(row.label)}
 						</label>
 						{row.action}
+						{row.checked &&
+							!NON_FILE_ITEMS.includes(row.documentKey) &&
+							!documents[row.documentKey]?.length && (
+								<span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+									Dicentang tanpa file
+								</span>
+							)}
 						{loadingItem === row.propKey && (
 							<Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400 shrink-0" />
 						)}
@@ -347,6 +363,12 @@ export function TabChecklist({
 						panel="pmb"
 						documentKey={row.documentKey}
 						className="mt-0"
+						refreshKey={fileSignature(row.documentKey)}
+						onDeleteSuccess={() => {
+							// Server membuka centang bila berkas terakhir dihapus
+							fetchDocuments();
+							onUpdate();
+						}}
 						onUploadSuccess={() => {
 							fetchDocuments();
 							if (!row.checked) {
@@ -427,6 +449,23 @@ export function TabChecklist({
 				<ul className="divide-y divide-slate-100">
 					{requiredDocs.map(docRow)}
 				</ul>
+			</section>
+
+			{/* Keterangan gap year (dipakai syarat pra-paspor di Panel Magang) */}
+			<section className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:px-6">
+				<Checkbox
+					id="isGapYear"
+					checked={Boolean(pmbData?.isGapYear)}
+					disabled={!canEdit || loadingItem === "isGapYear"}
+					onCheckedChange={(checked) => handleGapYearChange(!!checked)}
+					className="size-5 shrink-0"
+				/>
+				<label
+					htmlFor="isGapYear"
+					className="text-sm font-semibold text-slate-900 cursor-pointer"
+				>
+					Lulusan gap year (ada jeda sebelum mendaftar)
+				</label>
 			</section>
 
 			{/* 3. Dokumen Opsional (tidak mengunci ACC) */}
