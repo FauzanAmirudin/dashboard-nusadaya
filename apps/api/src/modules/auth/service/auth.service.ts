@@ -3,6 +3,7 @@ import { OTP_CONFIG } from "../../../config/otp.config";
 import { db } from "../../../db";
 import { auditLogs, users } from "../../../db/schema";
 import {
+	checkForgotPasswordIpRateLimit,
 	checkLoginIpRateLimit,
 	checkLoginLockout,
 	checkOtpResendIpRateLimit,
@@ -13,14 +14,28 @@ import {
 	resetLoginAttempts,
 } from "../../../lib/auth-rate-limit";
 import { getClientIp } from "../../../lib/client-ip";
-import { sendOtpEmail } from "../../../lib/email";
+import {
+	sendOtpEmail,
+	sendPasswordChangedAlert,
+	sendPasswordResetOtpEmail,
+} from "../../../lib/email";
 import { isValidEmailFormat, normalizeEmail } from "../../../lib/normalize";
 import {
 	createOtpSession,
 	resendOtpSession,
 	verifyOtpSession,
 } from "../../../lib/otp";
-import { createSession } from "../../../lib/session";
+import {
+	hashPassword,
+	needsPasswordRehash,
+	validatePasswordStrength,
+	verifyPassword,
+} from "../../../lib/password.service";
+import {
+	createSession,
+	invalidateAllUserSessions,
+	SESSION_CONFIG,
+} from "../../../lib/session";
 
 // Dummy hash valid format untuk timing-safe user enumeration mitigation (T5.8)
 const DUMMY_HASH =
@@ -33,8 +48,63 @@ export interface SessionIssueResult {
 		role: string;
 		roles: string[];
 		sessionId: string;
+		mustChangePassword?: boolean;
 	};
 	token: string;
+	fileToken: string;
+}
+
+export function resolveCookieOptions(request?: Request): {
+	httpOnly: boolean;
+	path: string;
+	sameSite: "none" | "lax";
+	secure: boolean;
+} {
+	const isHttpsRequest =
+		process.env.NODE_ENV === "production" ||
+		request?.headers.get("x-forwarded-proto") === "https" ||
+		Boolean(request?.url?.startsWith("https://"));
+
+	return {
+		httpOnly: true,
+		path: "/",
+		sameSite: isHttpsRequest ? "none" : "lax",
+		secure: isHttpsRequest,
+	};
+}
+
+/**
+ * Terbitkan token ber-scope baca berkas (1 jam) yang terikat ke sessionId aktif
+ * sehingga JWT sesi utama tidak pernah dikirim melalui query string URL.
+ */
+export async function issueFileAccessToken({
+	user,
+	sessionId,
+	jwt,
+}: {
+	user: {
+		id: number;
+		username: string;
+		role: string;
+		roles?: string[] | null;
+	};
+	sessionId?: string | null;
+	jwt: any;
+}): Promise<string> {
+	const userRoles =
+		user.roles && Array.isArray(user.roles) && user.roles.length > 0
+			? user.roles
+			: [user.role];
+	const nowSec = Math.floor(Date.now() / 1000);
+	return jwt.sign({
+		id: user.id,
+		username: user.username,
+		role: user.role,
+		roles: userRoles,
+		...(sessionId ? { sessionId } : {}),
+		scope: "file_read",
+		exp: nowSec + 3600,
+	});
 }
 
 /**
@@ -46,17 +116,20 @@ export async function issueSessionAndToken({
 	userAgent,
 	jwt,
 	cookieAuth,
+	request,
 }: {
 	user: {
 		id: number;
 		username: string;
 		role: string;
 		roles?: string[] | null;
+		mustChangePassword?: boolean | null;
 	};
 	ip: string;
 	userAgent?: string;
 	jwt: any;
 	cookieAuth: any;
+	request?: Request;
 }): Promise<SessionIssueResult> {
 	const userRoles =
 		user.roles && Array.isArray(user.roles) && user.roles.length > 0
@@ -73,26 +146,36 @@ export async function issueSessionAndToken({
 		{ ip, userAgent },
 	);
 
-	const jwtPayload = {
+	const nowSec = Math.floor(Date.now() / 1000);
+	const userIdentity = {
 		id: user.id,
 		username: user.username,
 		role: user.role,
 		roles: userRoles,
 		sessionId,
+		mustChangePassword: Boolean(user.mustChangePassword),
 	};
 
-	const token = await jwt.sign(jwtPayload);
-
-	cookieAuth.set({
-		value: token,
-		httpOnly: true,
-		maxAge: 7 * 86400,
-		path: "/",
-		sameSite: "none",
-		secure: true,
+	const token = await jwt.sign({
+		...userIdentity,
+		scope: "session",
+		exp: nowSec + SESSION_CONFIG.MAX_SESSION_TTL_SECONDS,
 	});
 
-	return { user: jwtPayload, token };
+	const fileToken = await issueFileAccessToken({
+		user: userIdentity,
+		sessionId,
+		jwt,
+	});
+
+	const cookieOpts = resolveCookieOptions(request);
+	cookieAuth.set({
+		value: token,
+		...cookieOpts,
+		maxAge: SESSION_CONFIG.MAX_SESSION_TTL_SECONDS,
+	});
+
+	return { user: userIdentity, token, fileToken };
 }
 
 /**
@@ -160,13 +243,10 @@ export async function processLogin({
 
 	let isPasswordValid = false;
 	if (user) {
-		isPasswordValid = await Bun.password.verify(
-			body.password,
-			user.passwordHash,
-		);
+		isPasswordValid = await verifyPassword(body.password, user.passwordHash);
 	} else {
 		// Timing mitigation: tetap jalankan verifikasi hash dummy
-		await Bun.password.verify(body.password, DUMMY_HASH).catch(() => false);
+		await verifyPassword(body.password, DUMMY_HASH);
 	}
 
 	// 4. Kredensial Salah
@@ -213,8 +293,19 @@ export async function processLogin({
 		};
 	}
 
-	// 5. Kredensial Benar: Reset counter gagal
+	// 5. Kredensial Benar: Reset counter gagal & upgrade hash Argon2id bila perlu
 	await resetLoginAttempts(ip, normalizedEmail);
+	if (needsPasswordRehash(user.passwordHash)) {
+		try {
+			const upgradedHash = await hashPassword(body.password);
+			await db
+				.update(users)
+				.set({ passwordHash: upgradedHash, updatedAt: new Date() })
+				.where(eq(users.id, user.id));
+		} catch (rehashErr) {
+			console.warn("[Login] Automatic Argon2id rehash skipped:", rehashErr);
+		}
+	}
 
 	// 6. Evaluasi Kebijakan OTP (Role Enforced Policy)
 	const isStaffRole = OTP_CONFIG.ENFORCED_ROLES.includes(user.role);
@@ -324,6 +415,7 @@ export async function processLogin({
 		userAgent,
 		jwt,
 		cookieAuth,
+		request,
 	});
 
 	try {
@@ -348,6 +440,7 @@ export async function processLogin({
 		requiresOtp: false,
 		user: sessionResult.user,
 		token: sessionResult.token,
+		fileToken: sessionResult.fileToken,
 	};
 }
 
@@ -495,6 +588,7 @@ export async function processVerifyOtp({
 		userAgent,
 		jwt,
 		cookieAuth,
+		request,
 	});
 
 	try {
@@ -518,6 +612,7 @@ export async function processVerifyOtp({
 		success: true,
 		user: sessionResult.user,
 		token: sessionResult.token,
+		fileToken: sessionResult.fileToken,
 	};
 }
 
@@ -617,5 +712,337 @@ export async function processResendOtp({
 		maskedEmail: resendResult.maskedEmail,
 		otpCode: resendResult.otpCode,
 		cooldownSeconds: resendResult.cooldownSeconds,
+	};
+}
+
+/**
+ * Langkah 1 Lupa Kata Sandi: Kirim OTP reset ke email terdaftar
+ */
+export async function processForgotPassword({
+	body,
+	request,
+	set,
+}: {
+	body: { email: string };
+	request: Request;
+	set: any;
+}) {
+	const ip = getClientIp(request);
+	const userAgent = request.headers.get("user-agent") || undefined;
+
+	const ipLimit = await checkForgotPasswordIpRateLimit(ip);
+	if (!ipLimit.allowed) {
+		set.status = 429;
+		return {
+			success: false,
+			code: "RATE_LIMIT_EXCEEDED",
+			message: `Terlalu banyak permintaan reset kata sandi dari IP ini. Coba lagi dalam ${ipLimit.resetInSeconds} detik.`,
+		};
+	}
+
+	const normalizedEmail = normalizeEmail(body.email);
+	if (!normalizedEmail || !isValidEmailFormat(normalizedEmail)) {
+		set.status = 400;
+		return {
+			success: false,
+			code: "INVALID_EMAIL_FORMAT",
+			message: "Masukkan alamat email terdaftar yang valid.",
+		};
+	}
+
+	const user = await db.query.users.findFirst({
+		where: eq(users.email, normalizedEmail),
+	});
+
+	// Anti-user-enumeration bila email tidak terdaftar
+	if (!user) {
+		return {
+			success: true,
+			message:
+				"Jika alamat email terdaftar, kode verifikasi reset kata sandi telah dikirimkan.",
+		};
+	}
+
+	const otpResult = await createOtpSession({
+		userId: user.id,
+		username: user.username,
+		fullName: user.fullName,
+		email: normalizedEmail,
+		userAgent,
+		purpose: "password_reset",
+	});
+
+	if (!otpResult.success || !otpResult.tempToken || !otpResult.otpCode) {
+		set.status = 503;
+		return {
+			success: false,
+			code: "OTP_SERVICE_UNAVAILABLE",
+			message:
+				otpResult.error || "Layanan pengiriman kode OTP sedang tidak tersedia.",
+		};
+	}
+
+	const emailResult = await sendPasswordResetOtpEmail({
+		userId: user.id,
+		to: normalizedEmail,
+		name: user.fullName,
+		otpCode: otpResult.otpCode,
+		expiresInMinutes: Math.floor(OTP_CONFIG.TTL_SECONDS / 60),
+		requestIp: ip,
+		userAgent,
+	});
+
+	if (!emailResult.success) {
+		set.status = 500;
+		return {
+			success: false,
+			code: "EMAIL_SEND_FAILED",
+			message: emailResult.error || "Gagal mengirim email reset kata sandi.",
+		};
+	}
+
+	try {
+		await db.insert(auditLogs).values({
+			userId: user.id,
+			action: "auth.password_reset_requested",
+			entity: "auth",
+			entityId: user.id,
+			details: {
+				ip,
+				maskedEmail: otpResult.maskedEmail,
+				timestamp: new Date().toISOString(),
+			},
+		});
+	} catch (auditErr) {
+		console.error("[ForgotPassword] Audit error:", auditErr);
+	}
+
+	return {
+		success: true,
+		tempToken: otpResult.tempToken,
+		maskedEmail: otpResult.maskedEmail,
+		otpCode: otpResult.otpCode,
+		message: `Kode verifikasi reset kata sandi telah dikirim ke ${otpResult.maskedEmail}.`,
+	};
+}
+
+/**
+ * Kirim ulang OTP Reset Kata Sandi
+ */
+export async function processResendForgotPasswordOtp({
+	body,
+	request,
+	set,
+}: {
+	body: { tempToken: string };
+	request: Request;
+	set: any;
+}) {
+	const ip = getClientIp(request);
+	const userAgent = request.headers.get("user-agent") || undefined;
+
+	const ipLimit = await checkOtpResendIpRateLimit(ip);
+	if (!ipLimit.allowed) {
+		set.status = 429;
+		return {
+			success: false,
+			code: "RATE_LIMIT_EXCEEDED",
+			message:
+				"Terlalu banyak permintaan kirim ulang kode reset. Tunggu beberapa saat.",
+		};
+	}
+
+	const resendResult = await resendOtpSession(
+		body.tempToken,
+		userAgent,
+		"password_reset",
+	);
+	if (!resendResult.success) {
+		set.status =
+			resendResult.reason === "COOLDOWN" ||
+			resendResult.reason === "BUDGET_EXCEEDED"
+				? 429
+				: 400;
+		return {
+			success: false,
+			code: resendResult.reason || "SESSION_EXPIRED",
+			message:
+				resendResult.message ||
+				"Sesi reset kata sandi telah kadaluarsa. Silakan ulangi dari awal.",
+			cooldownSeconds: resendResult.cooldownSeconds,
+		};
+	}
+
+	const emailResult = await sendPasswordResetOtpEmail({
+		userId: resendResult.userId || 0,
+		to: resendResult.email!,
+		name: resendResult.fullName!,
+		otpCode: resendResult.otpCode!,
+		expiresInMinutes: Math.floor(OTP_CONFIG.TTL_SECONDS / 60),
+		requestIp: ip,
+		userAgent,
+	});
+
+	if (!emailResult.success) {
+		set.status = 500;
+		return {
+			success: false,
+			code: "EMAIL_SEND_FAILED",
+			message: emailResult.error || "Gagal mengirim ulang kode OTP reset.",
+		};
+	}
+
+	return {
+		success: true,
+		maskedEmail: resendResult.maskedEmail,
+		otpCode: resendResult.otpCode,
+		cooldownSeconds: resendResult.cooldownSeconds,
+		message: `Kode verifikasi baru telah dikirim ke ${resendResult.maskedEmail}.`,
+	};
+}
+
+/**
+ * Langkah 2 Lupa Kata Sandi: Verifikasi OTP & simpan kata sandi baru terenkripsi Argon2id
+ */
+export async function processResetPassword({
+	body,
+	request,
+	set,
+}: {
+	body: {
+		tempToken: string;
+		otp: string;
+		newPassword: string;
+		confirmNewPassword?: string;
+	};
+	request: Request;
+	set: any;
+}) {
+	const ip = getClientIp(request);
+	const userAgent = request.headers.get("user-agent") || undefined;
+
+	const ipLimit = await checkOtpVerifyIpRateLimit(ip);
+	if (!ipLimit.allowed) {
+		set.status = 429;
+		return {
+			success: false,
+			code: "RATE_LIMIT_EXCEEDED",
+			message: `Terlalu banyak percobaan verifikasi dari IP ini. Tunggu ${ipLimit.resetInSeconds} detik.`,
+		};
+	}
+
+	if (
+		body.confirmNewPassword !== undefined &&
+		body.newPassword !== body.confirmNewPassword
+	) {
+		set.status = 400;
+		return {
+			success: false,
+			code: "PASSWORD_MISMATCH",
+			message: "Konfirmasi kata sandi baru tidak cocok.",
+		};
+	}
+
+	const verifyResult = await verifyOtpSession(
+		body.tempToken,
+		body.otp,
+		userAgent,
+		"password_reset",
+	);
+
+	if (!verifyResult.valid || !verifyResult.session) {
+		set.status = verifyResult.reason === "MAX_ATTEMPTS" ? 429 : 400;
+		return {
+			success: false,
+			code: verifyResult.reason || "INVALID_OTP",
+			message:
+				verifyResult.reason === "MAX_ATTEMPTS"
+					? "Batas 3 kali percobaan OTP tercapai. Silakan ulangi permintaan reset."
+					: verifyResult.reason === "EXPIRED" ||
+							verifyResult.reason === "NOT_FOUND"
+						? "Kode verifikasi kadaluarsa atau tidak ditemukan. Silakan ulangi permintaan reset."
+						: `Kode OTP salah. Sisa percobaan: ${verifyResult.remainingAttempts ?? 0} kali.`,
+			remainingAttempts: verifyResult.remainingAttempts,
+		};
+	}
+
+	const user = await db.query.users.findFirst({
+		where: eq(users.id, verifyResult.session.userId),
+	});
+	if (!user) {
+		set.status = 404;
+		return { success: false, message: "Pengguna tidak ditemukan." };
+	}
+
+	const strength = validatePasswordStrength(body.newPassword, {
+		username: user.username,
+		email: user.email,
+	});
+	if (!strength.valid) {
+		set.status = 400;
+		return {
+			success: false,
+			code: "WEAK_PASSWORD",
+			message: strength.message,
+			errors: strength.errors,
+		};
+	}
+
+	const isSameAsOld = await verifyPassword(body.newPassword, user.passwordHash);
+	if (isSameAsOld) {
+		set.status = 400;
+		return {
+			success: false,
+			code: "PASSWORD_REUSE_FORBIDDEN",
+			message: "Kata sandi baru tidak boleh sama dengan kata sandi sebelumnya.",
+		};
+	}
+
+	const newHash = await hashPassword(body.newPassword);
+	await db
+		.update(users)
+		.set({
+			passwordHash: newHash,
+			mustChangePassword: false,
+			passwordChangedAt: new Date(),
+			updatedAt: new Date(),
+		})
+		.where(eq(users.id, user.id));
+
+	const revokedCount = await invalidateAllUserSessions(
+		user.id,
+		"password_changed",
+	);
+	if (user.email) {
+		await resetLoginAttempts(ip, normalizeEmail(user.email) || "");
+		sendPasswordChangedAlert({
+			to: user.email,
+			name: user.fullName,
+			method: "forgot_password_reset",
+			requestIp: ip,
+			userAgent,
+		}).catch(() => {});
+	}
+
+	try {
+		await db.insert(auditLogs).values({
+			userId: user.id,
+			action: "auth.password_reset_completed",
+			entity: "auth",
+			entityId: user.id,
+			details: {
+				ip,
+				revokedSessionsCount: revokedCount,
+				timestamp: new Date().toISOString(),
+			},
+		});
+	} catch (auditErr) {
+		console.error("[ResetPassword] Audit error:", auditErr);
+	}
+
+	return {
+		success: true,
+		message:
+			"Kata sandi berhasil diperbarui. Silakan login kembali dengan kata sandi baru Anda.",
 	};
 }

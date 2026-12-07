@@ -497,3 +497,48 @@ export async function isAccountOtpLocked(userId: number): Promise<{
 
 	return { isLocked: false, resetInSeconds: 0 };
 }
+
+/**
+ * IP rate limit untuk permintaan lupa / reset kata sandi (maks. 10 request per 15 menit)
+ */
+export async function checkForgotPasswordIpRateLimit(ip: string): Promise<{
+	allowed: boolean;
+	resetInSeconds: number;
+}> {
+	const cleanIp = (ip || "127.0.0.1").trim();
+	const key = `rl:forgot_pwd:ip:${cleanIp}`;
+	const MAX_REQ = 10;
+	const WINDOW_SEC = 900;
+
+	if (isRedisReady()) {
+		try {
+			const count = await redis.incr(key);
+			if (count === 1) {
+				await redis.expire(key, WINDOW_SEC);
+			}
+			const ttl = await redis.ttl(key);
+			return {
+				allowed: count <= MAX_REQ,
+				resetInSeconds: Math.max(1, ttl),
+			};
+		} catch {
+			// fallback
+		}
+	}
+
+	const now = Date.now();
+	const memKey = `forgot:${cleanIp}`;
+	const entry = memoryIpLimits.get(memKey);
+	if (!entry || entry.resetAt <= now) {
+		memoryIpLimits.set(memKey, {
+			count: 1,
+			resetAt: now + WINDOW_SEC * 1000,
+		});
+		return { allowed: true, resetInSeconds: WINDOW_SEC };
+	}
+	entry.count++;
+	return {
+		allowed: entry.count <= MAX_REQ,
+		resetInSeconds: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+	};
+}

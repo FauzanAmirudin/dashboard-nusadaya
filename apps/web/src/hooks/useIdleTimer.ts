@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "@/lib/eden";
+import { api, refreshFileTokenIfNeeded } from "@/lib/eden";
 import { useAuthStore } from "@/store";
 
 /**
@@ -22,10 +22,11 @@ export type SessionBroadcastMessage =
 	| { type: "ACTIVITY"; timestamp: number }
 	| { type: "STAY_LOGGED_IN"; timestamp: number }
 	| { type: "IDLE_TIMEOUT" }
+	| { type: "SESSION_REVOKED" }
 	| { type: "LOGOUT" };
 
 export function useIdleTimer() {
-	const { isAuthenticated, logout, hasHydrated } = useAuthStore();
+	const { isAuthenticated, logout, setFileToken, hasHydrated } = useAuthStore();
 	const [isWarningOpen, setIsWarningOpen] = useState(false);
 	const [remainingSeconds, setRemainingSeconds] = useState(
 		Math.floor(IDLE_CONFIG.WARNING_BEFORE_MS / 1000),
@@ -87,10 +88,15 @@ export function useIdleTimer() {
 		[broadcast, setLastActivityToStorage],
 	);
 
-	// Action to trigger logout
+	// Action to trigger logout & close backend session
 	const performLogout = useCallback(
-		(reason: "idle" | "manual" = "idle") => {
+		async (reason: "idle" | "manual" = "idle") => {
 			setIsWarningOpen(false);
+			try {
+				await api.auth.logout.post();
+			} catch {
+				// Abaikan jika token sudah kadaluarsa di backend
+			}
 			logout();
 			if (reason === "idle") {
 				broadcast({ type: "IDLE_TIMEOUT" });
@@ -113,6 +119,10 @@ export function useIdleTimer() {
 		try {
 			// Call backend touch endpoint to extend session in Redis
 			await api.auth.touch.post();
+			const refreshedFileToken = await refreshFileTokenIfNeeded();
+			if (refreshedFileToken) {
+				setFileToken(refreshedFileToken);
+			}
 		} catch (err) {
 			console.warn("[IdleTimer] Failed to touch backend session:", err);
 		} finally {
@@ -125,7 +135,7 @@ export function useIdleTimer() {
 		setIsWarningOpen(false);
 		setRemainingSeconds(Math.floor(IDLE_CONFIG.WARNING_BEFORE_MS / 1000));
 		broadcast({ type: "STAY_LOGGED_IN", timestamp: now });
-	}, [broadcast, setLastActivityToStorage]);
+	}, [broadcast, setFileToken, setLastActivityToStorage]);
 
 	// BroadcastChannel & Cross-tab event listener setup
 	useEffect(() => {
@@ -149,6 +159,9 @@ export function useIdleTimer() {
 				} else if (data.type === "IDLE_TIMEOUT") {
 					logout();
 					window.location.href = "/login?reason=idle";
+				} else if (data.type === "SESSION_REVOKED") {
+					logout();
+					window.location.href = "/login?reason=revoked";
 				} else if (data.type === "LOGOUT") {
 					logout();
 					window.location.href = "/login";

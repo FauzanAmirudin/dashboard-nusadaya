@@ -71,7 +71,7 @@ import {
 	calculateCohortFromYear,
 	getAcademicYearFromCohort,
 } from "@/lib/cohort-generator";
-import { getToken } from "@/lib/eden";
+import { authFetch, getToken } from "@/lib/eden";
 import { normalizeStatus } from "@/utils/status";
 
 function formatWhatsAppUrl(phone: string | null | undefined) {
@@ -176,13 +176,34 @@ export function AkademikDashboard({
 		}
 	};
 
-	const handleDownloadPddikti = () => {
+	// Unduh lewat request bertoken: membuka URL API langsung tidak membawa login
+	const handleDownloadPddikti = async () => {
 		const cohortParam =
 			pddiktiCohort === "all" ? "" : `&cohort=${pddiktiCohort}`;
-		const url = `${API_URL}/academic/pddikti/export?type=${pddiktiExportType}${cohortParam}`;
-		window.open(url, "_blank");
 		setIsPddiktiExportOpen(false);
-		toast.success("File CSV Feeder PDDIKTI sedang diunduh");
+		try {
+			const res = await authFetch(
+				`/academic/pddikti/export?type=${pddiktiExportType}${cohortParam}`,
+			);
+			if (!res.ok) {
+				const json = await res.json().catch(() => null);
+				toast.error(json?.message || "Gagal mengunduh file PDDIKTI");
+				return;
+			}
+			const disposition = res.headers.get("Content-Disposition") || "";
+			const filename =
+				disposition.match(/filename="?([^"]+)"?/)?.[1] ||
+				`pddikti_${pddiktiExportType}.csv`;
+			const url = URL.createObjectURL(await res.blob());
+			const link = document.createElement("a");
+			link.href = url;
+			link.download = filename;
+			link.click();
+			URL.revokeObjectURL(url);
+			toast.success("File CSV Feeder PDDIKTI berhasil diunduh");
+		} catch {
+			toast.error("Terjadi kesalahan jaringan");
+		}
 	};
 
 	// Available cohorts dynamically derived strictly from student data

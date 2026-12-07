@@ -3,19 +3,32 @@ import { Elysia, t } from "elysia";
 import { OTP_CONFIG } from "../config/otp.config";
 import { db } from "../db";
 import { auditLogs, users } from "../db/schema";
+import { getClientIp } from "../lib/client-ip";
+import { sendPasswordChangedAlert } from "../lib/email";
 import { normalizeEmail } from "../lib/normalize";
+import {
+	hashPassword,
+	validatePasswordStrength,
+} from "../lib/password.service";
 import { hasRole } from "../lib/permissions";
-import { invalidateAllUserSessions } from "../lib/session";
+import {
+	getActiveSessionCounts,
+	invalidateAllUserSessions,
+	invalidateSession,
+	listUserSessions,
+} from "../lib/session";
+import { buildUnauthorizedResponse } from "../middleware/auth";
 
 export const usersRoutes = new Elysia({ prefix: "/manage-users" })
 	.derive((context) => {
 		const user = (context as any).user;
-		return { user };
+		const sessionStatus = (context as any).sessionStatus;
+		return { user, sessionStatus };
 	})
-	.get("/", async ({ user, set }: any) => {
+	.get("/", async ({ user, sessionStatus, set }: any) => {
 		if (!user) {
 			set.status = 401;
-			return { success: false, message: "Unauthorized" };
+			return buildUnauthorizedResponse(sessionStatus, "Unauthorized");
 		}
 		if (!hasRole(user, "akademik")) {
 			set.status = 403;
@@ -43,10 +56,23 @@ export const usersRoutes = new Elysia({ prefix: "/manage-users" })
 				email: true,
 				phone: true,
 				profilePhotoUrl: true,
+				mustChangePassword: true,
+				passwordChangedAt: true,
 				createdAt: true,
 			},
 			orderBy: (users, { desc }) => [desc(users.createdAt)],
 		});
+
+		if (isSuperadmin && data.length > 0) {
+			const counts = await getActiveSessionCounts(data.map((u) => u.id));
+			return {
+				success: true,
+				data: data.map((u) => ({
+					...u,
+					activeSessionCount: counts[u.id] || 0,
+				})),
+			};
+		}
 
 		return { success: true, data };
 	})
@@ -110,7 +136,22 @@ export const usersRoutes = new Elysia({ prefix: "/manage-users" })
 				}
 			}
 
-			const passwordHash = await Bun.password.hash(input.password);
+			const strength = validatePasswordStrength(input.password, {
+				username: input.username,
+				email: normalizedEmail,
+			});
+			if (!strength.valid) {
+				set.status = 400;
+				return {
+					success: false,
+					code: "WEAK_PASSWORD",
+					message: strength.message,
+					errors: strength.errors,
+				};
+			}
+
+			const passwordHash = await hashPassword(input.password);
+			const now = new Date();
 
 			const [newUser] = await db
 				.insert(users)
@@ -123,6 +164,8 @@ export const usersRoutes = new Elysia({ prefix: "/manage-users" })
 					email: normalizedEmail,
 					phone: input.phone || null,
 					profilePhotoUrl: input.profilePhotoUrl || null,
+					mustChangePassword: Boolean(input.mustChangePassword),
+					passwordChangedAt: now,
 				})
 				.returning({
 					id: users.id,
@@ -144,6 +187,7 @@ export const usersRoutes = new Elysia({ prefix: "/manage-users" })
 				email: t.Optional(t.String()),
 				phone: t.Optional(t.String()),
 				profilePhotoUrl: t.Optional(t.String()),
+				mustChangePassword: t.Optional(t.Boolean()),
 			}),
 		},
 	)
@@ -262,7 +306,24 @@ export const usersRoutes = new Elysia({ prefix: "/manage-users" })
 			const passwordChanged = !!input.password;
 
 			if (input.password) {
-				updateData.passwordHash = await Bun.password.hash(input.password);
+				const strength = validatePasswordStrength(input.password, {
+					username: updateData.username,
+					email: newEmail,
+				});
+				if (!strength.valid) {
+					set.status = 400;
+					return {
+						success: false,
+						code: "WEAK_PASSWORD",
+						message: strength.message,
+						errors: strength.errors,
+					};
+				}
+				updateData.passwordHash = await hashPassword(input.password);
+				updateData.passwordChangedAt = new Date();
+			}
+			if (input.mustChangePassword !== undefined) {
+				updateData.mustChangePassword = Boolean(input.mustChangePassword);
 			}
 
 			const [updatedUser] = await db
@@ -311,7 +372,233 @@ export const usersRoutes = new Elysia({ prefix: "/manage-users" })
 				email: t.Optional(t.String()),
 				phone: t.Optional(t.String()),
 				profilePhotoUrl: t.Optional(t.String()),
+				mustChangePassword: t.Optional(t.Boolean()),
 			}),
+		},
+	)
+	.post(
+		"/:id/reset-password",
+		async ({ params, body, user, sessionStatus, set, request }: any) => {
+			if (!user) {
+				set.status = 401;
+				return buildUnauthorizedResponse(sessionStatus, "Unauthorized");
+			}
+			if (!hasRole(user, "superadmin")) {
+				set.status = 403;
+				return {
+					success: false,
+					message: "Hanya Superadmin yang dapat mereset kata sandi akun staf.",
+				};
+			}
+
+			const id = Number(params.id);
+			const targetUser = await db.query.users.findFirst({
+				where: eq(users.id, id),
+			});
+			if (!targetUser) {
+				set.status = 404;
+				return { success: false, message: "User not found" };
+			}
+
+			const strength = validatePasswordStrength(body.newPassword, {
+				username: targetUser.username,
+				email: targetUser.email,
+			});
+			if (!strength.valid) {
+				set.status = 400;
+				return {
+					success: false,
+					code: "WEAK_PASSWORD",
+					message: strength.message,
+					errors: strength.errors,
+				};
+			}
+
+			const now = new Date();
+			const passwordHash = await hashPassword(body.newPassword);
+			const forceChange = body.mustChangePassword ?? true;
+
+			await db
+				.update(users)
+				.set({
+					passwordHash,
+					mustChangePassword: forceChange,
+					passwordChangedAt: now,
+					updatedAt: now,
+				})
+				.where(eq(users.id, id));
+
+			const revokedCount = await invalidateAllUserSessions(
+				id,
+				"admin_credential_updated",
+			);
+
+			if (targetUser.email) {
+				sendPasswordChangedAlert({
+					to: targetUser.email,
+					name: targetUser.fullName,
+					method: "admin_reset",
+					requestIp: getClientIp(request),
+					userAgent: request.headers.get("user-agent") || undefined,
+				}).catch(() => {});
+			}
+
+			try {
+				await db.insert(auditLogs).values({
+					userId: user.id,
+					action: "user.password_reset_by_admin",
+					entity: "users",
+					entityId: id,
+					details: {
+						targetUsername: targetUser.username,
+						mustChangePassword: forceChange,
+						revokedSessionsCount: revokedCount,
+						timestamp: now.toISOString(),
+					},
+				});
+			} catch (auditErr) {
+				console.error("[Users] Reset password audit error:", auditErr);
+			}
+
+			return {
+				success: true,
+				revokedCount,
+				message: `Kata sandi ${targetUser.fullName} berhasil direset dan ${revokedCount} sesi aktif diputuskan.`,
+			};
+		},
+		{
+			body: t.Object({
+				newPassword: t.String(),
+				mustChangePassword: t.Optional(t.Boolean()),
+			}),
+		},
+	)
+	.get("/:id/sessions", async ({ params, user, sessionStatus, set }: any) => {
+		if (!user) {
+			set.status = 401;
+			return buildUnauthorizedResponse(sessionStatus, "Unauthorized");
+		}
+		if (!hasRole(user, "superadmin")) {
+			set.status = 403;
+			return {
+				success: false,
+				message: "Hanya Superadmin yang dapat memantau sesi staf.",
+			};
+		}
+		const id = Number(params.id);
+		const targetUser = await db.query.users.findFirst({
+			where: eq(users.id, id),
+			columns: { id: true, username: true, fullName: true, role: true },
+		});
+		if (!targetUser) {
+			set.status = 404;
+			return { success: false, message: "User not found" };
+		}
+		const sessions = await listUserSessions(id);
+		return { success: true, user: targetUser, data: sessions };
+	})
+	.delete(
+		"/:id/sessions",
+		async ({ params, user, sessionStatus, set }: any) => {
+			if (!user) {
+				set.status = 401;
+				return buildUnauthorizedResponse(sessionStatus, "Unauthorized");
+			}
+			if (!hasRole(user, "superadmin")) {
+				set.status = 403;
+				return {
+					success: false,
+					message: "Hanya Superadmin yang dapat memutus sesi staf.",
+				};
+			}
+			const id = Number(params.id);
+			const targetUser = await db.query.users.findFirst({
+				where: eq(users.id, id),
+				columns: { id: true, username: true, fullName: true },
+			});
+			if (!targetUser) {
+				set.status = 404;
+				return { success: false, message: "User not found" };
+			}
+
+			const revokedCount = await invalidateAllUserSessions(
+				id,
+				"admin_force_logout",
+			);
+
+			try {
+				await db.insert(auditLogs).values({
+					userId: user.id,
+					action: "auth.force_logout_by_admin",
+					entity: "users",
+					entityId: id,
+					details: {
+						targetUsername: targetUser.username,
+						revokedCount,
+						timestamp: new Date().toISOString(),
+					},
+				});
+			} catch (auditErr) {
+				console.error("[Users] Force logout audit error:", auditErr);
+			}
+
+			return {
+				success: true,
+				revokedCount,
+				message:
+					revokedCount > 0
+						? `${revokedCount} sesi aktif ${targetUser.fullName} berhasil diputuskan.`
+						: "Pengguna tidak memiliki sesi aktif.",
+			};
+		},
+	)
+	.delete(
+		"/:id/sessions/:sessionId",
+		async ({ params, user, sessionStatus, set }: any) => {
+			if (!user) {
+				set.status = 401;
+				return buildUnauthorizedResponse(sessionStatus, "Unauthorized");
+			}
+			if (!hasRole(user, "superadmin")) {
+				set.status = 403;
+				return {
+					success: false,
+					message: "Hanya Superadmin yang dapat memutus sesi staf.",
+				};
+			}
+			const id = Number(params.id);
+			const targetSessionId = String(params.sessionId || "").trim();
+			const targetSessions = await listUserSessions(id);
+			const found = targetSessions.find((s) => s.sessionId === targetSessionId);
+			if (!found) {
+				set.status = 404;
+				return { success: false, message: "Sesi aktif tidak ditemukan." };
+			}
+
+			await invalidateSession(targetSessionId, id, "admin_force_logout");
+
+			try {
+				await db.insert(auditLogs).values({
+					userId: user.id,
+					action: "auth.force_logout_by_admin",
+					entity: "users",
+					entityId: id,
+					details: {
+						revokedSessionId: targetSessionId,
+						targetUsername: found.username,
+						revokedIp: found.ip,
+						revokedDevice: found.deviceLabel,
+						timestamp: new Date().toISOString(),
+					},
+				});
+			} catch (auditErr) {
+				console.error("[Users] Force logout audit error:", auditErr);
+			}
+
+			return {
+				success: true,
+				message: "Sesi perangkat staf berhasil diputuskan.",
+			};
 		},
 	)
 	.delete("/:id", async ({ params, set, user }: any) => {
@@ -343,6 +630,7 @@ export const usersRoutes = new Elysia({ prefix: "/manage-users" })
 			};
 		}
 
+		await invalidateAllUserSessions(id, "user_deleted");
 		await db.delete(users).where(eq(users.id, id));
 		return { success: true };
 	});

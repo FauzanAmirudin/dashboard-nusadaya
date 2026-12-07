@@ -5,7 +5,7 @@ import React, { useRef } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { API_URL } from "@/lib/eden";
+import { getFileUrl } from "@/lib/eden";
 
 export interface StagedDocUploadProps {
 	docKey: string;
@@ -101,7 +101,7 @@ export function StagedDocumentUpload({
 				</div>
 				<div className="flex items-center gap-1.5 flex-shrink-0 ml-2">
 					<a
-						href={`${API_URL}${latestDoc.fileUrl.startsWith("/") ? "" : "/"}${latestDoc.fileUrl}`}
+						href={getFileUrl(latestDoc.fileUrl)}
 						target="_blank"
 						rel="noreferrer"
 						className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-semibold bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded transition-colors"

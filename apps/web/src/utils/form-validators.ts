@@ -249,3 +249,66 @@ export function validateIndonesianPhone(
 	}
 	return null;
 }
+
+const COMMON_WEAK_PASSWORDS = new Set([
+	"password",
+	"password123",
+	"password1",
+	"12345678",
+	"123456789",
+	"1234567890",
+	"11111111",
+	"qwerty123",
+	"admin123",
+	"superadmin",
+	"nusadaya",
+	"nusadaya123",
+	"letmein1",
+	"welcome1",
+	"abc12345",
+]);
+
+export function evaluatePasswordStrength(
+	password: string,
+	context?: { username?: string | null; email?: string | null },
+) {
+	const hasMinLength = password.length >= 8;
+	const hasLower = /[a-z]/.test(password);
+	const hasUpper = /[A-Z]/.test(password);
+	const hasDigit = /[0-9]/.test(password);
+	const lower = password.toLowerCase().trim();
+	const notCommon = !COMMON_WEAK_PASSWORDS.has(lower);
+	const uname = context?.username?.trim().toLowerCase();
+	const localEmail = context?.email?.includes("@")
+		? context.email.split("@")[0]?.trim().toLowerCase()
+		: undefined;
+	const notPersonal =
+		(!uname || uname.length < 3 || !lower.includes(uname)) &&
+		(!localEmail || localEmail.length < 3 || !lower.includes(localEmail));
+
+	const checks = [
+		{ label: "Minimal 8 karakter", passed: hasMinLength },
+		{ label: "Mengandung huruf besar (A-Z)", passed: hasUpper },
+		{ label: "Mengandung huruf kecil (a-z)", passed: hasLower },
+		{ label: "Mengandung angka (0-9)", passed: hasDigit },
+		{
+			label: "Bukan kata sandi umum/identitas akun",
+			passed: notCommon && notPersonal,
+		},
+	];
+
+	const score = [hasMinLength, hasUpper, hasLower, hasDigit].filter(
+		Boolean,
+	).length;
+	const valid = checks.every((c) => c.passed);
+	const firstError = checks.find((c) => !c.passed)?.label;
+
+	return {
+		valid,
+		score,
+		checks,
+		errorMessage: firstError
+			? `Kata sandi belum memenuhi syarat: ${firstError}.`
+			: undefined,
+	};
+}

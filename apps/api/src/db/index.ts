@@ -22,7 +22,9 @@ export async function ensureDatabaseSchema() {
 	try {
 		await client`
 			ALTER TABLE users 
-			ADD COLUMN IF NOT EXISTS roles JSONB DEFAULT '[]'::jsonb;
+			ADD COLUMN IF NOT EXISTS roles JSONB DEFAULT '[]'::jsonb,
+			ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT false,
+			ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMP;
 		`;
 		await client`
 			CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users (LOWER(email)) WHERE email IS NOT NULL;
@@ -939,6 +941,49 @@ export async function ensureDatabaseSchema() {
 			  ADD COLUMN IF NOT EXISTS agen_pelunasan_paid BOOLEAN DEFAULT false,
 			  ADD COLUMN IF NOT EXISTS agen_pelunasan_date TIMESTAMP,
 			  ADD COLUMN IF NOT EXISTS agen_pelunasan_nominal INTEGER;
+
+			-- SEGMEN 25 POIN 3: Perluasan tabel audit_logs untuk modul Audit Trail
+			ALTER TABLE audit_logs
+			  ADD COLUMN IF NOT EXISTS student_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
+			  ADD COLUMN IF NOT EXISTS category TEXT DEFAULT 'other',
+			  ADD COLUMN IF NOT EXISTS panel TEXT,
+			  ADD COLUMN IF NOT EXISTS actor_role TEXT,
+			  ADD COLUMN IF NOT EXISTS actor_name TEXT,
+			  ADD COLUMN IF NOT EXISTS target_label TEXT,
+			  ADD COLUMN IF NOT EXISTS before_data JSONB,
+			  ADD COLUMN IF NOT EXISTS after_data JSONB,
+			  ADD COLUMN IF NOT EXISTS summary TEXT,
+			  ADD COLUMN IF NOT EXISTS reason TEXT,
+			  ADD COLUMN IF NOT EXISTS ip_address TEXT;
+
+			CREATE INDEX IF NOT EXISTS idx_audit_logs_student_created
+			  ON audit_logs(student_id, created_at DESC);
+			CREATE INDEX IF NOT EXISTS idx_audit_logs_category_created
+			  ON audit_logs(category, created_at DESC);
+			CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at
+			  ON audit_logs(created_at DESC);
+			CREATE INDEX IF NOT EXISTS idx_audit_logs_action
+			  ON audit_logs(action);
+
+			DO $$
+			BEGIN
+			  IF NOT EXISTS (SELECT 1 FROM app_migrations WHERE name = 'audit_logs_backfill_v1') THEN
+			    UPDATE audit_logs
+			    SET
+			      student_id = COALESCE(student_id, CASE WHEN entity IN ('student', 'final_decision') THEN entity_id ELSE NULL END),
+			      category = CASE
+			        WHEN action IN ('PUBLISH_KHS') THEN 'grade'
+			        WHEN action IN ('UPDATE_EVALUATOR_DECISION', 'DIRECTOR_APPROVED', 'DIRECTOR_APPROVAL_REVOKED', 'director_approval_granted', 'director_approval_revoked', 'SYNC_KHS_TO_MAGANG', 'AUTO_ISSUE_NIM', 'STUDENT_ACTIVATED_FROM_WAITING') THEN 'graduation_status'
+			        WHEN action LIKE '%PASSWORD%' THEN 'password'
+			        WHEN action LIKE '%SESSION%' OR action LIKE '%LOGIN%' OR action LIKE '%LOGOUT%' OR action LIKE '%OTP%' THEN 'session'
+			        WHEN entity = 'user' THEN 'user'
+			        ELSE COALESCE(category, 'other')
+			      END
+			    WHERE category IS NULL OR category = 'other' OR student_id IS NULL;
+
+			    INSERT INTO app_migrations(name) VALUES ('audit_logs_backfill_v1');
+			  END IF;
+			END $$;
 		`);
 	} catch (err) {
 		console.warn("[Database] Schema check warning:", err);

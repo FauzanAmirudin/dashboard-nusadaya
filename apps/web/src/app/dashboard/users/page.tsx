@@ -5,7 +5,9 @@ import {
 	CheckSquare,
 	Edit,
 	Info,
+	KeyRound,
 	Loader2,
+	MonitorCheck,
 	Plus,
 	RotateCcw,
 	Search,
@@ -17,6 +19,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ActiveSessionsPanel } from "@/components/security/ActiveSessionsPanel";
+import { PasswordStrengthChecklist } from "@/components/security/PasswordStrengthChecklist";
 import { AvatarPersonFallback } from "@/components/ui/AvatarPersonFallback";
 import {
 	AlertDialog,
@@ -55,10 +59,11 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import { API_URL, api, getToken } from "@/lib/eden";
+import { API_URL, api, authFetch, getToken } from "@/lib/eden";
 import { cn } from "@/lib/utils";
 import { hasRole, useAuthStore } from "@/store";
 import {
+	evaluatePasswordStrength,
 	filterAlphaNumeric,
 	filterPhone,
 	isValidEmail,
@@ -74,6 +79,9 @@ type UserData = {
 	email: string | null;
 	phone: string | null;
 	profilePhotoUrl: string | null;
+	activeSessionCount?: number;
+	mustChangePassword?: boolean;
+	passwordChangedAt?: string | Date | null;
 	createdAt: string | Date;
 };
 
@@ -101,9 +109,19 @@ export default function UsersManagementPage() {
 	const [isEditOpen, setIsEditOpen] = useState(false);
 	const [editingUser, setEditingUser] = useState<UserData | null>(null);
 
-	// Alert Dialog
+	// Alert Dialog & Reset Password Dialog
 	const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 	const [userToDelete, setUserToDelete] = useState<number | null>(null);
+	const [sessionModalUser, setSessionModalUser] = useState<UserData | null>(
+		null,
+	);
+	const [resetPwdUser, setResetPwdUser] = useState<UserData | null>(null);
+	const [resetPwdForm, setResetPwdForm] = useState({
+		newPassword: "",
+		confirmNewPassword: "",
+		mustChangePassword: true,
+	});
+	const [isResettingPwd, setIsResettingPwd] = useState(false);
 
 	// Form States
 	const [formData, setFormData] = useState({
@@ -116,6 +134,7 @@ export default function UsersManagementPage() {
 		password: "",
 		confirmPassword: "",
 		profilePhotoUrl: "",
+		mustChangePassword: false,
 	});
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -134,7 +153,7 @@ export default function UsersManagementPage() {
 				toast.error(errMsg);
 				return;
 			}
-			if (data?.success) {
+			if (data?.success && "data" in data && data.data) {
 				setUsers(data.data as unknown as UserData[]);
 			}
 		} catch (err: any) {
@@ -263,6 +282,17 @@ export default function UsersManagementPage() {
 			return;
 		}
 
+		const pwdCheck = evaluatePasswordStrength(formData.password, {
+			username: formData.username,
+			email: formData.email,
+		});
+		if (!pwdCheck.valid) {
+			toast.error(
+				pwdCheck.errorMessage || "Kata sandi belum memenuhi standar keamanan",
+			);
+			return;
+		}
+
 		if (formData.password !== formData.confirmPassword) {
 			toast.error("Password tidak cocok");
 			return;
@@ -281,7 +311,8 @@ export default function UsersManagementPage() {
 				email: formData.email || undefined,
 				phone: formData.phone || undefined,
 				profilePhotoUrl: formData.profilePhotoUrl || undefined,
-			});
+				mustChangePassword: formData.mustChangePassword,
+			} as any);
 
 			if (error) {
 				const errMsg =
@@ -330,9 +361,21 @@ export default function UsersManagementPage() {
 			return;
 		}
 
-		if (formData.password && formData.password !== formData.confirmPassword) {
-			toast.error("Password tidak cocok");
-			return;
+		if (formData.password) {
+			const pwdCheck = evaluatePasswordStrength(formData.password, {
+				username: formData.username,
+				email: formData.email,
+			});
+			if (!pwdCheck.valid) {
+				toast.error(
+					pwdCheck.errorMessage || "Kata sandi belum memenuhi standar keamanan",
+				);
+				return;
+			}
+			if (formData.password !== formData.confirmPassword) {
+				toast.error("Password tidak cocok");
+				return;
+			}
 		}
 
 		const primaryRole = formData.role || effectiveRoles[0];
@@ -349,6 +392,7 @@ export default function UsersManagementPage() {
 				email: formData.email || undefined,
 				phone: formData.phone || undefined,
 				profilePhotoUrl: formData.profilePhotoUrl || undefined,
+				mustChangePassword: formData.mustChangePassword,
 			};
 
 			if (formData.password) {
@@ -411,6 +455,7 @@ export default function UsersManagementPage() {
 			profilePhotoUrl: u.profilePhotoUrl || "",
 			password: "",
 			confirmPassword: "",
+			mustChangePassword: Boolean(u.mustChangePassword),
 		});
 		setIsEditOpen(true);
 	};
@@ -426,7 +471,57 @@ export default function UsersManagementPage() {
 			password: "",
 			confirmPassword: "",
 			profilePhotoUrl: "",
+			mustChangePassword: false,
 		});
+	};
+
+	const handleAdminResetPassword = async (e: React.FormEvent) => {
+		e.preventDefault();
+		if (!resetPwdUser) return;
+		const pwdCheck = evaluatePasswordStrength(resetPwdForm.newPassword, {
+			username: resetPwdUser.username,
+			email: resetPwdUser.email,
+		});
+		if (!pwdCheck.valid) {
+			toast.error(
+				pwdCheck.errorMessage || "Kata sandi belum memenuhi standar keamanan",
+			);
+			return;
+		}
+		if (resetPwdForm.newPassword !== resetPwdForm.confirmNewPassword) {
+			toast.error("Konfirmasi kata sandi tidak cocok");
+			return;
+		}
+		try {
+			setIsResettingPwd(true);
+			const res = await authFetch(
+				`/manage-users/${resetPwdUser.id}/reset-password`,
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						newPassword: resetPwdForm.newPassword,
+						mustChangePassword: resetPwdForm.mustChangePassword,
+					}),
+				},
+			);
+			const json = (await res.json()) as any;
+			if (!res.ok || !json?.success) {
+				throw new Error(json?.message || "Gagal mereset kata sandi");
+			}
+			toast.success(json.message || "Kata sandi berhasil direset");
+			setResetPwdUser(null);
+			setResetPwdForm({
+				newPassword: "",
+				confirmNewPassword: "",
+				mustChangePassword: true,
+			});
+			fetchUsers();
+		} catch (err: any) {
+			toast.error(err?.message || "Gagal mereset kata sandi");
+		} finally {
+			setIsResettingPwd(false);
+		}
 	};
 
 	return (
@@ -599,6 +694,36 @@ export default function UsersManagementPage() {
 											</TableCell>
 											<TableCell className="text-right">
 												<div className="flex items-center justify-end gap-2">
+													{hasRole(user, "superadmin") && (
+														<>
+															<Button
+																variant="outline"
+																size="sm"
+																title="Kelola Sesi Login Aktif"
+																className="h-8 border-emerald-200 text-emerald-700 hover:bg-emerald-50 gap-1.5 text-xs"
+																onClick={() => setSessionModalUser(u)}
+															>
+																<MonitorCheck className="w-3.5 h-3.5" />
+																<span>{u.activeSessionCount ?? 0}</span>
+															</Button>
+															<Button
+																variant="outline"
+																size="sm"
+																title="Reset Kata Sandi Staf"
+																className="h-8 border-amber-200 text-amber-700 hover:bg-amber-50"
+																onClick={() => {
+																	setResetPwdUser(u);
+																	setResetPwdForm({
+																		newPassword: "",
+																		confirmNewPassword: "",
+																		mustChangePassword: true,
+																	});
+																}}
+															>
+																<KeyRound className="w-3.5 h-3.5" />
+															</Button>
+														</>
+													)}
 													<Button
 														variant="outline"
 														size="sm"
@@ -841,10 +966,16 @@ export default function UsersManagementPage() {
 									type="password"
 									className="border-2 border-slate-200"
 									required={isAddOpen}
+									placeholder="Minimal 8 karakter (A-Z, a-z, 0-9)"
 									value={formData.password}
 									onChange={(e) =>
 										setFormData({ ...formData, password: e.target.value })
 									}
+								/>
+								<PasswordStrengthChecklist
+									password={formData.password}
+									username={formData.username}
+									email={formData.email}
 								/>
 							</div>
 							<div className="space-y-2 md:col-span-2">
@@ -861,6 +992,26 @@ export default function UsersManagementPage() {
 										})
 									}
 								/>
+							</div>
+							<div className="md:col-span-2 flex items-center gap-2.5 pt-1">
+								<input
+									id="mustChangePasswordUser"
+									type="checkbox"
+									checked={formData.mustChangePassword}
+									onChange={(e) =>
+										setFormData({
+											...formData,
+											mustChangePassword: e.target.checked,
+										})
+									}
+									className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+								/>
+								<Label
+									htmlFor="mustChangePasswordUser"
+									className="text-xs font-medium text-slate-700 cursor-pointer"
+								>
+									Wajibkan pengguna mengganti kata sandi saat login berikutnya
+								</Label>
 							</div>
 						</div>
 
@@ -884,6 +1035,128 @@ export default function UsersManagementPage() {
 									<Loader2 className="w-4 h-4 mr-2 animate-spin" />
 								)}
 								Simpan
+							</Button>
+						</div>
+					</form>
+				</DialogContent>
+			</Dialog>
+
+			{/* Modal Manajemen Sesi Staf (Superadmin) */}
+			<Dialog
+				open={Boolean(sessionModalUser)}
+				onOpenChange={(open) => {
+					if (!open) setSessionModalUser(null);
+				}}
+			>
+				<DialogContent className="w-full sm:max-w-2xl max-h-[85vh] overflow-y-auto">
+					<DialogHeader>
+						<DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
+							<MonitorCheck className="w-5 h-5 text-[#0517B0]" />
+							Kelola Sesi Login: {sessionModalUser?.fullName}
+						</DialogTitle>
+					</DialogHeader>
+					{sessionModalUser && (
+						<div className="pt-2">
+							<ActiveSessionsPanel
+								mode="admin"
+								targetUserId={sessionModalUser.id}
+								targetUserName={sessionModalUser.fullName}
+								onSessionsChanged={fetchUsers}
+								compact
+							/>
+						</div>
+					)}
+				</DialogContent>
+			</Dialog>
+
+			{/* Modal Reset Kata Sandi Staf (Superadmin) */}
+			<Dialog
+				open={Boolean(resetPwdUser)}
+				onOpenChange={(open) => {
+					if (!open) setResetPwdUser(null);
+				}}
+			>
+				<DialogContent className="w-full sm:max-w-md">
+					<DialogHeader>
+						<DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
+							<KeyRound className="w-5 h-5 text-amber-600" />
+							Reset Kata Sandi: {resetPwdUser?.fullName}
+						</DialogTitle>
+					</DialogHeader>
+					<form onSubmit={handleAdminResetPassword} className="space-y-4 pt-2">
+						<div className="space-y-2">
+							<Label>Kata Sandi Baru *</Label>
+							<Input
+								type="password"
+								required
+								placeholder="Minimal 8 karakter (A-Z, a-z, 0-9)"
+								value={resetPwdForm.newPassword}
+								onChange={(e) =>
+									setResetPwdForm((prev) => ({
+										...prev,
+										newPassword: e.target.value,
+									}))
+								}
+							/>
+							<PasswordStrengthChecklist
+								password={resetPwdForm.newPassword}
+								username={resetPwdUser?.username}
+								email={resetPwdUser?.email}
+							/>
+						</div>
+						<div className="space-y-2">
+							<Label>Konfirmasi Kata Sandi Baru *</Label>
+							<Input
+								type="password"
+								required
+								placeholder="Ketik ulang kata sandi baru"
+								value={resetPwdForm.confirmNewPassword}
+								onChange={(e) =>
+									setResetPwdForm((prev) => ({
+										...prev,
+										confirmNewPassword: e.target.value,
+									}))
+								}
+							/>
+						</div>
+						<div className="flex items-center gap-2.5">
+							<input
+								id="forcePwdChangeReset"
+								type="checkbox"
+								checked={resetPwdForm.mustChangePassword}
+								onChange={(e) =>
+									setResetPwdForm((prev) => ({
+										...prev,
+										mustChangePassword: e.target.checked,
+									}))
+								}
+								className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+							/>
+							<Label
+								htmlFor="forcePwdChangeReset"
+								className="text-xs text-slate-700 cursor-pointer"
+							>
+								Wajibkan staf mengganti kata sandi saat login berikutnya (semua
+								sesi aktif akan langsung diputuskan)
+							</Label>
+						</div>
+						<div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+							<Button
+								type="button"
+								variant="ghost"
+								onClick={() => setResetPwdUser(null)}
+							>
+								Batal
+							</Button>
+							<Button
+								type="submit"
+								disabled={isResettingPwd}
+								className="bg-amber-600 hover:bg-amber-700 text-white"
+							>
+								{isResettingPwd && (
+									<Loader2 className="w-4 h-4 mr-2 animate-spin" />
+								)}
+								Reset Kata Sandi
 							</Button>
 						</div>
 					</form>

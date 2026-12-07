@@ -10,6 +10,8 @@ export type User = {
 	email?: string | null;
 	phone?: string | null;
 	profilePhotoUrl?: string | null;
+	mustChangePassword?: boolean | null;
+	passwordChangedAt?: string | null;
 } | null;
 
 export function getUserRoles(user: User): string[] {
@@ -42,9 +44,15 @@ export function hasRole(user: User, ...requiredRoles: string[]): boolean {
 interface AuthState {
 	user: User;
 	token: string | null;
+	fileToken: string | null;
 	isAuthenticated: boolean;
-	login: (user: NonNullable<User>, token: string) => void;
+	login: (
+		user: NonNullable<User>,
+		token: string,
+		fileToken?: string | null,
+	) => void;
 	logout: () => void;
+	setFileToken: (fileToken: string | null) => void;
 	updateUser: (partialUser: Partial<NonNullable<User>>) => void;
 	hasHydrated: boolean;
 	setHasHydrated: (state: boolean) => void;
@@ -55,9 +63,18 @@ export const useAuthStore = create<AuthState>()(
 		(set) => ({
 			user: null,
 			token: null,
+			fileToken: null,
 			isAuthenticated: false,
-			login: (user, token) => set({ user, token, isAuthenticated: true }),
-			logout: () => set({ user: null, token: null, isAuthenticated: false }),
+			login: (user, token, fileToken = null) =>
+				set({ user, token, fileToken, isAuthenticated: true }),
+			logout: () =>
+				set({
+					user: null,
+					token: null,
+					fileToken: null,
+					isAuthenticated: false,
+				}),
+			setFileToken: (fileToken) => set({ fileToken }),
 			updateUser: (partialUser) =>
 				set((state) => ({
 					user: state.user ? { ...state.user, ...partialUser } : null,

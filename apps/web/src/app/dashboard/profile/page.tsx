@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ActiveSessionsPanel } from "@/components/security/ActiveSessionsPanel";
+import { PasswordStrengthChecklist } from "@/components/security/PasswordStrengthChecklist";
 import { AvatarPersonFallback } from "@/components/ui/AvatarPersonFallback";
 import { Avatar, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -47,6 +49,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { API_URL, api, getToken } from "@/lib/eden";
 import { cn } from "@/lib/utils";
 import { getUserRoles, useAuthStore } from "@/store";
+import { evaluatePasswordStrength } from "@/utils/form-validators";
 
 const ROLE_LABELS: Record<string, string> = {
 	superadmin: "Super Admin",
@@ -126,6 +129,8 @@ export default function ProfilePage() {
 		role: "",
 		roles: [] as string[],
 		createdAt: "",
+		mustChangePassword: false,
+		passwordChangedAt: "",
 	});
 	const [isSavingProfile, setIsSavingProfile] = useState(false);
 	const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -177,7 +182,20 @@ export default function ProfilePage() {
 								year: "numeric",
 							})
 						: "-",
+					mustChangePassword: Boolean(u.mustChangePassword),
+					passwordChangedAt: u.passwordChangedAt
+						? new Date(u.passwordChangedAt).toLocaleString("id-ID", {
+								day: "numeric",
+								month: "long",
+								year: "numeric",
+								hour: "2-digit",
+								minute: "2-digit",
+							})
+						: "",
 				});
+				if (u.mustChangePassword) {
+					setActiveTab("security");
+				}
 				// Sync Zustand store
 				updateUser({
 					fullName: u.fullName,
@@ -187,6 +205,8 @@ export default function ProfilePage() {
 					profilePhotoUrl: u.profilePhotoUrl,
 					role: u.role,
 					roles: u.roles,
+					mustChangePassword: Boolean(u.mustChangePassword),
+					passwordChangedAt: u.passwordChangedAt || null,
 				});
 			}
 		} catch (err: any) {
@@ -331,8 +351,21 @@ export default function ProfilePage() {
 			toast.error("Password baru wajib diisi.");
 			return;
 		}
-		if (passwordForm.newPassword.length < 6) {
-			toast.error("Password baru minimal 6 karakter.");
+		const strength = evaluatePasswordStrength(passwordForm.newPassword, {
+			username: profileForm.username,
+			email: profileForm.email,
+		});
+		if (!strength.valid) {
+			toast.error(
+				strength.errorMessage ||
+					"Password baru belum memenuhi standar keamanan.",
+			);
+			return;
+		}
+		if (passwordForm.newPassword === passwordForm.currentPassword) {
+			toast.error(
+				"Kata sandi baru tidak boleh sama dengan kata sandi saat ini.",
+			);
 			return;
 		}
 		if (passwordForm.newPassword !== passwordForm.confirmNewPassword) {
@@ -358,11 +391,31 @@ export default function ProfilePage() {
 			}
 
 			if (data?.success) {
-				toast.success("Password berhasil diubah!");
+				const changedAt =
+					(data as any).passwordChangedAt || new Date().toISOString();
+				toast.success(
+					(data as any).message ||
+						"Password berhasil diubah! Seluruh sesi di perangkat lain telah dicabut.",
+				);
 				setPasswordForm({
 					currentPassword: "",
 					newPassword: "",
 					confirmNewPassword: "",
+				});
+				setProfileForm((prev) => ({
+					...prev,
+					mustChangePassword: false,
+					passwordChangedAt: new Date(changedAt).toLocaleString("id-ID", {
+						day: "numeric",
+						month: "long",
+						year: "numeric",
+						hour: "2-digit",
+						minute: "2-digit",
+					}),
+				}));
+				updateUser({
+					mustChangePassword: false,
+					passwordChangedAt: changedAt,
 				});
 			}
 		} catch (err: any) {
@@ -728,24 +781,43 @@ export default function ProfilePage() {
 							</Card>
 						</TabsContent>
 
-						{/* TAB 2: KEAMANAN & GANTI PASSWORD */}
+						{/* TAB 2: KEAMANAN, GANTI PASSWORD & SESI LOGIN AKTIF */}
 						<TabsContent
 							value="security"
-							className="mt-0 focus-visible:outline-none"
+							className="mt-0 space-y-6 focus-visible:outline-none"
 						>
 							<Card className="border-slate-200/80 shadow-sm bg-white">
 								<CardHeader className="border-b border-slate-100 pb-4">
-									<CardTitle className="text-base font-bold text-slate-900">
-										Ubah Kata Sandi
-									</CardTitle>
-									<CardDescription className="text-xs text-slate-500">
-										Pastikan kata sandi baru Anda unik, kuat, dan minimal
-										terdiri dari 6 karakter.
-									</CardDescription>
+									<div className="flex flex-wrap items-center justify-between gap-2">
+										<div>
+											<CardTitle className="text-base font-bold text-slate-900">
+												Ubah Kata Sandi
+											</CardTitle>
+											<CardDescription className="text-xs text-slate-500 mt-0.5">
+												Enkripsi Argon2id aktif. Gunakan minimal 8 karakter
+												berisi huruf besar, huruf kecil, dan angka.
+											</CardDescription>
+										</div>
+										{profileForm.passwordChangedAt && (
+											<span className="text-[11px] text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
+												Diubah: {profileForm.passwordChangedAt}
+											</span>
+										)}
+									</div>
 								</CardHeader>
 
 								<form onSubmit={handleChangePassword}>
 									<CardContent className="space-y-4 pt-6 max-w-xl">
+										{profileForm.mustChangePassword && (
+											<div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900">
+												<ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+												<div>
+													<strong>Wajib Ganti Kata Sandi:</strong> Akun Anda
+													masih menggunakan kata sandi awal/sementara. Segera
+													perbarui kata sandi Anda demi keamanan.
+												</div>
+											</div>
+										)}
 										{/* Current Password */}
 										<div className="space-y-1.5">
 											<Label className="text-xs font-semibold text-slate-700">
@@ -799,7 +871,7 @@ export default function ProfilePage() {
 															newPassword: e.target.value,
 														}))
 													}
-													placeholder="Minimal 6 karakter"
+													placeholder="Minimal 8 karakter (A-Z, a-z, 0-9)"
 													className="pl-9 pr-10 h-10 text-xs sm:text-sm bg-slate-50/50 focus:bg-white"
 													required
 												/>
@@ -815,12 +887,11 @@ export default function ProfilePage() {
 													)}
 												</button>
 											</div>
-											{passwordForm.newPassword &&
-												passwordForm.newPassword.length < 6 && (
-													<p className="text-[11px] text-amber-600 font-medium">
-														Password terlalu pendek (minimal 6 karakter)
-													</p>
-												)}
+											<PasswordStrengthChecklist
+												password={passwordForm.newPassword}
+												username={profileForm.username}
+												email={profileForm.email}
+											/>
 										</div>
 
 										{/* Confirm New Password */}
@@ -868,10 +939,13 @@ export default function ProfilePage() {
 											{passwordForm.confirmNewPassword &&
 												passwordForm.newPassword ===
 													passwordForm.confirmNewPassword &&
-												passwordForm.newPassword.length >= 6 && (
+												evaluatePasswordStrength(passwordForm.newPassword, {
+													username: profileForm.username,
+													email: profileForm.email,
+												}).valid && (
 													<p className="text-[11px] text-emerald-600 font-medium flex items-center gap-1">
 														<Check className="w-3.5 h-3.5" />
-														Password cocok
+														Password cocok &amp; memenuhi standar keamanan
 													</p>
 												)}
 										</div>
@@ -886,7 +960,10 @@ export default function ProfilePage() {
 												!passwordForm.newPassword ||
 												passwordForm.newPassword !==
 													passwordForm.confirmNewPassword ||
-												passwordForm.newPassword.length < 6
+												!evaluatePasswordStrength(passwordForm.newPassword, {
+													username: profileForm.username,
+													email: profileForm.email,
+												}).valid
 											}
 											className="bg-[#0517B0] hover:bg-blue-800 text-white font-bold text-xs sm:text-sm gap-2 h-10 px-5 shadow-sm"
 										>
@@ -905,6 +982,8 @@ export default function ProfilePage() {
 									</CardFooter>
 								</form>
 							</Card>
+
+							<ActiveSessionsPanel mode="self" />
 						</TabsContent>
 					</Tabs>
 				</div>

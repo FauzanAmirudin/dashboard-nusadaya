@@ -561,6 +561,10 @@ export const auditLogsRelations = relations(auditLogs, ({ one }) => ({
 		fields: [auditLogs.userId],
 		references: [users.id],
 	}),
+	student: one(students, {
+		fields: [auditLogs.studentId],
+		references: [students.id],
+	}),
 }));
 
 export const academicAttitudeLogsRelations = relations(

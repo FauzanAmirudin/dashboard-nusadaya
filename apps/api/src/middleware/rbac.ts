@@ -1,24 +1,26 @@
 import { Elysia } from "elysia";
 import { hasRole } from "../lib/permissions";
-import { authSetup } from "./auth";
+import { authSetup, buildUnauthorizedResponse } from "./auth";
 
 export const requireRole = (allowedRoles: string[]) => {
-	return new Elysia().use(authSetup).onBeforeHandle((context: any) => {
-		const user = context.user;
-		if (!user) {
-			context.set.status = 401;
-			if (context.sessionStatus === "idle_timeout") {
+	// "scoped": berlaku untuk router yang memakai plugin ini. Tanpa itu hook
+	// hanya berlaku di dalam plugin sendiri dan tidak memblokir apa pun.
+	return new Elysia()
+		.use(authSetup)
+		.onBeforeHandle({ as: "scoped" }, (context: any) => {
+			const user = context.user;
+			if (!user) {
+				context.set.status = 401;
+				return buildUnauthorizedResponse(context.sessionStatus, "Unauthorized");
+			}
+			if (!hasRole(user, ...allowedRoles)) {
+				context.set.status = 403;
 				return {
 					success: false,
-					code: "IDLE_TIMEOUT",
-					message: "Sesi Anda telah berakhir karena tidak ada aktivitas.",
+					code: "FORBIDDEN",
+					error: "Forbidden: Insufficient privileges",
+					message: "Forbidden: Insufficient privileges",
 				};
 			}
-			return { success: false, code: "UNAUTHORIZED", error: "Unauthorized" };
-		}
-		if (!hasRole(user, ...allowedRoles)) {
-			context.set.status = 403;
-			return { success: false, error: "Forbidden: Insufficient privileges" };
-		}
-	});
+		});
 };

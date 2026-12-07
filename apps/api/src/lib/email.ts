@@ -312,3 +312,174 @@ PENTING: Jika Anda tidak melakukan perubahan ini, akun Anda mungkin dalam bahaya
 		};
 	}
 }
+
+/**
+ * Kirim email OTP khusus reset / lupa kata sandi
+ */
+export async function sendPasswordResetOtpEmail({
+	userId,
+	to,
+	name,
+	otpCode,
+	expiresInMinutes = 5,
+	requestIp,
+	userAgent,
+}: SendOtpEmailParams): Promise<{
+	success: boolean;
+	id?: string;
+	error?: string;
+}> {
+	const cleanRecipient = normalizeEmail(to);
+	if (!cleanRecipient) {
+		return { success: false, error: "Alamat email penerima tidak valid" };
+	}
+
+	if (!isProduction) {
+		console.log("\n=======================================================");
+		console.log("🔑 [LOCAL DEV] KODE OTP RESET KATA SANDI NUSADAYA ONEDATA");
+		console.log(`📧 Akun / Email: ${cleanRecipient} (${name})`);
+		console.log(`🔑 KODE OTP    : >>> ${otpCode} <<<`);
+		console.log(`⏰ Masa Berlaku: ${expiresInMinutes} menit`);
+		console.log(`🌐 Request IP  : ${requestIp || "127.0.0.1"}`);
+		console.log("=======================================================\n");
+
+		if (userId) {
+			try {
+				await recordEmailSent(userId);
+			} catch (_) {}
+		}
+
+		return { success: true, id: `local-dev-reset-otp-${Date.now()}` };
+	}
+
+	if (!resend) {
+		return {
+			success: false,
+			error: "Layanan email belum dikonfigurasi di server.",
+		};
+	}
+
+	const currentTime = new Date().toLocaleString("id-ID", {
+		timeZone: "Asia/Jakarta",
+		dateStyle: "medium",
+		timeStyle: "short",
+	});
+
+	const plainText = `Halo ${name},
+
+Kami menerima permintaan reset kata sandi untuk akun Nusadaya OneData Anda. Gunakan kode verifikasi berikut:
+
+${otpCode}
+
+Kode ini berlaku selama ${expiresInMinutes} menit (${currentTime} WIB${requestIp ? ` dari IP ${requestIp}` : ""}).
+
+PENTING: Jika Anda tidak meminta reset kata sandi, abaikan pesan ini dan segera hubungi Administrator.
+
+© ${new Date().getFullYear()} Nusadaya Academy`;
+
+	const htmlContent = `
+<!DOCTYPE html>
+<html lang="id">
+<head><meta charset="UTF-8"><title>Kode Verifikasi Reset Kata Sandi</title></head>
+<body style="margin:0;padding:0;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1e293b;">
+  <div style="max-width:520px;margin:32px auto;padding:32px 24px;background-color:#ffffff;border-radius:16px;border:1px solid #e2e8f0;">
+    <div style="text-align:center;margin-bottom:24px;">
+      <h1 style="color:#0517B0;margin:0;font-size:22px;font-weight:800;">NUSADAYA ONEDATA</h1>
+      <p style="color:#64748b;font-size:13px;margin-top:4px;">Verifikasi Reset Kata Sandi</p>
+    </div>
+    <p style="font-size:15px;color:#334155;">Halo, <strong>${escapeHtml(name)}</strong>,</p>
+    <p style="font-size:14px;color:#475569;line-height:1.6;">Gunakan kode OTP di bawah ini untuk mengatur ulang kata sandi akun Anda:</p>
+    <div style="background-color:#f0f4ff;border:2px dashed #0517B0;border-radius:12px;padding:20px;text-align:center;margin:24px 0;">
+      <span style="font-size:36px;font-weight:800;letter-spacing:10px;color:#0517B0;font-family:'Courier New',monospace;">${otpCode}</span>
+    </div>
+    <div style="background-color:#fffbeb;border:1px solid #fef3c7;border-radius:8px;padding:12px 16px;font-size:13px;color:#b45309;margin-bottom:16px;">
+      ⏰ Berlaku selama <strong>${expiresInMinutes} menit</strong>. Jangan bagikan kode ini kepada siapa pun.
+    </div>
+    <div style="background-color:#f8fafc;border-radius:8px;padding:12px 16px;font-size:12px;color:#64748b;">
+      <span>Waktu: ${currentTime} WIB</span><br>
+      ${requestIp ? `<span>Alamat IP: ${escapeHtml(requestIp)}</span><br>` : ""}
+      ${userAgent ? `<span>Perangkat: ${escapeHtml(userAgent.slice(0, 80))}</span>` : ""}
+    </div>
+  </div>
+</body>
+</html>`;
+
+	try {
+		const sendPromise = resend.emails.send({
+			from: defaultSender,
+			to: [cleanRecipient],
+			subject: "Permintaan Reset Kata Sandi — Nusadaya OneData",
+			text: plainText,
+			html: htmlContent,
+		});
+		const timeoutPromise = new Promise<{ error: Error }>((_, reject) =>
+			setTimeout(() => reject(new Error("Timeout pengiriman email")), 8000),
+		);
+		const result = (await Promise.race([sendPromise, timeoutPromise])) as any;
+		if (result.error) {
+			return {
+				success: false,
+				error: "Gagal mengirim email kode reset kata sandi.",
+			};
+		}
+		await recordEmailSent(userId);
+		return { success: true, id: result.data?.id };
+	} catch (err: any) {
+		console.error("[Password Reset Email Error]:", err);
+		return {
+			success: false,
+			error: "Layanan pengiriman email sedang sibuk. Silakan coba lagi.",
+		};
+	}
+}
+
+/**
+ * Kirim email notifikasi saat kata sandi berhasil diubah/direset
+ */
+export async function sendPasswordChangedAlert({
+	to,
+	name,
+	method,
+	requestIp,
+	userAgent,
+}: {
+	to: string;
+	name: string;
+	method: "change_password" | "forgot_password_reset" | "admin_reset";
+	requestIp?: string;
+	userAgent?: string;
+}): Promise<void> {
+	const cleanRecipient = normalizeEmail(to);
+	if (!cleanRecipient) return;
+
+	if (!resend || !isProduction) {
+		console.log(
+			`[Security Alert] Password changed notification untuk ${cleanRecipient} (method=${method}, ip=${requestIp || "127.0.0.1"})`,
+		);
+		return;
+	}
+
+	const methodLabel =
+		method === "forgot_password_reset"
+			? "Reset Kata Sandi via OTP"
+			: method === "admin_reset"
+				? "Reset oleh Administrator"
+				: "Pengaturan Profil Akun";
+
+	const currentTime = new Date().toLocaleString("id-ID", {
+		timeZone: "Asia/Jakarta",
+		dateStyle: "medium",
+		timeStyle: "short",
+	});
+
+	try {
+		await resend.emails.send({
+			from: defaultSender,
+			to: [cleanRecipient],
+			subject: "Keamanan Akun: Kata Sandi Telah Diubah — Nusadaya OneData",
+			text: `Halo ${name},\n\nKata sandi akun Nusadaya OneData Anda baru saja diperbarui (${methodLabel}) pada ${currentTime} WIB${requestIp ? ` dari IP ${requestIp}` : ""}.\n\nJika Anda tidak merasa melakukan perubahan ini, segera hubungi Administrator Sistem.`,
+		});
+	} catch (err) {
+		console.error("[Password Changed Alert Error]:", err);
+	}
+}

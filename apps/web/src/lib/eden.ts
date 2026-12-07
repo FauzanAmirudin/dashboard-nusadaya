@@ -4,25 +4,108 @@ import type { App } from "../../../api/src/index";
 export const API_URL =
 	process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:3001";
 
-// Helper to get the current auth token from Zustand persisted storage
-export function getToken(): string | null {
+function readAuthStorage(): { token: string | null; fileToken: string | null } {
 	try {
+		if (typeof window === "undefined") {
+			return { token: null, fileToken: null };
+		}
 		const raw = localStorage.getItem("auth-storage");
-		if (!raw) return null;
+		if (!raw) return { token: null, fileToken: null };
 		const parsed = JSON.parse(raw);
-		return parsed?.state?.token ?? null;
+		return {
+			token: parsed?.state?.token ?? null,
+			fileToken: parsed?.state?.fileToken ?? null,
+		};
 	} catch {
-		return null;
+		return { token: null, fileToken: null };
 	}
 }
 
+// Helper to get the current auth token from Zustand persisted storage
+export function getToken(): string | null {
+	return readAuthStorage().token;
+}
+
+// Helper to get scoped read-only file token (falls back to session token for old persisted sessions)
+export function getFileToken(): string | null {
+	const { fileToken, token } = readAuthStorage();
+	if (fileToken && !isJwtExpiringSoon(fileToken, 60)) {
+		return fileToken;
+	}
+	return fileToken || token;
+}
+
+export function isJwtExpiringSoon(
+	jwtToken: string | null,
+	bufferSeconds = 300,
+): boolean {
+	if (!jwtToken) return true;
+	try {
+		const parts = jwtToken.split(".");
+		if (parts.length < 2) return false;
+		const normalized = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+		const payload = JSON.parse(atob(normalized));
+		if (typeof payload?.exp !== "number") return false;
+		return payload.exp <= Math.floor(Date.now() / 1000) + bufferSeconds;
+	} catch {
+		return false;
+	}
+}
+
+let pendingFileTokenRefresh: Promise<string | null> | null = null;
+
 /**
- * Helper to resolve uploaded file path into fully qualified URL with JWT query param
- * Works for relative paths (e.g. /files/:id/download) and absolute URLs
+ * Perbarui fileToken jangka pendek dari backend ketika mendekati kedaluwarsa.
+ */
+export async function refreshFileTokenIfNeeded(): Promise<string | null> {
+	const { token, fileToken } = readAuthStorage();
+	if (!token) return null;
+	if (fileToken && !isJwtExpiringSoon(fileToken, 300)) {
+		return fileToken;
+	}
+	if (pendingFileTokenRefresh) {
+		return pendingFileTokenRefresh;
+	}
+	pendingFileTokenRefresh = (async () => {
+		try {
+			const res = await fetch(`${API_URL}/auth/file-token`, {
+				headers: { Authorization: `Bearer ${token}` },
+				credentials: "include",
+			});
+			if (!res.ok) return fileToken;
+			const data = (await res.json()) as any;
+			if (data?.success && data?.fileToken) {
+				try {
+					const raw = localStorage.getItem("auth-storage");
+					if (raw) {
+						const parsed = JSON.parse(raw);
+						if (parsed?.state) {
+							parsed.state.fileToken = data.fileToken;
+							localStorage.setItem("auth-storage", JSON.stringify(parsed));
+						}
+					}
+				} catch {
+					// ignore storage update errors
+				}
+				return data.fileToken as string;
+			}
+		} catch {
+			// ignore network errors
+		} finally {
+			pendingFileTokenRefresh = null;
+		}
+		return fileToken;
+	})();
+	return pendingFileTokenRefresh;
+}
+
+/**
+ * Helper to resolve uploaded file path into fully qualified URL with scoped fileToken query param.
+ * Works for relative paths (e.g. /files/:id/download) and absolute URLs.
  */
 export function getFileUrl(url: string | null | undefined): string {
 	if (!url) return "";
-	const token = getToken();
+	const token = getFileToken();
 	let fullUrl = url;
 	if (!url.startsWith("http://") && !url.startsWith("https://")) {
 		const cleanPath = url.startsWith("/") ? url : `/${url}`;
@@ -33,6 +116,25 @@ export function getFileUrl(url: string | null | undefined): string {
 		fullUrl += `${separator}token=${encodeURIComponent(token)}`;
 	}
 	return fullUrl;
+}
+
+const IDLE_BEFORE_BACKGROUND_MS = 60_000;
+
+/**
+ * Pembacaan otomatis saat pengguna diam tidak boleh memperpanjang sesi,
+ * kalau tidak layar yang diperbarui terus membuat idle timeout tidak pernah jalan.
+ */
+function markBackgroundRead(headers: Headers, method?: string) {
+	if (typeof window === "undefined") return;
+	if (method && method.toUpperCase() !== "GET") return;
+	try {
+		const last = Number(localStorage.getItem("nusadaya_last_activity"));
+		if (last && Date.now() - last > IDLE_BEFORE_BACKGROUND_MS) {
+			headers.set("X-Background", "1");
+		}
+	} catch {
+		// penyimpanan tidak tersedia: anggap aktif
+	}
 }
 
 function cleanUrl(rawUrl: string | URL): string {
@@ -56,6 +158,64 @@ function cleanUrl(rawUrl: string | URL): string {
 	}
 }
 
+function isPublicAuthRequest(url: string): boolean {
+	return (
+		url.includes("/auth/login") ||
+		url.includes("/auth/verify-otp") ||
+		url.includes("/auth/resend-otp")
+	);
+}
+
+let isRedirectingUnauthorized = false;
+
+async function handleUnauthorizedResponse(res: Response, requestUrl: string) {
+	if (typeof window === "undefined" || isPublicAuthRequest(requestUrl)) {
+		return;
+	}
+	// Jika browser sedang di halaman login atau belum punya sesi, jangan loop redirect
+	const hasStoredSession = Boolean(getToken());
+	if (!hasStoredSession && window.location.pathname.includes("/login")) {
+		return;
+	}
+
+	let reasonQuery = "";
+	let broadcastType: "IDLE_TIMEOUT" | "SESSION_REVOKED" | "LOGOUT" = "LOGOUT";
+
+	try {
+		const cloned = res.clone();
+		const body = await cloned.json();
+		if (body?.code === "IDLE_TIMEOUT") {
+			reasonQuery = "?reason=idle";
+			broadcastType = "IDLE_TIMEOUT";
+		} else if (body?.code === "SESSION_REVOKED") {
+			reasonQuery = "?reason=revoked";
+			broadcastType = "SESSION_REVOKED";
+		} else if (body?.code === "SESSION_EXPIRED") {
+			reasonQuery = "?reason=expired";
+			broadcastType = "LOGOUT";
+		}
+	} catch {
+		// Ignore json parsing error
+	}
+
+	localStorage.removeItem("auth-storage");
+	try {
+		const channel = new BroadcastChannel("nusadaya_session_channel");
+		channel.postMessage({ type: broadcastType });
+		channel.close();
+	} catch {
+		// ignore broadcast errors
+	}
+
+	if (
+		!window.location.pathname.includes("/login") &&
+		!isRedirectingUnauthorized
+	) {
+		isRedirectingUnauthorized = true;
+		window.location.href = `/login${reasonQuery}`;
+	}
+}
+
 // Create the Eden treaty client with resilient error handling
 export const api = edenTreaty<App>(API_URL, {
 	fetcher: (async (url: any, options: any) => {
@@ -64,6 +224,7 @@ export const api = edenTreaty<App>(API_URL, {
 		if (token) {
 			headers.set("Authorization", `Bearer ${token}`);
 		}
+		markBackgroundRead(headers, options?.method);
 		const finalUrl = cleanUrl(url);
 		try {
 			const res = await fetch(finalUrl, {
@@ -72,32 +233,8 @@ export const api = edenTreaty<App>(API_URL, {
 				credentials: "include",
 			});
 
-			// Handle 401 Unauthorized / Idle Timeout from backend
 			if (res.status === 401) {
-				try {
-					const cloned = res.clone();
-					const body = await cloned.json();
-					if (body?.code === "IDLE_TIMEOUT") {
-						if (typeof window !== "undefined") {
-							// Clear auth storage & redirect to login with idle reason
-							localStorage.removeItem("auth-storage");
-							try {
-								const channel = new BroadcastChannel(
-									"nusadaya_session_channel",
-								);
-								channel.postMessage({ type: "IDLE_TIMEOUT" });
-								channel.close();
-							} catch {
-								// ignore
-							}
-							if (!window.location.pathname.includes("/login")) {
-								window.location.href = "/login?reason=idle";
-							}
-						}
-					}
-				} catch {
-					// Ignore json parsing error on 401 response
-				}
+				await handleUnauthorizedResponse(res, finalUrl);
 			}
 
 			return res;
@@ -135,6 +272,7 @@ export async function authFetch(
 	if (token && !headers.has("Authorization")) {
 		headers.set("Authorization", `Bearer ${token}`);
 	}
+	markBackgroundRead(headers, options.method);
 
 	try {
 		const res = await fetch(finalUrl, {
@@ -143,31 +281,8 @@ export async function authFetch(
 			credentials: options.credentials || "include",
 		});
 
-		// Tangani 401 Unauthorized / Idle Timeout dari backend
 		if (res.status === 401) {
-			if (typeof window !== "undefined") {
-				try {
-					const cloned = res.clone();
-					const body = await cloned.json();
-					if (body?.code === "IDLE_TIMEOUT") {
-						localStorage.removeItem("auth-storage");
-						try {
-							const channel = new BroadcastChannel("nusadaya_session_channel");
-							channel.postMessage({ type: "IDLE_TIMEOUT" });
-							channel.close();
-						} catch {}
-						if (!window.location.pathname.includes("/login")) {
-							window.location.href = "/login?reason=idle";
-						}
-						return res;
-					}
-				} catch {}
-				// 401 umum (token invalid / missing)
-				localStorage.removeItem("auth-storage");
-				if (!window.location.pathname.includes("/login")) {
-					window.location.href = "/login";
-				}
-			}
+			await handleUnauthorizedResponse(res, finalUrl);
 		}
 
 		return res;

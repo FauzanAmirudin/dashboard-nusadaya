@@ -1,7 +1,7 @@
 import { Image as ImageIcon, Loader2, UploadCloud, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { api } from "@/lib/eden";
+import { api, getFileUrl } from "@/lib/eden";
 import { Button } from "./button";
 
 interface UploadedPhoto {
@@ -105,7 +105,7 @@ export function MultiImageUpload({
 					>
 						{/* biome-ignore lint/performance/noImgElement: Native img is fine for user uploads */}
 						<img
-							src={`${API_URL}${photo.url}?token=${token}`}
+							src={getFileUrl(photo.url)}
 							alt={photo.name}
 							className="object-cover w-full h-full"
 						/>

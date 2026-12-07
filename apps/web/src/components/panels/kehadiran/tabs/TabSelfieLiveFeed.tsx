@@ -28,7 +28,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { API_URL, getFileUrl, getToken } from "@/lib/eden";
+import { authFetch, getFileUrl, getToken } from "@/lib/eden";
 import { cn } from "@/lib/utils";
 import {
 	SelfieDetailModal,
@@ -50,18 +50,16 @@ export function TabSelfieLiveFeed() {
 	const fetchRecords = async (isBackground = false) => {
 		if (!isBackground) setIsLoading(true);
 		try {
-			const token = getToken();
-			if (!token) return;
+			if (!getToken()) return;
 
-			let url = `${API_URL}/attendance/selfie/records?limit=60`;
+			let url = "/attendance/selfie/records?limit=60";
 			if (typeFilter !== "all") url += `&type=${typeFilter}`;
 			if (statusFilter !== "all") url += `&verificationStatus=${statusFilter}`;
 
 			const [recRes, sumRes] = await Promise.all([
-				fetch(url, { headers: { Authorization: `Bearer ${token}` } }),
-				fetch(
-					`${API_URL}/attendance/selfie/summary?type=${typeFilter === "all" ? "baris_pagi" : typeFilter}`,
-					{ headers: { Authorization: `Bearer ${token}` } },
+				authFetch(url),
+				authFetch(
+					`/attendance/selfie/summary?type=${typeFilter === "all" ? "baris_pagi" : typeFilter}`,
 				),
 			]);
 

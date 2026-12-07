@@ -51,6 +51,7 @@ describe("FIN-02: 4 Termin Baku Biaya & Dokumen Kontrak vs Suhan", () => {
 		const res = await app.handle(
 			new Request(`http://localhost:3001/students/${studentId}/finance`, {
 				method: "GET",
+				headers: { Authorization: `Bearer ${financeToken}` },
 			}),
 		);
 		expect(res.status).toBe(200);
@@ -79,13 +80,13 @@ describe("FIN-02: 4 Termin Baku Biaya & Dokumen Kontrak vs Suhan", () => {
 		expect(res.status).toBe(401);
 	});
 
-	it("TC-FIN02-03: GET /finance/student/1 should validate role and return 403 when unauthenticated", async () => {
+	it("TC-FIN02-03: GET /finance/student/1 menolak tanpa login (401)", async () => {
 		const unauthRes = await app.handle(
 			new Request("http://localhost:3001/finance/student/1", {
 				method: "GET",
 			}),
 		);
-		expect(unauthRes.status).toBe(403);
+		expect(unauthRes.status).toBe(401);
 	});
 
 	it("TC-FIN02-04: PMB Total DP syncs bidirectionally with Finance Registrasi Awal", async () => {
@@ -122,6 +123,7 @@ describe("FIN-02: 4 Termin Baku Biaya & Dokumen Kontrak vs Suhan", () => {
 		const getFinRes = await app.handle(
 			new Request(`http://localhost:3001/students/${studentId}/finance`, {
 				method: "GET",
+				headers: { Authorization: `Bearer ${financeToken}` },
 			}),
 		);
 		expect(getFinRes.status).toBe(200);
@@ -136,6 +138,7 @@ describe("FIN-02: 4 Termin Baku Biaya & Dokumen Kontrak vs Suhan", () => {
 		const res = await app.handle(
 			new Request("http://localhost:3001/students/25/finance", {
 				method: "GET",
+				headers: { Authorization: `Bearer ${financeToken}` },
 			}),
 		);
 		expect(res.status).toBe(200);
@@ -167,6 +170,7 @@ describe("FIN-02: 4 Termin Baku Biaya & Dokumen Kontrak vs Suhan", () => {
 				`http://localhost:3001/students/${studentId}/finance/semesters`,
 				{
 					method: "GET",
+					headers: { Authorization: `Bearer ${financeToken}` },
 				},
 			),
 		);

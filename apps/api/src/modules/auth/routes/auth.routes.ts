@@ -6,23 +6,40 @@ import { OTP_CONFIG } from "../../../config/otp.config";
 import { db } from "../../../db";
 import { auditLogs, users } from "../../../db/schema";
 import { getClientIp } from "../../../lib/client-ip";
-import { sendEmailChangeAlert } from "../../../lib/email";
+import {
+	sendEmailChangeAlert,
+	sendPasswordChangedAlert,
+} from "../../../lib/email";
 import { normalizeEmail } from "../../../lib/normalize";
+import {
+	hashPassword,
+	validatePasswordStrength,
+	verifyPassword,
+} from "../../../lib/password.service";
 import {
 	invalidateAllUserSessions,
 	invalidateSession,
+	listUserSessions,
+	SESSION_CONFIG,
 	validateAndTouchSession,
 } from "../../../lib/session";
-import { JWT_SECRET } from "../../../middleware/auth";
 import {
+	buildUnauthorizedResponse,
+	JWT_SECRET,
+} from "../../../middleware/auth";
+import {
+	issueFileAccessToken,
+	processForgotPassword,
 	processLogin,
+	processResendForgotPasswordOtp,
 	processResendOtp,
+	processResetPassword,
 	processVerifyOtp,
 } from "../service/auth.service";
 
 export const authRoutes = new Elysia({ prefix: "/auth" })
 	.use(cookie())
-	.use(elysiaJwt({ name: "jwt", secret: JWT_SECRET }))
+	.use(elysiaJwt({ name: "jwt", secret: JWT_SECRET, exp: "7d" }))
 
 	// 1. POST /login
 	.post(
@@ -82,6 +99,48 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 		},
 	)
 
+	// 3b. POST /forgot-password
+	.post(
+		"/forgot-password",
+		async ({ body, request, set }) => {
+			return processForgotPassword({ body, request, set });
+		},
+		{
+			body: t.Object({
+				email: t.String({ minLength: 3 }),
+			}),
+		},
+	)
+
+	// 3c. POST /forgot-password/resend
+	.post(
+		"/forgot-password/resend",
+		async ({ body, request, set }) => {
+			return processResendForgotPasswordOtp({ body, request, set });
+		},
+		{
+			body: t.Object({
+				tempToken: t.String({ minLength: 10 }),
+			}),
+		},
+	)
+
+	// 3d. POST /reset-password
+	.post(
+		"/reset-password",
+		async ({ body, request, set }) => {
+			return processResetPassword({ body, request, set });
+		},
+		{
+			body: t.Object({
+				tempToken: t.String({ minLength: 10 }),
+				otp: t.String({ minLength: 6, maxLength: 6 }),
+				newPassword: t.String({ minLength: 8 }),
+				confirmNewPassword: t.Optional(t.String()),
+			}),
+		},
+	)
+
 	// 4. POST /logout
 	.post("/logout", async (context: any) => {
 		const {
@@ -99,21 +158,10 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 
 	// 5. POST /touch (Perpanjang sesi aktif)
 	.post("/touch", async (context: any) => {
-		const { user, sessionId, set } = context;
+		const { user, sessionId, sessionStatus, set } = context;
 		if (!user) {
 			set.status = 401;
-			if (context.sessionStatus === "idle_timeout") {
-				return {
-					success: false,
-					code: "IDLE_TIMEOUT",
-					message: "Sesi Anda telah berakhir karena tidak ada aktivitas.",
-				};
-			}
-			return {
-				success: false,
-				code: "UNAUTHORIZED",
-				message: "Unauthorized",
-			};
+			return buildUnauthorizedResponse(sessionStatus, "Unauthorized");
 		}
 
 		const activeSessionId = sessionId || user.sessionId;
@@ -121,17 +169,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 			const check = await validateAndTouchSession(activeSessionId);
 			if (!check.valid) {
 				set.status = 401;
-				return {
-					success: false,
-					code:
-						check.reason === "idle_timeout"
-							? "IDLE_TIMEOUT"
-							: "INVALID_SESSION",
-					message:
-						check.reason === "idle_timeout"
-							? "Sesi Anda telah berakhir karena tidak ada aktivitas."
-							: "Sesi tidak valid.",
-				};
+				return buildUnauthorizedResponse(check.reason, "Sesi tidak valid.");
 			}
 			return {
 				success: true,
@@ -161,6 +199,8 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 				email: true,
 				phone: true,
 				profilePhotoUrl: true,
+				mustChangePassword: true,
+				passwordChangedAt: true,
 			},
 		});
 		if (dbUser) {
@@ -191,6 +231,8 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 				email: true,
 				phone: true,
 				profilePhotoUrl: true,
+				mustChangePassword: true,
+				passwordChangedAt: true,
 				createdAt: true,
 				updatedAt: true,
 			},
@@ -275,7 +317,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 						};
 					}
 
-					const isPasswordValid = await Bun.password.verify(
+					const isPasswordValid = await verifyPassword(
 						input.currentPassword,
 						currentUser.passwordHash,
 					);
@@ -332,9 +374,14 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 					updatedAt: users.updatedAt,
 				});
 
-			// Jika email diubah, cabut sesi lain & kirim alert ke email lama (T7.3, T7.5)
+			// Jika email diubah, cabut seluruh sesi lain & kirim alert ke email lama (T7.3, T7.5)
 			if (emailChanged) {
-				await invalidateAllUserSessions(user.id, "email_changed");
+				const activeSessionId = context.sessionId || user.sessionId;
+				await invalidateAllUserSessions(
+					user.id,
+					"email_changed",
+					activeSessionId,
+				);
 				if (currentUser.email && newEmail) {
 					sendEmailChangeAlert({
 						to: currentUser.email,
@@ -393,13 +440,13 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 	.post(
 		"/change-password",
 		async (context: any) => {
-			const { user, body, set } = context;
+			const { user, body, set, request } = context;
 			if (!user) {
 				set.status = 401;
-				return { success: false, message: "Unauthorized" };
+				return buildUnauthorizedResponse(context.sessionStatus, "Unauthorized");
 			}
 
-			const { currentPassword, newPassword } = body;
+			const { currentPassword, newPassword, confirmNewPassword } = body;
 			if (!currentPassword || !newPassword) {
 				set.status = 400;
 				return {
@@ -408,11 +455,15 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 				};
 			}
 
-			if (newPassword.length < 8) {
+			if (
+				confirmNewPassword !== undefined &&
+				newPassword !== confirmNewPassword
+			) {
 				set.status = 400;
 				return {
 					success: false,
-					message: "Password baru minimal 8 karakter.",
+					code: "PASSWORD_MISMATCH",
+					message: "Konfirmasi password baru tidak cocok.",
 				};
 			}
 
@@ -424,7 +475,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 				return { success: false, message: "User not found" };
 			}
 
-			const isMatch = await Bun.password.verify(
+			const isMatch = await verifyPassword(
 				currentPassword,
 				dbUser.passwordHash,
 			);
@@ -433,14 +484,59 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 				return { success: false, message: "Password saat ini salah." };
 			}
 
-			const newHash = await Bun.password.hash(newPassword);
+			if (newPassword === currentPassword) {
+				set.status = 400;
+				return {
+					success: false,
+					code: "PASSWORD_REUSE_FORBIDDEN",
+					message:
+						"Kata sandi baru tidak boleh sama dengan kata sandi saat ini.",
+				};
+			}
+
+			const strength = validatePasswordStrength(newPassword, {
+				username: dbUser.username,
+				email: dbUser.email,
+			});
+			if (!strength.valid) {
+				set.status = 400;
+				return {
+					success: false,
+					code: "WEAK_PASSWORD",
+					message: strength.message,
+					errors: strength.errors,
+				};
+			}
+
+			const newHash = await hashPassword(newPassword);
+			const now = new Date();
 			await db
 				.update(users)
-				.set({ passwordHash: newHash, updatedAt: new Date() })
+				.set({
+					passwordHash: newHash,
+					mustChangePassword: false,
+					passwordChangedAt: now,
+					updatedAt: now,
+				})
 				.where(eq(users.id, user.id));
 
-			// Cabut semua sesi lain demi keamanan (T7.5)
-			await invalidateAllUserSessions(user.id, "password_changed");
+			// Cabut semua sesi lain demi keamanan sambil mempertahankan sesi aktif saat ini (T7.5)
+			const activeSessionId = context.sessionId || user.sessionId;
+			const revokedOthersCount = await invalidateAllUserSessions(
+				user.id,
+				"password_changed",
+				activeSessionId,
+			);
+
+			if (dbUser.email) {
+				sendPasswordChangedAlert({
+					to: dbUser.email,
+					name: dbUser.fullName,
+					method: "change_password",
+					requestIp: getClientIp(request),
+					userAgent: request.headers.get("user-agent") || undefined,
+				}).catch(() => {});
+			}
 
 			try {
 				await db.insert(auditLogs).values({
@@ -448,7 +544,10 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 					action: "auth.password_changed",
 					entity: "auth",
 					entityId: user.id,
-					details: { timestamp: new Date().toISOString() },
+					details: {
+						revokedOthersCount,
+						timestamp: now.toISOString(),
+					},
 				});
 			} catch (auditErr) {
 				console.error("[Auth] Audit error:", auditErr);
@@ -456,13 +555,15 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 
 			return {
 				success: true,
+				revokedOthersCount,
+				passwordChangedAt: now.toISOString(),
 				message: "Password berhasil diubah. Seluruh sesi lain telah dicabut.",
 			};
 		},
 		{
 			body: t.Object({
 				currentPassword: t.String(),
-				newPassword: t.String({ minLength: 6 }),
+				newPassword: t.String({ minLength: 8 }),
 				confirmNewPassword: t.Optional(t.String()),
 			}),
 		},
@@ -472,21 +573,28 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 	.get("/session-status", async (context: any) => {
 		const { user, sessionId, sessionStatus } = context;
 		if (!user) {
+			const unauth = buildUnauthorizedResponse(sessionStatus, "Unauthorized");
 			return {
 				valid: false,
 				status: sessionStatus || "unauthenticated",
-				idleTimeoutSeconds: 1800,
+				code: unauth.code,
+				idleTimeoutSeconds: SESSION_CONFIG.IDLE_TIMEOUT_SECONDS,
 			};
 		}
 
 		let sessionCheck: any = { valid: true };
-		if (sessionId) {
-			sessionCheck = await validateAndTouchSession(sessionId);
+		const activeSessionId = sessionId || user.sessionId;
+		if (activeSessionId) {
+			sessionCheck = await validateAndTouchSession(activeSessionId);
 		}
 
 		return {
 			valid: sessionCheck.valid,
 			status: sessionCheck.valid ? "active" : sessionCheck.reason || "invalid",
+			code: sessionCheck.valid
+				? "ACTIVE"
+				: buildUnauthorizedResponse(sessionCheck.reason).code,
+			currentSessionId: activeSessionId || null,
 			user: {
 				id: user.id,
 				username: user.username,
@@ -494,6 +602,136 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 				roles: user.roles,
 			},
 			remainingSeconds: sessionCheck.remainingSeconds,
-			idleTimeoutSeconds: 1800,
+			idleTimeoutSeconds: SESSION_CONFIG.IDLE_TIMEOUT_SECONDS,
+		};
+	})
+
+	// 11. GET /file-token — terbitkan token jangka pendek khusus baca/pratinjau berkas
+	.get("/file-token", async (context: any) => {
+		const { user, sessionId, sessionStatus, jwt, set } = context;
+		if (!user) {
+			set.status = 401;
+			return buildUnauthorizedResponse(sessionStatus, "Unauthorized");
+		}
+		const activeSessionId = sessionId || user.sessionId;
+		const fileToken = await issueFileAccessToken({
+			user,
+			sessionId: activeSessionId,
+			jwt,
+		});
+		return {
+			success: true,
+			fileToken,
+			expiresInSeconds: 3600,
+		};
+	})
+
+	// 12. GET /sessions — daftar semua perangkat/sesi aktif milik pengguna saat ini
+	.get("/sessions", async (context: any) => {
+		const { user, sessionId, sessionStatus, set } = context;
+		if (!user) {
+			set.status = 401;
+			return buildUnauthorizedResponse(sessionStatus, "Unauthorized");
+		}
+		const activeSessionId = sessionId || user.sessionId;
+		const sessions = await listUserSessions(user.id, activeSessionId);
+		return {
+			success: true,
+			data: sessions,
+			currentSessionId: activeSessionId || null,
+		};
+	})
+
+	// 13. DELETE /sessions/:sessionId — cabut satu sesi perangkat milik sendiri
+	.delete("/sessions/:sessionId", async (context: any) => {
+		const { user, params, sessionId, sessionStatus, set, request } = context;
+		if (!user) {
+			set.status = 401;
+			return buildUnauthorizedResponse(sessionStatus, "Unauthorized");
+		}
+		const targetSessionId = String(params.sessionId || "").trim();
+		const activeSessionId = sessionId || user.sessionId;
+		if (!targetSessionId) {
+			set.status = 400;
+			return { success: false, message: "Session ID tidak valid." };
+		}
+
+		const ownSessions = await listUserSessions(user.id, activeSessionId);
+		const targetSession = ownSessions.find(
+			(s) => s.sessionId === targetSessionId,
+		);
+		if (!targetSession) {
+			set.status = 404;
+			return {
+				success: false,
+				message: "Sesi tidak ditemukan atau sudah berakhir.",
+			};
+		}
+
+		await invalidateSession(targetSessionId, user.id, "revoked");
+
+		try {
+			await db.insert(auditLogs).values({
+				userId: user.id,
+				action: "auth.session_revoked",
+				entity: "auth",
+				entityId: user.id,
+				details: {
+					revokedSessionId: targetSessionId,
+					revokedIp: targetSession.ip,
+					revokedDevice: targetSession.deviceLabel,
+					requestedByIp: getClientIp(request),
+					timestamp: new Date().toISOString(),
+				},
+			});
+		} catch (auditErr) {
+			console.error("[Auth] Session revoke audit error:", auditErr);
+		}
+
+		return {
+			success: true,
+			revokedCurrent: targetSessionId === activeSessionId,
+			message: "Sesi perangkat berhasil diputuskan.",
+		};
+	})
+
+	// 14. POST /sessions/revoke-others — putus semua sesi di perangkat lain kecuali sesi ini
+	.post("/sessions/revoke-others", async (context: any) => {
+		const { user, sessionId, sessionStatus, set, request } = context;
+		if (!user) {
+			set.status = 401;
+			return buildUnauthorizedResponse(sessionStatus, "Unauthorized");
+		}
+		const activeSessionId = sessionId || user.sessionId;
+		const revokedCount = await invalidateAllUserSessions(
+			user.id,
+			"revoked",
+			activeSessionId,
+		);
+
+		try {
+			await db.insert(auditLogs).values({
+				userId: user.id,
+				action: "auth.sessions_revoked_others",
+				entity: "auth",
+				entityId: user.id,
+				details: {
+					excludedSessionId: activeSessionId,
+					revokedCount,
+					requestedByIp: getClientIp(request),
+					timestamp: new Date().toISOString(),
+				},
+			});
+		} catch (auditErr) {
+			console.error("[Auth] Revoke others audit error:", auditErr);
+		}
+
+		return {
+			success: true,
+			revokedCount,
+			message:
+				revokedCount > 0
+					? `${revokedCount} sesi di perangkat lain berhasil diputuskan.`
+					: "Tidak ada sesi aktif lain di perangkat lain.",
 		};
 	});

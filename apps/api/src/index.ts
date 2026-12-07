@@ -3,29 +3,24 @@ import { cors } from "@elysiajs/cors";
 import { jwt as elysiaJwt } from "@elysiajs/jwt";
 
 import { swagger } from "@elysiajs/swagger";
-import { eq } from "drizzle-orm";
-import { Elysia, t } from "elysia";
+import { sql } from "drizzle-orm";
+import { Elysia } from "elysia";
 import { validateOtpConfigOnStartup } from "./config/otp.config";
 import { db, ensureDatabaseSchema } from "./db";
-import { auditLogs, users } from "./db/schema";
+import { hasRole } from "./lib/permissions";
+import { isRedisReady } from "./lib/redis";
 import { authRoutes } from "./modules/auth";
 
 // Validasi fail-closed environment variables saat startup produksi (T3.2, T4.1)
 validateOtpConfigOnStartup();
 
-import { checkRateLimit } from "./lib/rate-limiter";
-import { redis } from "./lib/redis";
-import {
-	createSession,
-	invalidateSession,
-	isRedisReady,
-	rehydrateDevSession,
-	SESSION_CONFIG,
-	validateAndTouchSession,
-} from "./lib/session";
-
+import { accessGuard } from "./middleware/access-guard";
 // Auth Middleware & Security
-import { JWT_SECRET } from "./middleware/auth";
+import {
+	buildUnauthorizedResponse,
+	JWT_SECRET,
+	resolveAuthContext,
+} from "./middleware/auth";
 import { backupModule } from "./modules/backup";
 import { exportModule } from "./modules/export";
 // Modul Storage Baru
@@ -110,118 +105,12 @@ const app = new Elysia()
 		}),
 	)
 	// JWT and cookie must be used before derive
-	.use(elysiaJwt({ name: "jwt", secret: JWT_SECRET }))
+	.use(elysiaJwt({ name: "jwt", secret: JWT_SECRET, exp: "7d" }))
 	.use(cookie())
-	// Auth derive: runs on EVERY request — reads Bearer token OR cookie OR query
-	// Must be defined inline at root level (not inside a plugin) so it propagates to all sub-routes
-	.derive(async ({ jwt, cookie: { auth }, request, query }) => {
-		let token: string | null = null;
-		// 1. Authorization: Bearer <token> header (used for cross-origin dev requests)
-		const authHeader = request.headers.get("authorization");
-		if (
-			authHeader?.startsWith("Bearer ") &&
-			authHeader.slice(7) !== "null" &&
-			authHeader.slice(7) !== "undefined" &&
-			authHeader.slice(7).trim() !== ""
-		) {
-			token = authHeader.slice(7).trim();
-		} else if (auth?.value) {
-			// 2. Fallback: httpOnly cookie (same-origin)
-			token = auth.value as string;
-		} else if (query?.token) {
-			// 3. Fallback: Query string (used for cross-origin iframe / file downloads)
-			token = query.token as string;
-		}
-
-		if (!token) {
-			return {
-				user: null,
-				sessionStatus: "unauthenticated" as const,
-				sessionId: null,
-			};
-		}
-
-		const profile = await jwt.verify(token);
-		if (!profile) {
-			return {
-				user: null,
-				sessionStatus: "invalid_token" as const,
-				sessionId: null,
-			};
-		}
-
-		const payload = profile as {
-			id: number;
-			username: string;
-			role: string;
-			roles?: string[];
-			sessionId?: string;
-		};
-
-		// 4. Validate session in Redis if sessionId exists
-		if (payload.sessionId) {
-			const sessionValidation = await validateAndTouchSession(
-				payload.sessionId,
-			);
-			if (!sessionValidation.valid) {
-				// Resilient dev fallback: jika Redis offline pada lingkungan lokal,
-				// restart watch server menghapus in-memory sessions. Re-hydrate session dari JWT yang valid.
-				if (
-					process.env.NODE_ENV !== "production" &&
-					sessionValidation.reason === "not_found"
-				) {
-					rehydrateDevSession(
-						payload.sessionId,
-						{
-							id: payload.id,
-							username: payload.username,
-							role: payload.role,
-							roles: payload.roles,
-						},
-						{
-							ip: request.headers.get("x-forwarded-for") || undefined,
-							userAgent: request.headers.get("user-agent") || undefined,
-						},
-					);
-					if (isRedisReady()) {
-						redis
-							.set(
-								`session:${payload.sessionId}`,
-								JSON.stringify({
-									sessionId: payload.sessionId,
-									userId: payload.id,
-									username: payload.username,
-									role: payload.role,
-									roles: payload.roles || [payload.role],
-									lastActivity: Date.now(),
-									createdAt: Date.now(),
-								}),
-								"EX",
-								SESSION_CONFIG.MAX_SESSION_TTL_SECONDS,
-							)
-							.catch(() => {});
-					}
-					return {
-						user: payload,
-						sessionStatus: "valid" as const,
-						sessionId: payload.sessionId,
-					};
-				}
-
-				return {
-					user: null,
-					sessionStatus: sessionValidation.reason || "invalid_session",
-					sessionId: payload.sessionId,
-				};
-			}
-		}
-
-		return {
-			user: payload,
-			sessionStatus: "valid" as const,
-			sessionId: payload.sessionId || null,
-		};
-	})
+	// Auth derive: runs on EVERY request via shared resolveAuthContext
+	.derive(async ({ jwt, cookie: { auth }, request, query }) =>
+		resolveAuthContext({ jwt, cookieAuth: auth, request, query }),
+	)
 	.onError(({ code, error, set }) => {
 		console.error(`[API Error] ${code}:`, error);
 		if ((code as string) === "NOT_FOUND") {
@@ -254,11 +143,15 @@ const app = new Elysia()
 			set.status = 400;
 			return { success: false, message: "Gagal memproses body request" };
 		}
-		set.status = (error as any)?.status || 500;
+		const statusCode = (error as any)?.status || 500;
+		set.status = statusCode;
+		const isProd = process.env.NODE_ENV === "production";
 		return {
 			success: false,
 			message:
-				(error as any)?.message || "Terjadi kesalahan internal pada server",
+				isProd && statusCode >= 500
+					? "Terjadi kesalahan internal pada server"
+					: (error as any)?.message || "Terjadi kesalahan internal pada server",
 		};
 	})
 	.get("/", () => "Nusadaya API is running")
@@ -266,7 +159,11 @@ const app = new Elysia()
 	// Auth routes (Modular)
 	.use(authRoutes)
 
-	.get("/users", async ({ query }: any) => {
+	.get("/users", async ({ query, user, sessionStatus, set }: any) => {
+		if (!user) {
+			set.status = 401;
+			return buildUnauthorizedResponse(sessionStatus, "Unauthorized");
+		}
 		const { role } = query;
 		const result = await db.query.users.findMany({
 			columns: { id: true, fullName: true, role: true, roles: true },
@@ -282,6 +179,9 @@ const app = new Elysia()
 		}
 		return { success: true, data: result };
 	})
+
+	// Semua router di bawah ini wajib login (kecuali daftar publik di accessGuard)
+	.onBeforeHandle(accessGuard)
 
 	// Module Routers (existing)
 	.use(dashboardRoutes)
@@ -311,34 +211,50 @@ const app = new Elysia()
 	.use(exportModule)
 
 	// Health check
-	.use(healthRoutes);
+	.use(healthRoutes)
+	.get("/debug", async ({ user, sessionStatus, set }: any) => {
+		if (!user) {
+			set.status = 401;
+			return buildUnauthorizedResponse(sessionStatus, "Unauthorized");
+		}
+		if (!hasRole(user, "superadmin")) {
+			set.status = 403;
+			return {
+				success: false,
+				code: "FORBIDDEN",
+				message: "Hanya Superadmin yang dapat mengakses endpoint diagnostik.",
+			};
+		}
+		try {
+			await db.execute(sql`SELECT 1 as num`);
+			return {
+				success: true,
+				environment: process.env.NODE_ENV || "development",
+				port: process.env.PORT || "3001",
+				db_status: "connected",
+				redis_status: isRedisReady() ? "connected" : "offline",
+			};
+		} catch (err: any) {
+			set.status = 500;
+			return {
+				success: false,
+				db_status: "error",
+				redis_status: isRedisReady() ? "connected" : "offline",
+				...(process.env.NODE_ENV !== "production"
+					? { error: err?.message }
+					: {}),
+			};
+		}
+	});
 
-// ─────────────────────────────────────────────────────────────────────────────
-// STARTUP
-// ─────────────────────────────────────────────────────────────────────────────
-
-app.get("/debug", async () => {
-	try {
-		const { sql } = require("drizzle-orm");
-		const dbRes = await db.execute(sql`SELECT 1 as num`);
-		return {
-			redis: process.env.REDIS_URL,
-			db: process.env.DATABASE_URL,
-			port: process.env.PORT,
-			db_query: "success",
-		};
-	} catch (err: any) {
-		return { db_error: err.message };
-	}
-});
+// Skema harus siap sebelum request pertama; menjalankannya bersamaan dengan
+// request bisa memicu deadlock atau kolom yang belum ada setelah update.
+await ensureDatabaseSchema();
 
 app.listen(process.env.PORT || 3001, async () => {
 	console.log(
 		`🦊 Nusadaya API is running at http://localhost:${process.env.PORT || 3001}`,
 	);
-
-	// 1. Inisialisasi skema database (auto migration column baru)
-	await ensureDatabaseSchema();
 
 	// 2. Inisialisasi direktori storage
 	await fileService.ensureDirectories();

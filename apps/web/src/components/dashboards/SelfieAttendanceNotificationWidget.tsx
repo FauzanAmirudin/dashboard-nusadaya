@@ -12,7 +12,7 @@ import {
 import Link from "next/link";
 import React, { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { API_URL, getToken } from "@/lib/eden";
+import { authFetch, getToken } from "@/lib/eden";
 import { cn } from "@/lib/utils";
 
 export function SelfieAttendanceNotificationWidget() {
@@ -26,19 +26,13 @@ export function SelfieAttendanceNotificationWidget() {
 
 	const fetchStats = async () => {
 		try {
-			const token = getToken();
-			if (!token) return;
+			if (!getToken()) return;
 
 			const [recRes, flagRes] = await Promise.all([
-				fetch(
-					`${API_URL}/attendance/selfie/records?verificationStatus=pending_review&limit=100`,
-					{
-						headers: { Authorization: `Bearer ${token}` },
-					},
+				authFetch(
+					"/attendance/selfie/records?verificationStatus=pending_review&limit=100",
 				),
-				fetch(`${API_URL}/attendance/selfie/fraud-flags?isDismissed=false`, {
-					headers: { Authorization: `Bearer ${token}` },
-				}),
+				authFetch("/attendance/selfie/fraud-flags?isDismissed=false"),
 			]);
 
 			const recJson = await recRes.json();

@@ -9,6 +9,8 @@ import { OTP_CONFIG } from "../config/otp.config";
 import { normalizeEmail } from "./normalize";
 import { isRedisReady, redis } from "./redis";
 
+export type OtpPurpose = "login" | "password_reset";
+
 export interface OtpSessionData {
 	tempToken: string;
 	userId: number;
@@ -19,6 +21,11 @@ export interface OtpSessionData {
 	attempts: number;
 	expiresAt: number;
 	userAgentHash?: string;
+	purpose?: OtpPurpose;
+}
+
+function getOtpKeyPrefix(purpose: OtpPurpose = "login"): string {
+	return purpose === "password_reset" ? "otp:reset:" : "otp:";
 }
 
 export function hashUserAgent(userAgent?: string): string {
@@ -163,6 +170,7 @@ export async function createOtpSession(params: {
 	fullName: string;
 	email: string;
 	userAgent?: string;
+	purpose?: OtpPurpose;
 }): Promise<{
 	success: boolean;
 	tempToken?: string;
@@ -188,11 +196,14 @@ export async function createOtpSession(params: {
 		return { success: false, error: budgetCheck.message };
 	}
 
-	// 2. Batalkan sesi OTP lama milik user ini jika ada (Single Active OTP)
-	const userActiveKey = `otp:active_user:${params.userId}`;
+	const purpose: OtpPurpose = params.purpose || "login";
+	const prefix = getOtpKeyPrefix(purpose);
+
+	// 2. Batalkan sesi OTP lama milik user ini untuk tujuan yang sama (Single Active OTP)
+	const userActiveKey = `${prefix}active_user:${params.userId}`;
 	const oldToken = await redis.get(userActiveKey);
 	if (oldToken) {
-		await redis.del(`otp:session:${oldToken}`);
+		await redis.del(`${prefix}session:${oldToken}`);
 	}
 
 	const otpCode = randomInt(100000, 1000000).toString();
@@ -212,10 +223,11 @@ export async function createOtpSession(params: {
 		attempts: 0,
 		expiresAt,
 		userAgentHash,
+		purpose,
 	};
 
-	const sessionKey = `otp:session:${tempToken}`;
-	const cooldownKey = `otp:cooldown:${params.userId}`;
+	const sessionKey = `${prefix}session:${tempToken}`;
+	const cooldownKey = `${prefix}cooldown:${params.userId}`;
 
 	try {
 		const pipe = redis.pipeline();
@@ -253,6 +265,7 @@ export async function verifyOtpSession(
 	tempToken: string,
 	inputOtp: string,
 	currentUserAgent?: string,
+	expectedPurpose: OtpPurpose = "login",
 ): Promise<{
 	valid: boolean;
 	session?: OtpSessionData;
@@ -269,7 +282,8 @@ export async function verifyOtpSession(
 		return { valid: false, reason: "STORAGE_UNAVAILABLE" };
 	}
 
-	const sessionKey = `otp:session:${tempToken}`;
+	const prefix = getOtpKeyPrefix(expectedPurpose);
+	const sessionKey = `${prefix}session:${tempToken}`;
 	const raw = await redis.get(sessionKey);
 	if (!raw) {
 		return { valid: false, reason: "NOT_FOUND" };
@@ -283,13 +297,17 @@ export async function verifyOtpSession(
 		return { valid: false, reason: "NOT_FOUND" };
 	}
 
+	if ((session.purpose || "login") !== expectedPurpose) {
+		return { valid: false, reason: "NOT_FOUND" };
+	}
+
 	if (session.expiresAt < Date.now()) {
-		await deleteOtpSession(tempToken, session.userId);
+		await deleteOtpSession(tempToken, session.userId, expectedPurpose);
 		return { valid: false, reason: "EXPIRED" };
 	}
 
 	if (session.attempts >= OTP_CONFIG.MAX_ATTEMPTS_PER_SESSION) {
-		await deleteOtpSession(tempToken, session.userId);
+		await deleteOtpSession(tempToken, session.userId, expectedPurpose);
 		return { valid: false, reason: "MAX_ATTEMPTS", remainingAttempts: 0 };
 	}
 
@@ -314,7 +332,7 @@ export async function verifyOtpSession(
 		);
 
 		if (session.attempts >= OTP_CONFIG.MAX_ATTEMPTS_PER_SESSION) {
-			await deleteOtpSession(tempToken, session.userId);
+			await deleteOtpSession(tempToken, session.userId, expectedPurpose);
 			return { valid: false, reason: "MAX_ATTEMPTS", remainingAttempts: 0 };
 		}
 
@@ -333,7 +351,7 @@ export async function verifyOtpSession(
 	}
 
 	// Verifikasi Sukses: Hapus sesi OTP agar one-time use terjamin
-	await deleteOtpSession(tempToken, session.userId);
+	await deleteOtpSession(tempToken, session.userId, expectedPurpose);
 
 	return {
 		valid: true,
@@ -347,6 +365,7 @@ export async function verifyOtpSession(
 export async function resendOtpSession(
 	tempToken: string,
 	userAgent?: string,
+	purpose: OtpPurpose = "login",
 ): Promise<{
 	success: boolean;
 	userId?: number;
@@ -362,7 +381,8 @@ export async function resendOtpSession(
 		return { success: false, reason: "STORAGE_UNAVAILABLE" };
 	}
 
-	const sessionKey = `otp:session:${tempToken}`;
+	const prefix = getOtpKeyPrefix(purpose);
+	const sessionKey = `${prefix}session:${tempToken}`;
 	const raw = await redis.get(sessionKey);
 	if (!raw) {
 		return { success: false, reason: "NOT_FOUND" };
@@ -371,7 +391,7 @@ export async function resendOtpSession(
 	const session: OtpSessionData = JSON.parse(raw);
 
 	// 1. Cek cooldown
-	const cooldownKey = `otp:cooldown:${session.userId}`;
+	const cooldownKey = `${prefix}cooldown:${session.userId}`;
 	const ttl = await redis.ttl(cooldownKey);
 	if (ttl > 0) {
 		return {
@@ -425,12 +445,14 @@ export async function resendOtpSession(
 export async function deleteOtpSession(
 	tempToken: string,
 	userId?: number,
+	purpose: OtpPurpose = "login",
 ): Promise<void> {
 	if (!isRedisReady()) return;
+	const prefix = getOtpKeyPrefix(purpose);
 	const pipe = redis.pipeline();
-	pipe.del(`otp:session:${tempToken}`);
+	pipe.del(`${prefix}session:${tempToken}`);
 	if (userId) {
-		pipe.del(`otp:active_user:${userId}`);
+		pipe.del(`${prefix}active_user:${userId}`);
 	}
 	await pipe.exec();
 }

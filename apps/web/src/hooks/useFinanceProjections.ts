@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { API_URL, getToken } from "@/lib/eden";
+import { API_URL, authFetch, getToken } from "@/lib/eden";
 
 export interface StreamItem {
 	category:
@@ -78,7 +78,6 @@ export function useFinanceProjections(
 			{ cohort, year, academicYear, month, startDate, endDate },
 		],
 		queryFn: async (): Promise<FinanceProjectionsData> => {
-			const token = getToken();
 			const searchParams = new URLSearchParams();
 			if (cohort) searchParams.set("cohort", cohort);
 			if (year) searchParams.set("year", year.toString());
@@ -87,14 +86,8 @@ export function useFinanceProjections(
 			if (startDate) searchParams.set("startDate", startDate);
 			if (endDate) searchParams.set("endDate", endDate);
 
-			const res = await fetch(
-				`${API_URL}/finance/projections?${searchParams.toString()}`,
-				{
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-				},
+			const res = await authFetch(
+				`/finance/projections?${searchParams.toString()}`,
 			);
 
 			if (!res.ok) {

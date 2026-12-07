@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { PasswordStrengthChecklist } from "@/components/security/PasswordStrengthChecklist";
 import { AvatarPersonFallback } from "@/components/ui/AvatarPersonFallback";
 import { Avatar, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -34,15 +35,27 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/eden";
 import { useAuthStore } from "@/store";
-import { filterPhone, preventNonPhoneKey } from "@/utils/form-validators";
+import {
+	evaluatePasswordStrength,
+	filterPhone,
+	preventNonPhoneKey,
+} from "@/utils/form-validators";
 
 export default function MahasiswaProfil() {
-	const { user, isAuthenticated, hasHydrated } = useAuthStore();
+	const { user, isAuthenticated, hasHydrated, updateUser } = useAuthStore();
 	const [mounted, setMounted] = useState(false);
 	const [student, setStudent] = useState<any>(null);
 
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [isUploading, setIsUploading] = useState(false);
+
+	// Keamanan Kata Sandi
+	const [pwdForm, setPwdForm] = useState({
+		currentPassword: "",
+		newPassword: "",
+		confirmNewPassword: "",
+	});
+	const [isChangingPwd, setIsChangingPwd] = useState(false);
 
 	// Form states
 	const [phone, setPhone] = useState("");
@@ -524,6 +537,142 @@ export default function MahasiswaProfil() {
 							)}
 						</Button>
 					</div>
+				</CardContent>
+			</Card>
+
+			{/* Kartu Keamanan Akun & Ubah Kata Sandi */}
+			<Card>
+				<CardHeader>
+					<CardTitle className="flex items-center gap-2">
+						<Lock className="w-5 h-5 text-[#0517B0]" />
+						Keamanan Akun &amp; Kata Sandi
+					</CardTitle>
+					<CardDescription>
+						Perbarui kata sandi akun Anda secara berkala. Jika Anda masih
+						menggunakan kata sandi bawaan (tanggal lahir), segera ganti demi
+						keamanan akun.
+					</CardDescription>
+				</CardHeader>
+				<CardContent>
+					{user?.mustChangePassword && (
+						<div className="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+							<AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+							<span>
+								<strong>Wajib Ganti Kata Sandi:</strong> Akun Anda masih memakai
+								kata sandi awal. Silakan buat kata sandi baru yang kuat.
+							</span>
+						</div>
+					)}
+					<form
+						onSubmit={async (e) => {
+							e.preventDefault();
+							const check = evaluatePasswordStrength(pwdForm.newPassword, {
+								username: user?.username,
+								email: user?.email,
+							});
+							if (!check.valid) {
+								toast.error(
+									check.errorMessage ||
+										"Kata sandi baru belum memenuhi standar keamanan",
+								);
+								return;
+							}
+							if (pwdForm.newPassword !== pwdForm.confirmNewPassword) {
+								toast.error("Konfirmasi kata sandi tidak cocok");
+								return;
+							}
+							try {
+								setIsChangingPwd(true);
+								const res = await api.auth["change-password"].post({
+									currentPassword: pwdForm.currentPassword,
+									newPassword: pwdForm.newPassword,
+									confirmNewPassword: pwdForm.confirmNewPassword,
+								});
+								const resData = res.data as any;
+								if (res.error || !resData?.success) {
+									const errMsg =
+										(res.error?.value as any)?.message ||
+										resData?.message ||
+										"Gagal mengubah kata sandi";
+									toast.error(errMsg);
+									return;
+								}
+								toast.success("Kata sandi berhasil diperbarui!");
+								setPwdForm({
+									currentPassword: "",
+									newPassword: "",
+									confirmNewPassword: "",
+								});
+								updateUser({
+									mustChangePassword: false,
+									passwordChangedAt: new Date().toISOString(),
+								});
+							} catch {
+								toast.error("Terjadi kesalahan saat mengubah kata sandi");
+							} finally {
+								setIsChangingPwd(false);
+							}
+						}}
+						className="space-y-4 max-w-lg"
+					>
+						<div className="space-y-2">
+							<Label>Kata Sandi Saat Ini *</Label>
+							<Input
+								type="password"
+								required
+								value={pwdForm.currentPassword}
+								onChange={(e) =>
+									setPwdForm((prev) => ({
+										...prev,
+										currentPassword: e.target.value,
+									}))
+								}
+								placeholder="Masukkan kata sandi saat ini"
+							/>
+						</div>
+						<div className="space-y-2">
+							<Label>Kata Sandi Baru *</Label>
+							<Input
+								type="password"
+								required
+								value={pwdForm.newPassword}
+								onChange={(e) =>
+									setPwdForm((prev) => ({
+										...prev,
+										newPassword: e.target.value,
+									}))
+								}
+								placeholder="Minimal 8 karakter (A-Z, a-z, 0-9)"
+							/>
+							<PasswordStrengthChecklist
+								password={pwdForm.newPassword}
+								username={user?.username}
+								email={user?.email}
+							/>
+						</div>
+						<div className="space-y-2">
+							<Label>Konfirmasi Kata Sandi Baru *</Label>
+							<Input
+								type="password"
+								required
+								value={pwdForm.confirmNewPassword}
+								onChange={(e) =>
+									setPwdForm((prev) => ({
+										...prev,
+										confirmNewPassword: e.target.value,
+									}))
+								}
+								placeholder="Ketik ulang kata sandi baru"
+							/>
+						</div>
+						<Button
+							type="submit"
+							disabled={isChangingPwd}
+							className="bg-[#0517B0] hover:bg-[#04128A] text-white"
+						>
+							{isChangingPwd ? "Memperbarui..." : "Perbarui Kata Sandi"}
+						</Button>
+					</form>
 				</CardContent>
 			</Card>
 		</div>

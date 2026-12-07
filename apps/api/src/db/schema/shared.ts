@@ -12,6 +12,13 @@ import {
 } from "drizzle-orm/pg-core";
 import { noteTypeEnum, roleEnum, statusEnum, studentStatusEnum } from "./enums";
 
+// Catatan migrasi sekali jalan (dibuat dan diisi db/index.ts). Dipetakan agar
+// drizzle push tidak mengusulkan menghapusnya, yang membuat migrasi berjalan ulang.
+export const appMigrations = pgTable("app_migrations", {
+	name: text("name").primaryKey(),
+	appliedAt: timestamp("applied_at").defaultNow().notNull(),
+});
+
 // 1. Users (RBAC)
 export const users = pgTable("users", {
 	id: serial("id").primaryKey(),
@@ -23,6 +30,8 @@ export const users = pgTable("users", {
 	email: text("email").unique(),
 	phone: text("phone"),
 	profilePhotoUrl: text("profile_photo_url"),
+	mustChangePassword: boolean("must_change_password").default(false).notNull(),
+	passwordChangedAt: timestamp("password_changed_at"),
 	createdAt: timestamp("created_at").defaultNow().notNull(),
 	updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -212,15 +221,31 @@ export const auditLogs = pgTable(
 	{
 		id: serial("id").primaryKey(),
 		userId: integer("user_id").references(() => users.id),
+		studentId: integer("student_id").references(() => students.id, {
+			onDelete: "set null",
+		}),
+		category: text("category").default("other"), // "grade" | "file" | "graduation_status" | "session" | "password" | "user" | "student" | "other"
+		panel: text("panel"), // "akademik" | "pmb" | "crm" | "finance" | "pa" | "magang" | "final_decision" | "kehadiran" | "system"
 		action: text("action").notNull(),
 		entity: text("entity").notNull(),
 		entityId: integer("entity_id"),
+		actorRole: text("actor_role"),
+		actorName: text("actor_name"),
+		targetLabel: text("target_label"),
+		beforeData: jsonb("before_data").$type<Record<string, unknown> | null>(),
+		afterData: jsonb("after_data").$type<Record<string, unknown> | null>(),
+		summary: text("summary"),
+		reason: text("reason"),
+		ipAddress: text("ip_address"),
 		details: json("details"),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
 	},
 	(t) => [
 		index("idx_audit_logs_user_id").on(t.userId),
 		index("idx_audit_logs_entity").on(t.entity, t.entityId),
+		index("idx_audit_logs_student_created").on(t.studentId, t.createdAt),
+		index("idx_audit_logs_category_created").on(t.category, t.createdAt),
+		index("idx_audit_logs_created_at").on(t.createdAt),
 	],
 );
 
