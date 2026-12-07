@@ -1,5 +1,7 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { jwt } from "@elysiajs/jwt";
 import { eq } from "drizzle-orm";
+import { Elysia } from "elysia";
 import { app } from "../src";
 import { db } from "../src/db";
 import {
@@ -7,21 +9,84 @@ import {
 	financeSemesterInstallments,
 	financeSemesters,
 	students,
+	users,
 } from "../src/db/schema";
+import { JWT_SECRET } from "../src/middleware/auth";
+
+/**
+ * Tes ini membuat mahasiswa uji sendiri (tidak memakai ID data seed) dan
+ * memanggil endpoint keuangan dengan token staf Keuangan.
+ */
+const run = Date.now();
+let studentId: number;
+let financeToken: string;
+
+beforeAll(async () => {
+	const [financeUser] = await db
+		.insert(users)
+		.values({
+			username: `fin02_finance_${run}`,
+			passwordHash: "x",
+			fullName: "FIN02 Keuangan Uji",
+			role: "finance",
+		})
+		.returning();
+	financeToken = await (
+		await new Elysia()
+			.use(jwt({ name: "jwt", secret: JWT_SECRET }))
+			.get("/s", ({ jwt }: any) =>
+				jwt.sign({
+					id: financeUser.id,
+					username: financeUser.username,
+					role: "finance",
+					roles: ["finance"],
+				}),
+			)
+			.handle(new Request("http://localhost/s"))
+	).text();
+
+	const [student] = await db
+		.insert(students)
+		.values({
+			name: `Mahasiswa FIN02 Uji ${run}`,
+			cohort: 14,
+			program: "D3 Perhotelan",
+		})
+		.returning();
+	studentId = student.id;
+});
+
+afterAll(async () => {
+	if (!studentId) return;
+	const semesters = await db
+		.select({ id: financeSemesters.id })
+		.from(financeSemesters)
+		.where(eq(financeSemesters.studentId, studentId));
+	for (const semester of semesters) {
+		await db
+			.delete(financeSemesterInstallments)
+			.where(eq(financeSemesterInstallments.semesterId, semester.id));
+	}
+	await db
+		.delete(financeSemesters)
+		.where(eq(financeSemesters.studentId, studentId));
+	await db.delete(financeData).where(eq(financeData.studentId, studentId));
+	await db.delete(students).where(eq(students.id, studentId));
+});
 
 describe("FIN-02 E2E Simulation & Cross-Module Verification", () => {
 	it("TC-FIN02-SIM-01: Partition setup, monthly installment, separate Kontrak vs Suhan, & 4-termin sync", async () => {
-		// 1. Find or pick student 11
+		// 1. Mahasiswa uji dibuat di beforeAll
 		const student = await db.query.students.findFirst({
-			where: eq(students.id, 11),
+			where: eq(students.id, studentId),
 		});
 		expect(student).toBeDefined();
 
-		// Ensure clean test state for student 11
+		// Siapkan data keuangan awal mahasiswa uji
 		await db
 			.insert(financeData)
 			.values({
-				studentId: 11,
+				studentId,
 				totalBiayaPendidikan: 20000000,
 				registrasiNominal: 2000000,
 				registrasiStatus: true,
@@ -57,13 +122,13 @@ describe("FIN-02 E2E Simulation & Cross-Module Verification", () => {
 
 		// 2. Simulate flexible installment on Semester 1 with installmentMonth
 		let sem1 = await db.query.financeSemesters.findFirst({
-			where: eq(financeSemesters.studentId, 11),
+			where: eq(financeSemesters.studentId, studentId),
 		});
 		if (!sem1) {
 			const [inserted] = await db
 				.insert(financeSemesters)
 				.values({
-					studentId: 11,
+					studentId,
 					semesterNumber: 1,
 					totalBilled: 8000000,
 					status: "BELUM_BAYAR",
@@ -99,10 +164,10 @@ describe("FIN-02 E2E Simulation & Cross-Module Verification", () => {
 				// Backward compatibility sync
 				mandiriInterviewStatus: true,
 			})
-			.where(eq(financeData.studentId, 11));
+			.where(eq(financeData.studentId, studentId));
 
 		let fin = await db.query.financeData.findFirst({
-			where: eq(financeData.studentId, 11),
+			where: eq(financeData.studentId, studentId),
 		});
 		expect(fin?.kontrakMagangStatus).toBe(true);
 		expect(fin?.suhanStatus).toBe(false);
@@ -116,10 +181,10 @@ describe("FIN-02 E2E Simulation & Cross-Module Verification", () => {
 				suhanPaidDate: new Date(),
 				suhanBuktiBayarUrl: "/files/test_suhan.pdf",
 			})
-			.where(eq(financeData.studentId, 11));
+			.where(eq(financeData.studentId, studentId));
 
 		fin = await db.query.financeData.findFirst({
-			where: eq(financeData.studentId, 11),
+			where: eq(financeData.studentId, studentId),
 		});
 		expect(fin?.kontrakMagangStatus).toBe(true);
 		expect(fin?.suhanStatus).toBe(true);
@@ -132,17 +197,18 @@ describe("FIN-02 E2E Simulation & Cross-Module Verification", () => {
 				mandiriKeberangkatanPaidDate: new Date(),
 				mandiriKeberangkatanBuktiBayarUrl: "/files/test_keberangkatan.pdf",
 			})
-			.where(eq(financeData.studentId, 11));
+			.where(eq(financeData.studentId, studentId));
 
 		fin = await db.query.financeData.findFirst({
-			where: eq(financeData.studentId, 11),
+			where: eq(financeData.studentId, studentId),
 		});
 		expect(fin?.mandiriKeberangkatanStatus).toBe(true);
 
-		// 5. Test GET /students/11/finance endpoint returns all updated fields
+		// 5. GET /students/:id/finance (sebagai staf Keuangan) mengembalikan seluruh field terbaru
 		const getRes = await app.handle(
-			new Request("http://localhost:3001/students/11/finance", {
+			new Request(`http://localhost/students/${studentId}/finance`, {
 				method: "GET",
+				headers: { Authorization: `Bearer ${financeToken}` },
 			}),
 		);
 		expect(getRes.status).toBe(200);

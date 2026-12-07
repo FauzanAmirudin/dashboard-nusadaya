@@ -1,6 +1,6 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { jwt } from "@elysiajs/jwt";
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { Elysia } from "elysia";
 import { db } from "../src/db";
 import {
@@ -33,14 +33,111 @@ import {
 } from "../src/modules/academic/curriculum.service";
 import { curriculumRouter } from "../src/routes/curriculum";
 
+/**
+ * Tes ini menyiapkan datanya sendiri: periode akademik aktif, kurikulum dengan
+ * paket semester 1, dan satu mahasiswa aktif. Periode aktif semula dan
+ * semester mahasiswa yang ikut naik saat uji rollover dipulihkan di akhir tes.
+ */
+const run = Date.now();
+
 describe("Periode Akademik, Kurikulum Paket Semester, KRS & Rollover (Fase 1 s.d. 9)", () => {
 	let adminUser: any;
 	let adminToken: string;
+	let originalActiveTermIds: number[] = [];
+	let fixtureTerm: any;
+	let fixtureCurriculum: any;
+	let fixtureMaster: any;
+	let fixturePackage: any;
+	let fixtureStudent: any;
+
+	/** Jadikan periode uji satu-satunya periode aktif */
+	const activateFixtureTerm = async () => {
+		await db.update(academicTerms).set({ isActive: false });
+		await db
+			.update(academicTerms)
+			.set({ isActive: true, status: "berjalan" })
+			.where(eq(academicTerms.id, fixtureTerm.id));
+		await cacheDel("cache:academic-term:active");
+	};
 
 	beforeAll(async () => {
 		adminUser = await db.query.users.findFirst({
 			where: eq(users.role, "superadmin"),
 		});
+		if (!adminUser) {
+			[adminUser] = await db
+				.insert(users)
+				.values({
+					username: `akd_superadmin_${run}`,
+					passwordHash: "x",
+					fullName: "AKD Superadmin Uji",
+					role: "superadmin",
+				})
+				.returning();
+		}
+
+		originalActiveTermIds = (
+			await db
+				.select({ id: academicTerms.id })
+				.from(academicTerms)
+				.where(eq(academicTerms.isActive, true))
+		).map((term) => term.id);
+
+		[fixtureTerm] = await db
+			.insert(academicTerms)
+			.values({
+				academicYear: `UJI-${run}`,
+				semesterType: "ganjil",
+				name: `Periode Uji ${run}`,
+				startDate: "2026-08-01",
+				endDate: "2027-01-31",
+				status: "berjalan",
+				isActive: false,
+			})
+			.returning();
+		await activateFixtureTerm();
+
+		[fixtureCurriculum] = await db
+			.insert(curricula)
+			.values({
+				name: `Kurikulum Uji ${run}`,
+				program: "D3 Perhotelan",
+				startCohort: 14,
+			})
+			.returning();
+		[fixtureMaster] = await db
+			.insert(masterCourses)
+			.values({
+				code: `UJI-S1-${run}`,
+				name: "Mata Kuliah Uji Semester 1",
+				sks: 2,
+				type: "teori",
+				isActive: true,
+			})
+			.returning();
+		[fixturePackage] = await db
+			.insert(curriculumPackages)
+			.values({
+				curriculumId: fixtureCurriculum.id,
+				masterCourseId: fixtureMaster.id,
+				semester: 1,
+				isRequired: true,
+				orderIndex: 1,
+			})
+			.returning();
+
+		// Minimal satu mahasiswa aktif agar rollover punya yang dinaikkan
+		[fixtureStudent] = await db
+			.insert(students)
+			.values({
+				name: `Mahasiswa Rollover Uji ${run}`,
+				cohort: 97,
+				rombel: "Kelas A",
+				program: "D3 Perhotelan",
+				studentStatus: "aktif",
+				currentSemester: 1,
+			})
+			.returning();
 
 		const signer = jwt({ name: "jwt", secret: JWT_SECRET });
 		const mockSignApp = new Elysia()
@@ -58,6 +155,42 @@ describe("Periode Akademik, Kurikulum Paket Semester, KRS & Rollover (Fase 1 s.d
 			new Request("http://localhost/sign-admin"),
 		);
 		adminToken = await res.text();
+	});
+
+	afterAll(async () => {
+		if (fixtureStudent) {
+			await db
+				.delete(studentSemesterRegistrations)
+				.where(eq(studentSemesterRegistrations.studentId, fixtureStudent.id));
+			await db.delete(students).where(eq(students.id, fixtureStudent.id));
+		}
+		if (fixturePackage) {
+			await db
+				.delete(curriculumPackages)
+				.where(eq(curriculumPackages.id, fixturePackage.id));
+		}
+		if (fixtureMaster) {
+			await db
+				.delete(masterCourses)
+				.where(eq(masterCourses.id, fixtureMaster.id));
+		}
+		if (fixtureCurriculum) {
+			await db.delete(curricula).where(eq(curricula.id, fixtureCurriculum.id));
+		}
+		// Pulihkan periode aktif semula
+		await db.update(academicTerms).set({ isActive: false });
+		if (originalActiveTermIds.length > 0) {
+			await db
+				.update(academicTerms)
+				.set({ isActive: true })
+				.where(inArray(academicTerms.id, originalActiveTermIds));
+		}
+		if (fixtureTerm) {
+			await db
+				.delete(academicTerms)
+				.where(eq(academicTerms.id, fixtureTerm.id));
+		}
+		await cacheDel("cache:academic-term:active");
 	});
 
 	it("TC-AKD-01: Pengelolaan Periode Akademik & Jaminan Periode Aktif Tunggal", async () => {
@@ -112,13 +245,7 @@ describe("Periode Akademik, Kurikulum Paket Semester, KRS & Rollover (Fase 1 s.d
 
 		// Cleanup
 		await db.delete(academicTerms).where(eq(academicTerms.id, createdId));
-		await db
-			.update(academicTerms)
-			.set({ isActive: true, status: "berjalan" })
-			.where(
-				sql`${academicTerms.academicYear} = '2026/2027' AND ${academicTerms.semesterType} = 'ganjil'`,
-			);
-		await cacheDel("cache:academic-term:active");
+		await activateFixtureTerm();
 	});
 
 	it("TC-AKD-02: Pembuatan Master Mata Kuliah & Paket Kurikulum Semester 1-6", async () => {
@@ -140,8 +267,10 @@ describe("Periode Akademik, Kurikulum Paket Semester, KRS & Rollover (Fase 1 s.d
 		expect(master).toBeDefined();
 		expect(master.code).toBe(testCode);
 
-		// 2. Ambil kurikulum aktif
-		const curr = await db.query.curricula.findFirst();
+		// 2. Ambil kurikulum uji
+		const curr = await db.query.curricula.findFirst({
+			where: eq(curricula.id, fixtureCurriculum.id),
+		});
 		expect(curr).toBeDefined();
 
 		// 3. Masukkan master course ke paket semester 2
@@ -168,9 +297,11 @@ describe("Periode Akademik, Kurikulum Paket Semester, KRS & Rollover (Fase 1 s.d
 
 	it("TC-AKD-03: Pembukaan Kelas dari Paket Kurikulum (16 Pertemuan Otomatis)", async () => {
 		const activeTerm = await getActiveAcademicTerm();
-		expect(activeTerm).toBeDefined();
+		expect(activeTerm?.id).toBe(fixtureTerm.id);
 
-		const curr = await db.query.curricula.findFirst();
+		const curr = await db.query.curricula.findFirst({
+			where: eq(curricula.id, fixtureCurriculum.id),
+		});
 		expect(curr).toBeDefined();
 
 		// Hapus sisa uji sebelumnya bila ada
@@ -229,7 +360,7 @@ describe("Periode Akademik, Kurikulum Paket Semester, KRS & Rollover (Fase 1 s.d
 
 	it("TC-AKD-04: Deteksi Bentrok Jadwal Level Mahasiswa (Anti-Bentrok Jadwal)", async () => {
 		const activeTerm = await getActiveAcademicTerm();
-		expect(activeTerm).toBeDefined();
+		expect(activeTerm?.id).toBe(fixtureTerm.id);
 
 		// Buat 2 dummy course
 		const [c1] = await db
@@ -365,6 +496,18 @@ describe("Periode Akademik, Kurikulum Paket Semester, KRS & Rollover (Fase 1 s.d
 		expect(preview.targetTerm.name).toBe(targetTerm.name);
 		expect(typeof preview.totalStudentsToPromote).toBe("number");
 
+		// Catat semester mahasiswa aktif: rollover menaikkan semester semua
+		// mahasiswa aktif, dan nilainya dikembalikan setelah pengujian
+		const semesterSnapshot = await db
+			.select({ id: students.id, currentSemester: students.currentSemester })
+			.from(students)
+			.where(
+				and(
+					eq(students.isArchived, false),
+					eq(students.studentStatus, "aktif"),
+				),
+			);
+
 		// 3. Jalankan eksekusi rollover
 		const execution = await executeSemesterRollover(
 			sourceTerm.id,
@@ -396,17 +539,14 @@ describe("Periode Akademik, Kurikulum Paket Semester, KRS & Rollover (Fase 1 s.d
 		expect(log).toBeDefined();
 		expect(log?.status).toBe("success");
 
-		// Kembalikan periode aktif ke 2026/2027 Ganjil
-		const realActive = await db.query.academicTerms.findFirst({
-			where: sql`${academicTerms.academicYear} = '2026/2027' AND ${academicTerms.semesterType} = 'ganjil'`,
-		});
-		if (realActive) {
-			await db.update(academicTerms).set({ isActive: false });
+		// Kembalikan semester mahasiswa dan periode aktif seperti sebelum rollover
+		for (const row of semesterSnapshot) {
 			await db
-				.update(academicTerms)
-				.set({ isActive: true, status: "berjalan" })
-				.where(eq(academicTerms.id, realActive.id));
+				.update(students)
+				.set({ currentSemester: row.currentSemester })
+				.where(eq(students.id, row.id));
 		}
+		await activateFixtureTerm();
 
 		// Cleanup test terms & registrations
 		await db
