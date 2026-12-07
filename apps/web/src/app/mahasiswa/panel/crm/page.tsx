@@ -34,6 +34,7 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { MonthlyVideoRecap } from "@/components/panels/crm/MonthlyVideoRecap";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -780,6 +781,8 @@ export default function CrmPanelMahasiswa() {
 							<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
 								{odsDocKeys.map((docKey, i) => {
 									const isDone = odsFlags[i];
+									const review = odsList[i]?.reviewStatus;
+									const reviewNotes = odsList[i]?.reviewNotes;
 									return (
 										<div
 											key={docKey}
@@ -793,6 +796,14 @@ export default function CrmPanelMahasiswa() {
 													<Badge className="bg-emerald-100 text-emerald-800 border-0 text-[10px] gap-1 font-semibold">
 														<CheckCircle2 className="w-3 h-3" /> Selesai
 													</Badge>
+												) : review === "PERLU_REVISI" ? (
+													<Badge className="bg-rose-100 text-rose-800 border-0 text-[10px] font-semibold">
+														Perlu Revisi
+													</Badge>
+												) : review === "MENUNGGU_REVIEW" ? (
+													<Badge className="bg-amber-100 text-amber-800 border-0 text-[10px] font-semibold">
+														Menunggu Review CRM
+													</Badge>
 												) : (
 													<Badge
 														variant="outline"
@@ -802,6 +813,14 @@ export default function CrmPanelMahasiswa() {
 													</Badge>
 												)}
 											</div>
+											{!isDone && review === "PERLU_REVISI" && reviewNotes && (
+												<div className="text-xs text-rose-700 bg-rose-50 border border-rose-100 rounded-lg px-2.5 py-1.5 mb-3 leading-relaxed">
+													<span className="font-semibold">
+														Catatan revisi dari CRM:
+													</span>{" "}
+													{reviewNotes}
+												</div>
+											)}
 											{isDone && (
 												<div className="flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-100 rounded-lg px-2.5 py-1.5 mb-3">
 													<Lock className="w-3 h-3 shrink-0" />
@@ -1827,6 +1846,7 @@ export default function CrmPanelMahasiswa() {
 
 								{/* Daftar Video Konten Bulanan Tersimpan */}
 								<div className="space-y-3">
+									<MonthlyVideoRecap recap={data?.monthlyRecap} />
 									<div className="flex items-center justify-between text-xs font-bold text-slate-700">
 										<span>Riwayat Setoran Video Bulanan:</span>
 										<Badge variant="secondary" className="text-[10px]">

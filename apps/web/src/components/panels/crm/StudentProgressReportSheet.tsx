@@ -92,7 +92,7 @@ export function StudentProgressReportSheet({
 	} else if (summary?.odsPresent) {
 		odsCount = summary.odsPresent;
 	}
-	const isOdsDone = Boolean(crm?.isOdsReport || odsCount >= 5);
+	const isOdsDone = odsCount >= 5;
 
 	// Data Hafalan
 	const vocabTarget = pa?.vocabTarget || 400;

@@ -10,7 +10,6 @@ import {
 	courseGradeDocuments,
 	courseGrades,
 	crmData,
-	crmDocuments,
 	crmLogs,
 	entrepreneurshipRecords,
 	feeShareRecipients,
@@ -34,6 +33,7 @@ import {
 	vocabLogs,
 	weeklyEvents,
 } from "../../db/schema";
+import { computeCrmChecklist } from "../../lib/crm-checklist";
 import { requireRole } from "../../middleware/rbac";
 
 function calculatePanelStatus(
@@ -74,24 +74,6 @@ export const statusRoutes = new Elysia().get(
 			.select()
 			.from(crmData)
 			.where(eq(crmData.studentId, id));
-		const crmDocs = await db
-			.select()
-			.from(crmDocuments)
-			.where(eq(crmDocuments.studentId, id));
-		const odsList = Array.isArray(crm?.odsDetails)
-			? (crm.odsDetails as any[])
-			: [];
-		const hasOds1Report =
-			Boolean(crm?.isOds1Report) || Boolean(odsList[0]?.isDone);
-		const hasOds2Report =
-			Boolean(crm?.isOds2Report) || Boolean(odsList[1]?.isDone);
-		const hasOds3Report =
-			Boolean(crm?.isOds3Report) || Boolean(odsList[2]?.isDone);
-		const hasOds4Report =
-			Boolean(crm?.isOds4Report) || Boolean(odsList[3]?.isDone);
-		const hasOds5Report =
-			Boolean(crm?.isOds5Report) || Boolean(odsList[4]?.isDone);
-		const hasPrammagangReport = Boolean(crm?.isPrammagangReport);
 		const [finance] = await db
 			.select()
 			.from(financeData)
@@ -159,19 +141,12 @@ export const statusRoutes = new Elysia().get(
 		totalCompleted += pmbCompleted;
 		totalIndicators += pmbItems.length;
 
-		// 2. CRM (10 Items Total)
-		const crmItems = [
-			{ prop: Boolean(crm?.isMonitoringParent), name: "Monitoring Orang Tua" },
-			{ prop: Boolean(crm?.isMonitoringIndustry), name: "Monitoring Industri" },
-			{ prop: Boolean(crm?.isVocabComplete), name: "Kendali Vocab/Bahasa" },
-			{ prop: Boolean(crm?.practiceAttendance), name: "Presensi Praktik ODS" },
-			{ prop: Boolean(hasOds1Report), name: "Laporan ODS 1" },
-			{ prop: Boolean(hasOds2Report), name: "Laporan ODS 2" },
-			{ prop: Boolean(hasOds3Report), name: "Laporan ODS 3" },
-			{ prop: Boolean(hasOds4Report), name: "Laporan ODS 4" },
-			{ prop: Boolean(hasOds5Report), name: "Laporan ODS 5" },
-			{ prop: Boolean(hasPrammagangReport), name: "Laporan Pra-Magang" },
-		];
+		// 2. CRM: definisi sama dengan panel CRM dan syarat ACC (lib/crm-checklist)
+		const crmChecklist = computeCrmChecklist(crm);
+		const crmItems = crmChecklist.items.map((i) => ({
+			prop: i.done,
+			name: i.name,
+		}));
 		const crmCompleted = crmItems.filter((i) => i.prop).length;
 		crmItems
 			.filter((i) => !i.prop)
@@ -187,12 +162,16 @@ export const statusRoutes = new Elysia().get(
 			id: "crm",
 			name: "CRM",
 			completed: crmCompleted,
-			total: 10,
-			status: calculatePanelStatus(crmCompleted, 10, crm?.isAcc),
+			total: crmChecklist.total,
+			status: calculatePanelStatus(
+				crmCompleted,
+				crmChecklist.total,
+				crm?.isAcc,
+			),
 			isAcc: Boolean(crm?.isAcc),
 		});
 		totalCompleted += crmCompleted;
-		totalIndicators += 10;
+		totalIndicators += crmChecklist.total;
 
 		// 3. Finance
 		const isTalangan = finance?.metodePembayaran === "dana_talangan";

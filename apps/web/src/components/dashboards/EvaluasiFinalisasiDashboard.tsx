@@ -87,6 +87,7 @@ import {
 	calculateYearFromCohort,
 } from "@/lib/cohort-generator";
 import { api } from "@/lib/eden";
+import { calculateCrmChecklist } from "@/utils/panel-logic";
 import {
 	calculateOverallStatus,
 	calculateProgressStatus,
@@ -174,57 +175,14 @@ const getPmbChecklist = (pmb: any) => {
 	};
 };
 
+// Satu definisi checklist CRM (12 indikator) yang sama dengan panel detail & API
 const getCrmChecklist = (crm: any) => {
-	let odsList = crm?.odsDetails;
-	if (typeof odsList === "string") {
-		try {
-			odsList = JSON.parse(odsList);
-		} catch {
-			odsList = [];
-		}
-	}
-	if (!Array.isArray(odsList)) {
-		odsList = [];
-	}
-	const items = [
-		{
-			name: "Monitoring Orang Tua",
-			done: Boolean(crm?.isMonitoringParent || crm?.parentFollowUp),
-		},
-		{
-			name: "Monitoring Industri",
-			done: Boolean(crm?.isMonitoringIndustry || crm?.studentMonitoring),
-		},
-		{ name: "Kendali Vocab/Bahasa", done: Boolean(crm?.isVocabComplete) },
-		{ name: "Presensi Praktik ODS", done: Boolean(crm?.practiceAttendance) },
-		{
-			name: "Laporan ODS 1",
-			done: Boolean(crm?.isOds1Report || odsList[0]?.isDone),
-		},
-		{
-			name: "Laporan ODS 2",
-			done: Boolean(crm?.isOds2Report || odsList[1]?.isDone),
-		},
-		{
-			name: "Laporan ODS 3",
-			done: Boolean(crm?.isOds3Report || odsList[2]?.isDone),
-		},
-		{
-			name: "Laporan ODS 4",
-			done: Boolean(crm?.isOds4Report || odsList[3]?.isDone),
-		},
-		{
-			name: "Laporan ODS 5",
-			done: Boolean(crm?.isOds5Report || odsList[4]?.isDone),
-		},
-		{ name: "Laporan Pra-Magang", done: Boolean(crm?.isPrammagangReport) },
-	];
-	const completed = items.filter((i) => i.done).length;
+	const result = calculateCrmChecklist(crm);
 	return {
-		items,
-		completed,
-		total: items.length,
-		isDone: completed === items.length,
+		items: result.items,
+		completed: result.completedCount,
+		total: result.totalChecks,
+		isDone: result.isAllChecksDone,
 	};
 };
 

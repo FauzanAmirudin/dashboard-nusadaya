@@ -95,6 +95,35 @@ function CrmRekapPdfContent() {
 	const studentSlug = studentName.replace(/[^a-zA-Z0-9]/g, "_");
 	const filename = `Rekap_Perkembangan_${studentSlug}_${nim || studentId}.pdf`;
 
+	// Jejak di catatan orang tua & audit: kapan rekap dibuat dan pesan apa yang
+	// disertakan. Gagal mencatat tidak membatalkan unduhan.
+	const recordParentReport = async (format: "pdf" | "print") => {
+		try {
+			const res = await fetch(
+				`${API_URL}/students/${studentId}/crm/rekap-orang-tua`,
+				{
+					method: "POST",
+					headers: {
+						Authorization: `Bearer ${getToken()}`,
+						"Content-Type": "application/json",
+					},
+					body: JSON.stringify({
+						format,
+						notes: customNotes.trim() || undefined,
+					}),
+				},
+			);
+			if (!res.ok) throw new Error(String(res.status));
+		} catch {
+			toast.warning("Rekap dibuat, tetapi gagal dicatat di riwayat CRM");
+		}
+	};
+
+	const handlePrint = () => {
+		window.print();
+		void recordParentReport("print");
+	};
+
 	const handleDownloadPdf = async () => {
 		const page1El = document.getElementById("crm-report-page-1");
 		const page2El = document.getElementById("crm-report-page-2");
@@ -160,6 +189,7 @@ function CrmRekapPdfContent() {
 
 			pdf.save(filename);
 			toast.success("Dokumen PDF berhasil diunduh!", { id: toastId });
+			void recordParentReport("pdf");
 		} catch (error) {
 			console.error("Failed to generate PDF", error);
 			toast.error(
@@ -218,7 +248,7 @@ function CrmRekapPdfContent() {
 
 						<Button
 							size="sm"
-							onClick={() => window.print()}
+							onClick={handlePrint}
 							className="bg-[#0517B0] hover:bg-blue-800 text-white font-bold text-xs gap-1.5 h-8 shadow-xs"
 						>
 							<Printer className="w-3.5 h-3.5" />

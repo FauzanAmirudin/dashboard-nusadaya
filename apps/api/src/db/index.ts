@@ -868,6 +868,11 @@ export async function ensureDatabaseSchema() {
 			ALTER TABLE crm_data ADD COLUMN IF NOT EXISTS monthly_videos JSONB DEFAULT '[]'::jsonb;
 			ALTER TABLE crm_data ADD COLUMN IF NOT EXISTS is_tri_dharma BOOLEAN DEFAULT false;
 			ALTER TABLE crm_data ADD COLUMN IF NOT EXISTS tri_dharma_details JSONB DEFAULT '[]'::jsonb;
+			-- Catatan CRM diarsipkan, tidak dihapus (riwayat komunikasi wali tetap tersimpan)
+			ALTER TABLE crm_logs ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP;
+			ALTER TABLE crm_logs ADD COLUMN IF NOT EXISTS archived_by INTEGER REFERENCES users(id);
+			ALTER TABLE crm_data ADD COLUMN IF NOT EXISTS vocab_override_by INTEGER REFERENCES users(id);
+			ALTER TABLE crm_data ADD COLUMN IF NOT EXISTS vocab_override_at TIMESTAMP;
 
 			-- MAGANG: Wawancara user lebih dari satu (tanggal + hotel/agent + hasil)
 			CREATE TABLE IF NOT EXISTS internship_interviews (
@@ -990,6 +995,15 @@ export async function ensureDatabaseSchema() {
 	}
 
 	await ensurePmbSchema();
+
+	// Status CRM lama yang tidak sesuai ACC/checklist (C10). Impor dinamis agar
+	// tidak terjadi impor melingkar db -> lib -> db saat modul dimuat.
+	try {
+		const { alignCrmStatus } = await import("../lib/crm-maintenance");
+		await alignCrmStatus();
+	} catch (err) {
+		console.warn("[Database] Penyelarasan status CRM gagal:", err);
+	}
 }
 
 /**

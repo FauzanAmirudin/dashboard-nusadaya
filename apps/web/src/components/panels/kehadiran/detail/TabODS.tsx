@@ -156,6 +156,11 @@ export function TabODS({ studentId }: { studentId: number }) {
 	} catch (e) {}
 
 	const completedOdsCount = odsList.filter((item) => !!item.isDone).length;
+	// Laporan dianggap terverifikasi bila kelima sesi sudah disetujui CRM
+	// (kolom lama `isOdsReport` tidak lagi diisi oleh alur CRM)
+	const isOdsReportVerified =
+		completedOdsCount >= 5 ||
+		[1, 2, 3, 4, 5].every((n) => Boolean(crmData?.[`isOds${n}Report`]));
 
 	return (
 		<div className="space-y-6">
@@ -186,12 +191,12 @@ export function TabODS({ studentId }: { studentId: number }) {
 				<Badge
 					className={cn(
 						"text-xs font-semibold px-3 py-1 rounded-xl shadow-2xs",
-						crmData?.isOdsReport
+						isOdsReportVerified
 							? "bg-emerald-50 text-emerald-700 border border-emerald-200/80"
 							: "bg-slate-100 text-slate-600 border border-slate-200",
 					)}
 				>
-					{crmData?.isOdsReport
+					{isOdsReportVerified
 						? "✓ Laporan Terverifikasi CRM"
 						: "Laporan Belum Selesai"}
 				</Badge>

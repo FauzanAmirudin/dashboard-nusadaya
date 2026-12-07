@@ -47,6 +47,7 @@ import {
 	resolvePanelAndTabSubdir,
 	sanitizeSegment,
 } from "../utils/backup-naming";
+import { collectCrmSnapshot } from "./crm-snapshot";
 import {
 	collectFormResponsesSnapshot,
 	collectPmbSnapshot,
@@ -538,6 +539,25 @@ export class BackupService {
 				}
 			}
 
+			// 4c. Arsip data CRM (isian, setoran, dan seluruh catatan termasuk arsip)
+			const includesCrmData =
+				!filters.category &&
+				(!filters.panel || filters.panel.toLowerCase() === "crm");
+			if (includesCrmData) {
+				for (const studentId of studentIds) {
+					const snapshot = await collectCrmSnapshot(studentId);
+					const meta = studentMap.get(studentId);
+					if (!snapshot || !meta) continue;
+					dataFiles.push(
+						await writeDataFile(
+							outputDir,
+							join("students", meta.folderName, "00_Data", "crm.json"),
+							snapshot,
+							studentId,
+						),
+					);
+				}
+			}
 			totalSize += dataFiles.reduce((sum, f) => sum + f.size, 0);
 
 			// 5. Generate manifest.json

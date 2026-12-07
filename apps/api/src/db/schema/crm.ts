@@ -21,10 +21,14 @@ export const crmData = pgTable(
 			.references(() => students.id)
 			.notNull()
 			.unique(),
+		/** @deprecated Kolom lama, tidak dipakai checklist. Tetap ada untuk data lama. */
 		odsActive: boolean("ods_active").default(false),
+		/** @deprecated Diganti `isMonitoringIndustry`. Tidak dihitung checklist. */
 		studentMonitoring: boolean("student_monitoring").default(false),
+		/** @deprecated Diganti `isMonitoringParent`. Tidak dihitung checklist. */
 		parentFollowUp: boolean("parent_follow_up").default(false),
 		practiceAttendance: boolean("practice_attendance").default(false),
+		/** @deprecated Dokumentasi ODS kini per sesi (`odsDetails`). */
 		odsDocumentation: boolean("ods_documentation").default(false),
 		practiceDaysPresent: integer("practice_days_present").default(0),
 		practiceDaysTotal: integer("practice_days_total").default(0),
@@ -32,7 +36,13 @@ export const crmData = pgTable(
 		isMonitoringParent: boolean("is_monitoring_parent").default(false),
 		isMonitoringIndustry: boolean("is_monitoring_industry").default(false),
 		isVocabComplete: boolean("is_vocab_complete").default(false),
+		// Diisi bila CRM memutuskan status hafalan berbeda dari hitungan PA
+		// (dispensasi/penolakan manual). Selama terisi, sinkron PA tidak menimpanya.
+		vocabOverrideBy: integer("vocab_override_by").references(() => users.id),
+		vocabOverrideAt: timestamp("vocab_override_at"),
+		/** @deprecated Bukan syarat CRM; hanya ditampilkan di portal untuk data lama. */
 		hasStudyPermit: boolean("has_study_permit").default(false),
+		/** @deprecated Diganti `isOds1Report`–`isOds5Report` dan `odsDetails`. */
 		isOdsReport: boolean("is_ods_report").default(false),
 		isOds1Report: boolean("is_ods_1_report").default(false),
 		isOds2Report: boolean("is_ods_2_report").default(false),
@@ -112,6 +122,9 @@ export const crmLogs = pgTable(
 		agreements: jsonb("agreements").default("[]"), // Array of strings
 		followUps: jsonb("follow_ups").default("[]"), // Array of { task, date, assignee, status }
 		createdAt: timestamp("created_at").defaultNow().notNull(),
+		// Diarsipkan (bukan dihapus) agar riwayat komunikasi tetap ada di backup
+		archivedAt: timestamp("archived_at"),
+		archivedBy: integer("archived_by").references(() => users.id),
 	},
 	(t) => [index("idx_crm_logs_student_id").on(t.studentId)],
 );

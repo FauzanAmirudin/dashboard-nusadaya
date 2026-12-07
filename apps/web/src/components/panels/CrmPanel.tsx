@@ -39,7 +39,8 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { api } from "@/lib/eden";
+import { useRealtime } from "@/hooks/useRealtime";
+import { api, authFetch } from "@/lib/eden";
 import { hasRole, useAuthStore } from "@/store";
 import { formatDeviceDateTime } from "@/utils/format";
 import { calculateCrmChecklist, updateCrmField } from "@/utils/panel-logic";
@@ -124,14 +125,9 @@ export function CrmPanel({
 
 	const fetchCrmData = async () => {
 		try {
-			const res = await fetch(
-				`${API_URL}/students/${studentId}/crm?_t=${Date.now()}`,
-				{
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Cache-Control": "no-cache",
-					},
-				},
+			const res = await authFetch(
+				`/students/${studentId}/crm?_t=${Date.now()}`,
+				{ headers: { "Cache-Control": "no-cache" } },
 			);
 			if (res.ok) {
 				const json = await res.json();
@@ -148,14 +144,9 @@ export function CrmPanel({
 
 	const fetchPaData = async () => {
 		try {
-			const res = await fetch(
-				`${API_URL}/students/${studentId}/pa?_t=${Date.now()}`,
-				{
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Cache-Control": "no-cache",
-					},
-				},
+			const res = await authFetch(
+				`/students/${studentId}/pa?_t=${Date.now()}`,
+				{ headers: { "Cache-Control": "no-cache" } },
 			);
 			if (res.ok) {
 				const json = await res.json();
@@ -175,12 +166,7 @@ export function CrmPanel({
 
 	const fetchKehadiranData = async () => {
 		try {
-			const res = await fetch(
-				`${API_URL}/students/${studentId}/crm/kehadiran`,
-				{
-					headers: { Authorization: `Bearer ${token}` },
-				},
-			);
+			const res = await authFetch(`/students/${studentId}/crm/kehadiran`);
 			if (res.ok) {
 				const json = await res.json();
 				if (json.success) {
@@ -197,6 +183,30 @@ export function CrmPanel({
 		fetchPaData();
 		fetchKehadiranData();
 	}, [studentId, token]);
+
+	// Perubahan dari staf lain (CRM, PA, presensi, nilai). Draf form ada di
+	// state komponen masing-masing, dan ketikan yang berlangsung ditunda hook.
+	useRealtime(
+		() => {
+			fetchCrmData();
+			fetchPaData();
+			fetchKehadiranData();
+		},
+		{
+			studentId,
+			topics: [
+				"crm",
+				"pa",
+				"academic",
+				"attendance",
+				"courses",
+				"student",
+				"friend-contacts",
+				"pmb",
+				"finance",
+			],
+		},
+	);
 
 	// Real-time synchronization listener when PA data or Academic data updates
 	useEffect(() => {

@@ -36,48 +36,41 @@ import {
 	vocabLogs,
 	weeklyEvents,
 } from "../../db/schema";
+import { recordGraduationStatusAudit } from "../../lib/audit.service";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
+import { computePaVocabComplete, withCrmRow } from "../../lib/crm-store";
 import { hasRole } from "../../lib/permissions";
 import { requireRole } from "../../middleware/rbac";
 
-async function syncVocabWithCrm(studentId: number) {
+/**
+ * "Hafalan selesai" di CRM bersumber dari PA: total kosakata sesi hafalan
+ * terhadap target PA. Keputusan manual CRM (dispensasi) tidak ditimpa. Bila
+ * hafalan turun setelah ACC CRM, aturan ACC CRM ikut dievaluasi ulang.
+ */
+async function syncVocabWithCrm(
+	studentId: number,
+	context?: { user?: any; request?: Request },
+) {
 	try {
-		const allHafalan = await db
-			.select({ vocabCount: paHafalanSessions.vocabCount })
-			.from(paHafalanSessions)
-			.where(eq(paHafalanSessions.studentId, studentId));
-
-		const totalVocab = allHafalan.reduce(
-			(acc, item) => acc + (Number(item.vocabCount) || 0),
-			0,
+		await withCrmRow(
+			studentId,
+			{
+				user: context?.user,
+				request: context?.request,
+				reason: "perubahan hafalan di panel PA",
+				audit: { action: "CRM_VOCAB_SYNCED", label: "Sinkron hafalan dari PA" },
+			},
+			async (tx, current) => {
+				if (current.vocabOverrideBy) return;
+				const { isComplete } = await computePaVocabComplete(studentId, tx);
+				if (Boolean(current.isVocabComplete) !== isComplete) {
+					await tx
+						.update(crmData)
+						.set({ isVocabComplete: isComplete, updatedAt: new Date() })
+						.where(eq(crmData.studentId, studentId));
+				}
+			},
 		);
-
-		const currentPa = await db.query.paData.findFirst({
-			where: eq(paData.studentId, studentId),
-		});
-		const target = currentPa?.vocabTarget || 500;
-
-		const existingCrm = await db.query.crmData.findFirst({
-			where: eq(crmData.studentId, studentId),
-		});
-
-		const isComplete = totalVocab >= target;
-		if (existingCrm) {
-			if (existingCrm.isVocabComplete !== isComplete) {
-				await db
-					.update(crmData)
-					.set({
-						isVocabComplete: isComplete,
-						updatedAt: new Date(),
-					})
-					.where(eq(crmData.studentId, studentId));
-			}
-		} else {
-			await db.insert(crmData).values({
-				studentId,
-				isVocabComplete: isComplete,
-			});
-		}
 	} catch (err) {
 		console.error("Gagal sinkronisasi hafalan ke CRM:", err);
 	}
@@ -262,7 +255,10 @@ export const paRoutes = new Elysia()
 				}
 
 				if ((body as any).vocabTarget !== undefined) {
-					await syncVocabWithCrm(id);
+					await syncVocabWithCrm(id, {
+						user,
+						request: context.request,
+					});
 				}
 			}
 
@@ -459,7 +455,10 @@ export const paRoutes = new Elysia()
 				})
 				.returning();
 
-			await syncVocabWithCrm(id);
+			await syncVocabWithCrm(id, {
+				user,
+				request: context.request,
+			});
 
 			await Promise.all([
 				cacheDel(`cache:student:${id}`),
@@ -581,7 +580,10 @@ export const paRoutes = new Elysia()
 
 		await db.delete(paHafalanSessions).where(eq(paHafalanSessions.id, logId));
 
-		await syncVocabWithCrm(id);
+		await syncVocabWithCrm(id, {
+			user,
+			request: context.request,
+		});
 
 		await Promise.all([
 			cacheDel(`cache:student:${id}`),
@@ -620,7 +622,10 @@ export const paRoutes = new Elysia()
 				})
 				.returning();
 
-			await syncVocabWithCrm(id);
+			await syncVocabWithCrm(id, {
+				user,
+				request: context.request,
+			});
 
 			await Promise.all([
 				cacheDel(`cache:student:${id}`),
@@ -703,7 +708,7 @@ export const paRoutes = new Elysia()
 
 		return { success: true };
 	})
-	.post("/:id/pa/acc", async ({ params, set, user }: any) => {
+	.post("/:id/pa/acc", async ({ params, set, user, request }: any) => {
 		if (!hasRole(user, "pa", "superadmin")) {
 			set.status = 403;
 			return { success: false, message: "Forbidden" };
@@ -731,6 +736,20 @@ export const paRoutes = new Elysia()
 			})
 			.where(eq(paData.studentId, id));
 
+		await recordGraduationStatusAudit({
+			user,
+			studentId: id,
+			panel: "pa",
+			action: "PA_ACC_GRANTED",
+			entity: "pa_data",
+			entityId: id,
+			targetLabel: "Persetujuan (ACC) Pembimbing Akademik",
+			beforeData: { isAcc: Boolean(pa.isAcc), status: pa.status ?? null },
+			afterData: { isAcc: true, status: "ACC" },
+			summary: "Memberikan ACC kelayakan pada panel PA",
+			request,
+		});
+
 		await Promise.all([
 			cacheDel(`cache:student:${id}`),
 			cacheInvalidatePattern("cache:students:*"),
@@ -740,7 +759,7 @@ export const paRoutes = new Elysia()
 
 		return { success: true };
 	})
-	.delete("/:id/pa/acc", async ({ params, set, user }: any) => {
+	.delete("/:id/pa/acc", async ({ params, set, user, request }: any) => {
 		if (!hasRole(user, "pa", "superadmin")) {
 			set.status = 403;
 			return { success: false, message: "Forbidden" };
@@ -767,6 +786,23 @@ export const paRoutes = new Elysia()
 				updatedAt: new Date(),
 			})
 			.where(eq(paData.studentId, id));
+
+		await recordGraduationStatusAudit({
+			user,
+			studentId: id,
+			panel: "pa",
+			action: "PA_ACC_REVOKED",
+			entity: "pa_data",
+			entityId: id,
+			targetLabel: "Persetujuan (ACC) Pembimbing Akademik",
+			beforeData: {
+				isAcc: Boolean(pa?.isAcc),
+				status: pa?.status ?? null,
+			},
+			afterData: { isAcc: false, status: fallbackStatus },
+			summary: `Membatalkan ACC panel PA (status kembali menjadi ${fallbackStatus})`,
+			request,
+		});
 
 		await Promise.all([
 			cacheDel(`cache:student:${id}`),

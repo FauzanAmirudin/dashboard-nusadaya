@@ -185,6 +185,9 @@ export function TabHafalan({
 		}
 	}, [crm]);
 
+	// Keputusan CRM yang berbeda dari hitungan PA (dispensasi); tidak ditimpa
+	// sinkron hafalan PA sampai CRM mengubahnya lagi
+	const isVocabManual = Boolean((crm as any)?.vocabOverrideBy);
 	const targetVocab = paData?.vocabTarget || crmState?.pa?.vocabTarget || 500;
 
 	// Calculate totals dynamically from modern hafalanSessions with legacy vocabLogs fallback
@@ -450,7 +453,7 @@ export function TabHafalan({
 							)}
 						</div>
 						<p className="text-[10px] text-slate-400 mt-1">
-							1 dari 10 syarat kelulusan CRM
+							1 dari 12 syarat kelulusan CRM
 						</p>
 					</div>
 					<div
@@ -627,6 +630,12 @@ export function TabHafalan({
 											Syarat kelulusan hafalan bahasa mahasiswa telah
 											tervalidasi untuk keberangkatan magang.
 										</p>
+										{isVocabManual && (
+											<p className="text-[11px] text-amber-700 mt-1 leading-relaxed">
+												Disetujui manual oleh tim CRM (dispensasi). Perubahan
+												setoran di panel PA tidak mengubah status ini.
+											</p>
+										)}
 									</div>
 
 									{canEdit && (
@@ -671,7 +680,9 @@ export function TabHafalan({
 									</Button>
 									<p className="text-[11px] text-slate-500 text-center leading-relaxed">
 										{isVocabDone
-											? "Target kelulusan telah 100% terpenuhi oleh Dosen PA. Klik tombol di atas untuk menandai checklist CRM selesai."
+											? isVocabManual
+												? "Target dari Dosen PA terpenuhi, tetapi tim CRM membatalkan persetujuan secara manual. Klik tombol di atas untuk menyetujui kembali."
+												: "Target kelulusan telah 100% terpenuhi oleh Dosen PA. Klik tombol di atas untuk menandai checklist CRM selesai."
 											: `Target tercapai ${vocabProgress}%. Sisa ${targetVocab - totalVocab} kata lagi. Persetujuan dapat diberikan bila ada dispensasi dari tim CRM.`}
 									</p>
 								</div>

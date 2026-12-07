@@ -1,4 +1,4 @@
-import { eq, or } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { db } from "../db";
 import {
@@ -42,6 +42,16 @@ import {
 	cacheInvalidatePattern,
 	cacheSet,
 } from "../lib/cache";
+import { computeCrmChecklist } from "../lib/crm-checklist";
+import {
+	buildMonthlyRecap,
+	isHttpUrl,
+	isSafeAttachmentLink,
+	isValidContentYear,
+	MONTH_NAMES,
+	normalizeMonth,
+} from "../lib/crm-content";
+import { withCrmRow } from "../lib/crm-store";
 import { PMB_REQUIRED_DOC_FIELDS } from "../lib/pmb-acc-requirements";
 import { GradeCalculationService } from "../modules/academic/grade-calculation.service";
 import { fileService } from "../modules/file/service/file.service";
@@ -430,22 +440,10 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 		const pmbTotal = PMB_REQUIRED_DOC_FIELDS.length;
 		const pmbPercent = Math.round((pmbCompleted / pmbTotal) * 100);
 
-		// Hitung Progress CRM (11 kriteria mencakup Segmen 9 Pra-Magang & Segmen 10 Konten Bulanan)
-		const crmChecklist = [
-			crm?.isMonitoringParent,
-			crm?.isMonitoringIndustry,
-			crm?.isVocabComplete,
-			crm?.practiceAttendance,
-			crm?.isOds1Report,
-			crm?.isOds2Report,
-			crm?.isOds3Report,
-			crm?.isOds4Report,
-			crm?.isOds5Report,
-			crm?.isPrammagangReport || crm?.pramagangVideoStatus === "DISETUJUI",
-			crm?.isMonthlyVideo || crm?.monthlyVideoStatus === "DISETUJUI",
-		];
-		const crmCompleted = crmChecklist.filter(Boolean).length;
-		const crmTotal = crmChecklist.length; // 11 kriteria
+		// Hitung Progress CRM: definisi sama dengan panel CRM (lib/crm-checklist)
+		const crmChecklist = computeCrmChecklist(crm);
+		const crmCompleted = crmChecklist.completed;
+		const crmTotal = crmChecklist.total;
 		const crmPercent = Math.round((crmCompleted / crmTotal) * 100);
 		const crmPresent = crm?.practiceDaysPresent ?? 0;
 		const crmDaysTotal = crm?.practiceDaysTotal ?? 0;
@@ -873,7 +871,10 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 					where: eq(crmDocuments.studentId, studentData.id),
 				}),
 				db.query.crmLogs.findMany({
-					where: eq(crmLogs.studentId, studentData.id),
+					where: and(
+						eq(crmLogs.studentId, studentData.id),
+						isNull(crmLogs.archivedAt),
+					),
 					orderBy: (crmLogs, { desc }) => [desc(crmLogs.createdAt)],
 					limit: 10,
 				}),
@@ -901,6 +902,11 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 
 				// ODS & Pra-magang detail
 				odsDetails: crm?.odsDetails ?? [],
+				// Rekap video konten per bulan sejak data mahasiswa masuk sistem
+				monthlyRecap: buildMonthlyRecap(
+					crm?.monthlyVideos,
+					studentData.createdAt,
+				),
 				pramagangStartDate: crm?.pramagangStartDate,
 				pramagangEndDate: crm?.pramagangEndDate,
 				pramagangIndustry: crm?.pramagangIndustry,
@@ -1630,66 +1636,82 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 				return { success: false, message: "Data mahasiswa tidak ditemukan" };
 			}
 
-			const current = await db.query.crmData.findFirst({
-				where: eq(crmData.studentId, studentData.id),
-			});
+			return withCrmRow(
+				studentData.id,
+				{
+					user,
+					reason: "setoran video pra-magang",
+					audit: {
+						action: "CRM_VIDEO_SUBMITTED",
+						label: "Setoran video pra-magang",
+					},
+				},
+				async (tx, current) => {
+					if (current?.isAcc) {
+						set.status = 403;
+						return {
+							success: false,
+							message:
+								"Panel CRM telah disetujui resmi (ACC). Data video pra-magang tidak dapat diubah.",
+						};
+					}
 
-			if (current?.isAcc) {
-				set.status = 403;
-				return {
-					success: false,
-					message:
-						"Panel CRM telah disetujui resmi (ACC). Data video pra-magang tidak dapat diubah.",
-				};
-			}
+					if (current?.pramagangVideoStatus === "DISETUJUI") {
+						set.status = 403;
+						return {
+							success: false,
+							message:
+								"Laporan video pra-magang telah disetujui resmi oleh admin CRM dan tidak dapat diubah.",
+						};
+					}
 
-			if (current?.pramagangVideoStatus === "DISETUJUI") {
-				set.status = 403;
-				return {
-					success: false,
-					message:
-						"Laporan video pra-magang telah disetujui resmi oleh admin CRM dan tidak dapat diubah.",
-				};
-			}
+					const videoLink = body?.videoLink?.trim();
+					if (!videoLink) {
+						set.status = 400;
+						return {
+							success: false,
+							message: "Tautan video laporan pra-magang wajib diisi",
+						};
+					}
+					if (!isHttpUrl(videoLink)) {
+						set.status = 400;
+						return {
+							success: false,
+							message: "Tautan video harus diawali http:// atau https://",
+						};
+					}
 
-			const videoLink = body?.videoLink?.trim();
-			if (!videoLink) {
-				set.status = 400;
-				return {
-					success: false,
-					message: "Tautan video laporan pra-magang wajib diisi",
-				};
-			}
+					const updatePayload: any = {
+						pramagangVideoLink: videoLink,
+						pramagangVideoStatus: "MENUNGGU_REVIEW",
+						pramagangVideoNotes: null,
+						pramagangVideoSubmittedAt: new Date(),
+						updatedAt: new Date(),
+					};
 
-			const updatePayload: any = {
-				pramagangVideoLink: videoLink,
-				pramagangVideoStatus: "MENUNGGU_REVIEW",
-				pramagangVideoNotes: null,
-				pramagangVideoSubmittedAt: new Date(),
-				updatedAt: new Date(),
-			};
+					if (!current) {
+						await tx.insert(crmData).values({
+							studentId: studentData.id,
+							...updatePayload,
+						});
+					} else {
+						await tx
+							.update(crmData)
+							.set(updatePayload)
+							.where(eq(crmData.studentId, studentData.id));
+					}
 
-			if (!current) {
-				await db.insert(crmData).values({
-					studentId: studentData.id,
-					...updatePayload,
-				});
-			} else {
-				await db
-					.update(crmData)
-					.set(updatePayload)
-					.where(eq(crmData.studentId, studentData.id));
-			}
+					await invalidateCrmCaches(studentData.id);
+					await cacheInvalidatePattern(`cache:mahasiswa:${user.id}:*`);
 
-			await invalidateCrmCaches(studentData.id);
-			await cacheInvalidatePattern(`cache:mahasiswa:${user.id}:*`);
-
-			return {
-				success: true,
-				message:
-					"Tautan laporan video pra-magang berhasil disetor dan menunggu review admin CRM.",
-				data: updatePayload,
-			};
+					return {
+						success: true,
+						message:
+							"Tautan laporan video pra-magang berhasil disetor dan menunggu review admin CRM.",
+						data: updatePayload,
+					};
+				},
+			);
 		},
 		{
 			body: t.Object({
@@ -1722,145 +1744,176 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 					message: "Tautan video konten bulanan wajib diisi",
 				};
 			}
-
-			const current = await db.query.crmData.findFirst({
-				where: eq(crmData.studentId, studentData.id),
-			});
-
-			if (current?.isAcc) {
-				set.status = 403;
+			if (!isHttpUrl(videoLink)) {
+				set.status = 400;
 				return {
 					success: false,
-					message:
-						"Panel CRM telah disetujui resmi (ACC). Data video konten bulanan tidak dapat diubah.",
+					message: "Tautan video harus diawali http:// atau https://",
 				};
 			}
-
-			const existingVideos = Array.isArray(current?.monthlyVideos)
-				? (current.monthlyVideos as any[])
-				: [];
-
-			const editId = body?.editId?.trim();
-			const cleanLink = videoLink.toLowerCase();
-
-			// Validasi tautan tidak boleh sama dengan yang sudah ada
-			const isDuplicateLink = existingVideos.some(
-				(v: any) =>
-					v.videoLink?.trim()?.toLowerCase() === cleanLink &&
-					(!editId || v.id !== editId),
-			);
-			if (isDuplicateLink) {
+			// Bulan dari daftar baku (Januari–Desember) agar rekap per bulan akurat
+			const nowWib = new Date(Date.now() + 7 * 60 * 60 * 1000);
+			const month = body?.month
+				? normalizeMonth(body.month)
+				: MONTH_NAMES[nowWib.getUTCMonth()];
+			const year =
+				body?.year === undefined ? nowWib.getUTCFullYear() : Number(body.year);
+			if (!month || !isValidContentYear(year)) {
 				set.status = 400;
 				return {
 					success: false,
 					message:
-						"Tautan video ini sudah pernah disetorkan sebelumnya! Silakan gunakan tautan video konten yang berbeda.",
+						"Bulan harus salah satu dari Januari–Desember dan tahun harus valid.",
 				};
 			}
 
-			const month = body?.month?.trim() || "Januari";
-			const year = Number(body?.year) || new Date().getFullYear();
-			const title =
-				body?.title?.trim() || `Video Konten Promosi Bulan ${month}`;
-			const platform = body?.platform?.trim() || "Instagram";
+			return withCrmRow(
+				studentData.id,
+				{
+					user,
+					reason: "setoran video bulanan",
+					audit: {
+						action: "CRM_VIDEO_SUBMITTED",
+						label: "Setoran video konten bulanan",
+					},
+				},
+				async (tx, current) => {
+					if (current?.isAcc) {
+						set.status = 403;
+						return {
+							success: false,
+							message:
+								"Panel CRM telah disetujui resmi (ACC). Data video konten bulanan tidak dapat diubah.",
+						};
+					}
 
-			let updatedVideos: any[] = [];
+					const existingVideos = Array.isArray(current?.monthlyVideos)
+						? (current.monthlyVideos as any[])
+						: [];
 
-			if (editId) {
-				const target = existingVideos.find((v: any) => v.id === editId);
-				if (target && target.status === "DISETUJUI") {
-					set.status = 403;
-					return {
-						success: false,
-						message:
-							"Video konten yang sudah disetujui (ACC) tidak dapat diedit lagi.",
+					const editId = body?.editId?.trim();
+					const cleanLink = videoLink.toLowerCase();
+
+					// Validasi tautan tidak boleh sama dengan yang sudah ada
+					const isDuplicateLink = existingVideos.some(
+						(v: any) =>
+							v.videoLink?.trim()?.toLowerCase() === cleanLink &&
+							(!editId || v.id !== editId),
+					);
+					if (isDuplicateLink) {
+						set.status = 400;
+						return {
+							success: false,
+							message:
+								"Tautan video ini sudah pernah disetorkan sebelumnya! Silakan gunakan tautan video konten yang berbeda.",
+						};
+					}
+
+					const title =
+						body?.title?.trim() || `Video Konten Promosi Bulan ${month}`;
+					const platform = body?.platform?.trim() || "Instagram";
+
+					let updatedVideos: any[] = [];
+
+					if (editId) {
+						const target = existingVideos.find((v: any) => v.id === editId);
+						if (target && target.status === "DISETUJUI") {
+							set.status = 403;
+							return {
+								success: false,
+								message:
+									"Video konten yang sudah disetujui (ACC) tidak dapat diedit lagi.",
+							};
+						}
+						updatedVideos = existingVideos.map((v: any) =>
+							v.id === editId
+								? {
+										...v,
+										month,
+										year,
+										title,
+										platform,
+										videoLink,
+										status: "MENUNGGU_REVIEW",
+										notes: null,
+										submittedAt: new Date().toISOString(),
+									}
+								: v,
+						);
+					} else {
+						// Cek apakah untuk bulan dan tahun yang sama sudah pernah disetujui
+						const approvedSameMonth = existingVideos.find(
+							(v: any) =>
+								v.month === month &&
+								Number(v.year) === year &&
+								v.status === "DISETUJUI",
+						);
+						if (approvedSameMonth) {
+							set.status = 400;
+							return {
+								success: false,
+								message: `Video konten untuk ${month} ${year} sudah disetujui resmi oleh admin CRM. Anda dapat menyetor untuk bulan lainnya.`,
+							};
+						}
+
+						const newEntry = {
+							id: crypto.randomUUID(),
+							month,
+							year,
+							title,
+							platform,
+							videoLink,
+							status: "MENUNGGU_REVIEW",
+							notes: null,
+							submittedAt: new Date().toISOString(),
+						};
+
+						// Gantikan jika sebelumnya ada entri belum disetujui pada bulan yang sama, atau tambahkan baru
+						const filtered = existingVideos.filter(
+							(v: any) => !(v.month === month && Number(v.year) === year),
+						);
+						updatedVideos = [newEntry, ...filtered];
+					}
+
+					const hasAnyApproved = updatedVideos.some(
+						(v: any) => v.status === "DISETUJUI",
+					);
+
+					const updatePayload: any = {
+						monthlyVideoLink: videoLink,
+						monthlyVideoTitle: title,
+						monthlyVideoPlatform: platform,
+						monthlyVideoStatus: hasAnyApproved
+							? "DISETUJUI"
+							: "MENUNGGU_REVIEW",
+						monthlyVideoSubmittedAt: new Date(),
+						isMonthlyVideo: hasAnyApproved,
+						monthlyVideos: updatedVideos,
+						updatedAt: new Date(),
 					};
-				}
-				updatedVideos = existingVideos.map((v: any) =>
-					v.id === editId
-						? {
-								...v,
-								month,
-								year,
-								title,
-								platform,
-								videoLink,
-								status: "MENUNGGU_REVIEW",
-								notes: null,
-								submittedAt: new Date().toISOString(),
-							}
-						: v,
-				);
-			} else {
-				// Cek apakah untuk bulan dan tahun yang sama sudah pernah disetujui
-				const approvedSameMonth = existingVideos.find(
-					(v: any) =>
-						v.month === month &&
-						Number(v.year) === year &&
-						v.status === "DISETUJUI",
-				);
-				if (approvedSameMonth) {
-					set.status = 400;
+
+					if (!current) {
+						await tx.insert(crmData).values({
+							studentId: studentData.id,
+							...updatePayload,
+						});
+					} else {
+						await tx
+							.update(crmData)
+							.set(updatePayload)
+							.where(eq(crmData.studentId, studentData.id));
+					}
+
+					await invalidateCrmCaches(studentData.id);
+					await cacheInvalidatePattern(`cache:mahasiswa:${user.id}:*`);
+
 					return {
-						success: false,
-						message: `Video konten untuk ${month} ${year} sudah disetujui resmi oleh admin CRM. Anda dapat menyetor untuk bulan lainnya.`,
+						success: true,
+						message: `Tautan video konten bulanan (${month} ${year}) berhasil disetor dan menunggu review admin CRM.`,
+						data: updatePayload,
 					};
-				}
-
-				const newEntry = {
-					id: crypto.randomUUID(),
-					month,
-					year,
-					title,
-					platform,
-					videoLink,
-					status: "MENUNGGU_REVIEW",
-					notes: null,
-					submittedAt: new Date().toISOString(),
-				};
-
-				// Gantikan jika sebelumnya ada entri belum disetujui pada bulan yang sama, atau tambahkan baru
-				const filtered = existingVideos.filter(
-					(v: any) => !(v.month === month && Number(v.year) === year),
-				);
-				updatedVideos = [newEntry, ...filtered];
-			}
-
-			const hasAnyApproved = updatedVideos.some(
-				(v: any) => v.status === "DISETUJUI",
+				},
 			);
-
-			const updatePayload: any = {
-				monthlyVideoLink: videoLink,
-				monthlyVideoTitle: title,
-				monthlyVideoPlatform: platform,
-				monthlyVideoStatus: hasAnyApproved ? "DISETUJUI" : "MENUNGGU_REVIEW",
-				monthlyVideoSubmittedAt: new Date(),
-				isMonthlyVideo: hasAnyApproved,
-				monthlyVideos: updatedVideos,
-				updatedAt: new Date(),
-			};
-
-			if (!current) {
-				await db.insert(crmData).values({
-					studentId: studentData.id,
-					...updatePayload,
-				});
-			} else {
-				await db
-					.update(crmData)
-					.set(updatePayload)
-					.where(eq(crmData.studentId, studentData.id));
-			}
-
-			await invalidateCrmCaches(studentData.id);
-			await cacheInvalidatePattern(`cache:mahasiswa:${user.id}:*`);
-
-			return {
-				success: true,
-				message: `Tautan video konten bulanan (${month} ${year}) berhasil disetor dan menunggu review admin CRM.`,
-				data: updatePayload,
-			};
 		},
 		{
 			body: t.Object({
@@ -1890,65 +1943,76 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 				return { success: false, message: "Data mahasiswa tidak ditemukan" };
 			}
 
-			const current = await db.query.crmData.findFirst({
-				where: eq(crmData.studentId, studentData.id),
-			});
+			return withCrmRow(
+				studentData.id,
+				{
+					user,
+					reason: "hapus video bulanan",
+					audit: {
+						action: "CRM_VIDEO_DELETED",
+						label: "Hapus video konten bulanan",
+					},
+				},
+				async (tx, current) => {
+					if (current?.isAcc) {
+						set.status = 403;
+						return {
+							success: false,
+							message:
+								"Panel CRM telah disetujui resmi (ACC). Data video tidak dapat dihapus.",
+						};
+					}
 
-			if (current?.isAcc) {
-				set.status = 403;
-				return {
-					success: false,
-					message:
-						"Panel CRM telah disetujui resmi (ACC). Data video tidak dapat dihapus.",
-				};
-			}
+					const videoId = params.videoId;
+					const existingVideos = Array.isArray(current?.monthlyVideos)
+						? (current.monthlyVideos as any[])
+						: [];
 
-			const videoId = params.videoId;
-			const existingVideos = Array.isArray(current?.monthlyVideos)
-				? (current.monthlyVideos as any[])
-				: [];
+					const target = existingVideos.find((v: any) => v.id === videoId);
+					if (!target) {
+						set.status = 404;
+						return { success: false, message: "Data video tidak ditemukan" };
+					}
 
-			const target = existingVideos.find((v: any) => v.id === videoId);
-			if (!target) {
-				set.status = 404;
-				return { success: false, message: "Data video tidak ditemukan" };
-			}
+					if (target.status === "DISETUJUI") {
+						set.status = 403;
+						return {
+							success: false,
+							message:
+								"Video konten yang sudah disetujui (ACC) tidak dapat dihapus.",
+						};
+					}
 
-			if (target.status === "DISETUJUI") {
-				set.status = 403;
-				return {
-					success: false,
-					message:
-						"Video konten yang sudah disetujui (ACC) tidak dapat dihapus.",
-				};
-			}
+					const updatedVideos = existingVideos.filter(
+						(v: any) => v.id !== videoId,
+					);
+					const hasAnyApproved = updatedVideos.some(
+						(v: any) => v.status === "DISETUJUI",
+					);
+					const latest = updatedVideos[0];
 
-			const updatedVideos = existingVideos.filter((v: any) => v.id !== videoId);
-			const hasAnyApproved = updatedVideos.some(
-				(v: any) => v.status === "DISETUJUI",
+					await tx
+						.update(crmData)
+						.set({
+							monthlyVideos: updatedVideos,
+							isMonthlyVideo: hasAnyApproved,
+							monthlyVideoLink: latest?.videoLink || null,
+							monthlyVideoTitle: latest?.title || null,
+							monthlyVideoPlatform: latest?.platform || null,
+							monthlyVideoStatus: latest?.status || "BELUM_DIUNGGAH",
+							updatedAt: new Date(),
+						})
+						.where(eq(crmData.studentId, studentData.id));
+
+					await invalidateCrmCaches(studentData.id);
+					await cacheInvalidatePattern(`cache:mahasiswa:${user.id}:*`);
+
+					return {
+						success: true,
+						message: "Video konten bulanan berhasil dihapus.",
+					};
+				},
 			);
-			const latest = updatedVideos[0];
-
-			await db
-				.update(crmData)
-				.set({
-					monthlyVideos: updatedVideos,
-					isMonthlyVideo: hasAnyApproved,
-					monthlyVideoLink: latest?.videoLink || null,
-					monthlyVideoTitle: latest?.title || null,
-					monthlyVideoPlatform: latest?.platform || null,
-					monthlyVideoStatus: latest?.status || "BELUM_DIUNGGAH",
-					updatedAt: new Date(),
-				})
-				.where(eq(crmData.studentId, studentData.id));
-
-			await invalidateCrmCaches(studentData.id);
-			await cacheInvalidatePattern(`cache:mahasiswa:${user.id}:*`);
-
-			return {
-				success: true,
-				message: "Video konten bulanan berhasil dihapus.",
-			};
 		},
 	)
 	.post(
@@ -1968,92 +2032,114 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 				return { success: false, message: "Data mahasiswa tidak ditemukan" };
 			}
 
-			const current = await db.query.crmData.findFirst({
-				where: eq(crmData.studentId, studentData.id),
-			});
-
-			if (current?.isAcc) {
-				set.status = 403;
-				return {
-					success: false,
-					message:
-						"Panel CRM telah disetujui resmi (ACC). Data kegiatan Tri Dharma tidak dapat diubah.",
-				};
-			}
-
-			const existingList: any[] = Array.isArray(current?.triDharmaDetails)
-				? (current.triDharmaDetails as any[])
-				: [];
-
-			const activityId =
-				body?.id ||
-				`td_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-			const targetIndex = existingList.findIndex(
-				(item) => item.id === activityId,
-			);
-
 			if (
-				targetIndex >= 0 &&
-				existingList[targetIndex].status === "DISETUJUI"
+				!isSafeAttachmentLink(body?.reportUrl) ||
+				!isSafeAttachmentLink(body?.documentationUrl)
 			) {
 				set.status = 400;
 				return {
 					success: false,
 					message:
-						"Kegiatan Tri Dharma yang telah disetujui tidak dapat diubah.",
+						"Tautan laporan/dokumentasi harus berupa berkas yang diunggah atau tautan http(s).",
 				};
 			}
 
-			const entryData = {
-				id: activityId,
-				category: body.category || "pkm", // "pkm" | "penelitian"
-				locationType: body.locationType || "sekolah_mitra", // "sekolah_mitra" | "desa_binaan"
-				locationName: body.locationName?.trim() || "",
-				title: body.title?.trim() || "",
-				date: body.date || "",
-				lecturerName: body.lecturerName?.trim() || "",
-				description: body.description?.trim() || "",
-				reportUrl: body.reportUrl || null,
-				reportName: body.reportName || null,
-				documentationUrl: body.documentationUrl || null,
-				status: "MENUNGGU_REVIEW",
-				isDone: false,
-				reviewNotes: null,
-				submittedAt: new Date().toISOString(),
-			};
+			return withCrmRow(
+				studentData.id,
+				{
+					user,
+					reason: "setoran Tri Dharma",
+					audit: {
+						action: "CRM_TRI_DHARMA_SUBMITTED",
+						label: "Setoran kegiatan Tri Dharma",
+					},
+				},
+				async (tx, current) => {
+					if (current?.isAcc) {
+						set.status = 403;
+						return {
+							success: false,
+							message:
+								"Panel CRM telah disetujui resmi (ACC). Data kegiatan Tri Dharma tidak dapat diubah.",
+						};
+					}
 
-			if (targetIndex >= 0) {
-				existingList[targetIndex] = {
-					...existingList[targetIndex],
-					...entryData,
-				};
-			} else {
-				existingList.push(entryData);
-			}
+					const existingList: any[] = Array.isArray(current?.triDharmaDetails)
+						? (current.triDharmaDetails as any[])
+						: [];
 
-			if (current) {
-				await db
-					.update(crmData)
-					.set({
-						triDharmaDetails: existingList,
-						updatedAt: new Date(),
-					})
-					.where(eq(crmData.studentId, studentData.id));
-			} else {
-				await db.insert(crmData).values({
-					studentId: studentData.id,
-					triDharmaDetails: existingList,
-				});
-			}
+					const activityId =
+						body?.id ||
+						`td_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+					const targetIndex = existingList.findIndex(
+						(item) => item.id === activityId,
+					);
 
-			await invalidateCrmCaches(studentData.id);
-			await cacheInvalidatePattern(`cache:mahasiswa:${user.id}:*`);
+					if (
+						targetIndex >= 0 &&
+						existingList[targetIndex].status === "DISETUJUI"
+					) {
+						set.status = 400;
+						return {
+							success: false,
+							message:
+								"Kegiatan Tri Dharma yang telah disetujui tidak dapat diubah.",
+						};
+					}
 
-			return {
-				success: true,
-				message: "Kegiatan Tri Dharma berhasil disetorkan dan menunggu review",
-				data: existingList,
-			};
+					const entryData = {
+						id: activityId,
+						category: body.category || "pkm", // "pkm" | "penelitian"
+						locationType: body.locationType || "sekolah_mitra", // "sekolah_mitra" | "desa_binaan"
+						locationName: body.locationName?.trim() || "",
+						title: body.title?.trim() || "",
+						date: body.date || "",
+						lecturerName: body.lecturerName?.trim() || "",
+						description: body.description?.trim() || "",
+						reportUrl: body.reportUrl || null,
+						reportName: body.reportName || null,
+						documentationUrl: body.documentationUrl || null,
+						status: "MENUNGGU_REVIEW",
+						isDone: false,
+						reviewNotes: null,
+						submittedAt: new Date().toISOString(),
+					};
+
+					if (targetIndex >= 0) {
+						existingList[targetIndex] = {
+							...existingList[targetIndex],
+							...entryData,
+						};
+					} else {
+						existingList.push(entryData);
+					}
+
+					if (current) {
+						await tx
+							.update(crmData)
+							.set({
+								triDharmaDetails: existingList,
+								updatedAt: new Date(),
+							})
+							.where(eq(crmData.studentId, studentData.id));
+					} else {
+						await tx.insert(crmData).values({
+							studentId: studentData.id,
+							triDharmaDetails: existingList,
+						});
+					}
+
+					await invalidateCrmCaches(studentData.id);
+					await cacheInvalidatePattern(`cache:mahasiswa:${user.id}:*`);
+
+					return {
+						success: true,
+						message:
+							"Kegiatan Tri Dharma berhasil disetorkan dan menunggu review",
+						data: existingList,
+					};
+				},
+			);
 		},
 		{
 			body: t.Object({
@@ -2091,59 +2177,70 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 				return { success: false, message: "Data mahasiswa tidak ditemukan" };
 			}
 
-			const current = await db.query.crmData.findFirst({
-				where: eq(crmData.studentId, studentData.id),
-			});
+			return withCrmRow(
+				studentData.id,
+				{
+					user,
+					reason: "hapus Tri Dharma",
+					audit: {
+						action: "CRM_TRI_DHARMA_DELETED",
+						label: "Hapus kegiatan Tri Dharma",
+					},
+				},
+				async (tx, current) => {
+					if (current?.isAcc) {
+						set.status = 403;
+						return {
+							success: false,
+							message:
+								"Panel CRM telah disetujui resmi (ACC). Data kegiatan Tri Dharma tidak dapat dihapus.",
+						};
+					}
 
-			if (current?.isAcc) {
-				set.status = 403;
-				return {
-					success: false,
-					message:
-						"Panel CRM telah disetujui resmi (ACC). Data kegiatan Tri Dharma tidak dapat dihapus.",
-				};
-			}
+					const existingList: any[] = Array.isArray(current?.triDharmaDetails)
+						? (current.triDharmaDetails as any[])
+						: [];
 
-			const existingList: any[] = Array.isArray(current?.triDharmaDetails)
-				? (current.triDharmaDetails as any[])
-				: [];
+					const target = existingList.find(
+						(item) => item.id === params.activityId,
+					);
+					if (!target) {
+						set.status = 404;
+						return {
+							success: false,
+							message: "Data kegiatan Tri Dharma tidak ditemukan",
+						};
+					}
 
-			const target = existingList.find((item) => item.id === params.activityId);
-			if (!target) {
-				set.status = 404;
-				return {
-					success: false,
-					message: "Data kegiatan Tri Dharma tidak ditemukan",
-				};
-			}
+					if (target.status === "DISETUJUI") {
+						set.status = 403;
+						return {
+							success: false,
+							message:
+								"Kegiatan Tri Dharma yang sudah disetujui tidak dapat dihapus.",
+						};
+					}
 
-			if (target.status === "DISETUJUI") {
-				set.status = 403;
-				return {
-					success: false,
-					message:
-						"Kegiatan Tri Dharma yang sudah disetujui tidak dapat dihapus.",
-				};
-			}
+					const updatedList = existingList.filter(
+						(item) => item.id !== params.activityId,
+					);
 
-			const updatedList = existingList.filter(
-				(item) => item.id !== params.activityId,
+					await tx
+						.update(crmData)
+						.set({
+							triDharmaDetails: updatedList,
+							updatedAt: new Date(),
+						})
+						.where(eq(crmData.studentId, studentData.id));
+
+					await invalidateCrmCaches(studentData.id);
+					await cacheInvalidatePattern(`cache:mahasiswa:${user.id}:*`);
+
+					return {
+						success: true,
+						message: "Kegiatan Tri Dharma berhasil dihapus",
+					};
+				},
 			);
-
-			await db
-				.update(crmData)
-				.set({
-					triDharmaDetails: updatedList,
-					updatedAt: new Date(),
-				})
-				.where(eq(crmData.studentId, studentData.id));
-
-			await invalidateCrmCaches(studentData.id);
-			await cacheInvalidatePattern(`cache:mahasiswa:${user.id}:*`);
-
-			return {
-				success: true,
-				message: "Kegiatan Tri Dharma berhasil dihapus",
-			};
 		},
 	);

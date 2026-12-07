@@ -34,6 +34,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/eden";
 import { useAuthStore } from "@/store";
+import { MonthlyVideoRecap } from "./MonthlyVideoRecap";
 
 interface TabPraMagangProps {
 	studentId: number;
@@ -776,6 +777,8 @@ export function TabPraMagang({
 									</span>
 								)}
 							</div>
+
+							<MonthlyVideoRecap recap={crmState?.monthlyRecap} />
 
 							{monthlyVideosList.length === 0 ? (
 								<p className="text-xs text-slate-400 italic p-4 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-center">

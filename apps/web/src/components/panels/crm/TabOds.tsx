@@ -115,6 +115,36 @@ export function TabOds({
 	);
 	const [revisionNotes, setRevisionNotes] = useState("");
 	const [isReviewing, setIsReviewing] = useState(false);
+	// Bila terisi, dialog revisi dipakai untuk sesi ODS (bukan Tri Dharma)
+	const [odsRevisionSession, setOdsRevisionSession] = useState<number | null>(
+		null,
+	);
+
+	const openOdsRevision = (sessionNum: number) => {
+		setRevisionActivityId(null);
+		setOdsRevisionSession(sessionNum);
+		setRevisionNotes("");
+		setIsRevisionOpen(true);
+	};
+
+	const handleReviewOds = async (sessionNum: number, notes: string) => {
+		setIsReviewing(true);
+		try {
+			const { error } = await api.students[studentId.toString()].crm[
+				"review-ods"
+			].post({ session: sessionNum, status: "PERLU_REVISI", notes });
+			if (error) throw new Error("Gagal mengirim catatan revisi");
+			toast.success(`Catatan revisi ODS ${sessionNum} terkirim ke mahasiswa`);
+			setIsRevisionOpen(false);
+			setOdsRevisionSession(null);
+			fetchCrmData();
+			onUpdate();
+		} catch {
+			toast.error("Terjadi kesalahan saat mengirim catatan revisi ODS");
+		} finally {
+			setIsReviewing(false);
+		}
+	};
 
 	useEffect(() => {
 		if (crm?.odsDetails) {
@@ -545,6 +575,14 @@ export function TabOds({
 											<Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] font-bold">
 												✓ Selesai
 											</Badge>
+										) : ods.reviewStatus === "PERLU_REVISI" ? (
+											<Badge className="bg-rose-50 text-rose-700 border-rose-200 text-[10px] font-bold">
+												Perlu Revisi
+											</Badge>
+										) : ods.reviewStatus === "MENUNGGU_REVIEW" ? (
+											<Badge className="bg-amber-50 text-amber-700 border-amber-200 text-[10px] font-bold">
+												Menunggu Review
+											</Badge>
 										) : (
 											<Badge
 												variant="outline"
@@ -554,6 +592,25 @@ export function TabOds({
 											</Badge>
 										)}
 									</div>
+
+									{ods.reviewStatus === "PERLU_REVISI" && ods.reviewNotes && (
+										<p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-100 rounded-md px-2.5 py-1.5 leading-relaxed">
+											Catatan revisi: {ods.reviewNotes}
+										</p>
+									)}
+									{canEdit && !isEditing && (
+										<div className="flex justify-end">
+											<Button
+												type="button"
+												variant="ghost"
+												size="sm"
+												onClick={() => openOdsRevision(index + 1)}
+												className="h-7 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+											>
+												Minta Revisi
+											</Button>
+										</div>
+									)}
 
 									{/* Content Fields */}
 									<div className="pt-2 border-t border-slate-100 space-y-2 text-xs">
@@ -946,6 +1003,7 @@ export function TabOds({
 															onClick={() => {
 																setRevisionActivityId(act.id);
 																setRevisionNotes(act.reviewNotes || "");
+																setOdsRevisionSession(null);
 																setIsRevisionOpen(true);
 															}}
 															disabled={isReviewing}
@@ -1182,11 +1240,14 @@ export function TabOds({
 					<DialogHeader>
 						<DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
 							<AlertCircle className="w-5 h-5 text-rose-600" />
-							Minta Revisi Kegiatan Tri Dharma
+							{odsRevisionSession
+								? `Minta Revisi Laporan ODS ${odsRevisionSession}`
+								: "Minta Revisi Kegiatan Tri Dharma"}
 						</DialogTitle>
 						<DialogDescription className="text-xs text-slate-500">
-							Berikan instruksi perbaikan dokumen laporan atau kelengkapan data
-							kegiatan untuk mahasiswa.
+							{odsRevisionSession
+								? "Sesi ini kembali belum selesai. Catatan tampil di portal mahasiswa agar laporan bisa diperbaiki."
+								: "Berikan instruksi perbaikan dokumen laporan atau kelengkapan data kegiatan untuk mahasiswa."}
 						</DialogDescription>
 					</DialogHeader>
 
@@ -1213,7 +1274,9 @@ export function TabOds({
 						<Button
 							size="sm"
 							onClick={() => {
-								if (revisionActivityId) {
+								if (odsRevisionSession) {
+									handleReviewOds(odsRevisionSession, revisionNotes.trim());
+								} else if (revisionActivityId) {
 									handleReviewActivity(
 										revisionActivityId,
 										"REVISE",

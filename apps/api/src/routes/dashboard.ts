@@ -85,6 +85,9 @@ export const dashboardRoutes = new Elysia({ prefix: "/dashboard" }).get(
 						crmAman: sql<number>`count(*) filter (where ${crmData.status} = 'AMAN')`,
 						crmPerluPerhatian: sql<number>`count(*) filter (where ${crmData.status} = 'PERLU_PERHATIAN')`,
 						crmTidakAman: sql<number>`count(*) filter (where ${crmData.status} = 'TIDAK_AMAN')`,
+						// Status yang benar-benar ditulis panel CRM (C9)
+						crmProses: sql<number>`count(*) filter (where ${crmData.status} = 'PROSES')`,
+						crmButuhPerhatian: sql<number>`count(*) filter (where ${crmData.status} = 'BUTUH_PERHATIAN')`,
 
 						financeAcc: sql<number>`count(*) filter (where ${financeData.isAcc} = true)`,
 						financeAman: sql<number>`count(*) filter (where ${financeData.status} = 'AMAN')`,
@@ -161,6 +164,8 @@ export const dashboardRoutes = new Elysia({ prefix: "/dashboard" }).get(
 							aman: Number(panelStats?.crmAman || 0),
 							perluPerhatian: Number(panelStats?.crmPerluPerhatian || 0),
 							tidakAman: Number(panelStats?.crmTidakAman || 0),
+							proses: Number(panelStats?.crmProses || 0),
+							butuhPerhatian: Number(panelStats?.crmButuhPerhatian || 0),
 						},
 						finance: {
 							acc: Number(panelStats?.financeAcc || 0),

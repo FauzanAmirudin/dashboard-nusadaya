@@ -13,7 +13,7 @@ import {
 	Trash2,
 	Users,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
 	AlertDialog,
@@ -29,6 +29,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MultiImageUpload } from "@/components/ui/MultiImageUpload";
@@ -41,7 +42,8 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api } from "@/lib/eden";
+import { Textarea } from "@/components/ui/textarea";
+import { api, getFileUrl } from "@/lib/eden";
 
 interface TabMonitoringProps {
 	studentId: number;
@@ -93,6 +95,14 @@ export function TabMonitoring({
 
 	return (
 		<div className="space-y-6">
+			<CaseNotesCard
+				studentId={studentId}
+				crm={crm}
+				canEdit={canEdit}
+				fetchCrmData={fetchCrmData}
+				onUpdate={onUpdate}
+				onUpdateField={onUpdateField}
+			/>
 			<Tabs defaultValue="orang-tua" className="w-full">
 				<TabsList className="mb-6 grid w-full grid-cols-2 bg-slate-100 p-1 rounded-lg">
 					<TabsTrigger
@@ -308,7 +318,11 @@ export function TabMonitoring({
 						token={token}
 						onUpdate={onUpdate}
 						onUpdateField={onUpdateField}
-						logs={logs.filter((l: any) => l.logType === "industri_masalah")}
+						logs={logs.filter(
+							(l: any) =>
+								l.logType === "industri_masalah" ||
+								l.logType === "industri_komunikasi",
+						)}
 					/>
 				</TabsContent>
 			</Tabs>
@@ -653,13 +667,13 @@ function MonitoringForm({
 														{log.attachments.map((photo: any, i: number) => (
 															<a
 																key={i}
-																href={`${API_URL}${photo.url}?token=${token}`}
+																href={getFileUrl(photo.url)}
 																target="_blank"
 																rel="noopener noreferrer"
 																className="block border border-slate-200 rounded-lg overflow-hidden hover:border-blue-400 transition-colors bg-slate-50"
 															>
 																<img
-																	src={`${API_URL}${photo.url}?token=${token}`}
+																	src={getFileUrl(photo.url)}
 																	alt={photo.name}
 																	className="h-24 w-24 object-cover"
 																/>
@@ -676,5 +690,111 @@ function MonitoringForm({
 				)}
 			</div>
 		</div>
+	);
+}
+
+/**
+ * Catatan kasus & pendampingan (F1). Isinya tampil di portal mahasiswa pada
+ * bagian "Catatan Kasus & Pendampingan CRM", jadi tulis ringkasan yang pantas
+ * dibaca mahasiswa; detail sensitif tetap di catatan internal di bawah.
+ */
+function CaseNotesCard({
+	studentId,
+	crm,
+	canEdit,
+	fetchCrmData,
+	onUpdate,
+	onUpdateField,
+}: {
+	studentId: number;
+	crm: any;
+	canEdit: boolean;
+	fetchCrmData: () => void;
+	onUpdate: () => void;
+	onUpdateField?: (field: string, value: any) => void;
+}) {
+	const [hasActiveCase, setHasActiveCase] = useState(false);
+	const [caseNotes, setCaseNotes] = useState("");
+	const [isSaving, setIsSaving] = useState(false);
+
+	useEffect(() => {
+		setHasActiveCase(Boolean(crm?.hasActiveCase));
+		setCaseNotes(crm?.caseNotes ?? "");
+	}, [crm?.hasActiveCase, crm?.caseNotes]);
+
+	const isDirty =
+		hasActiveCase !== Boolean(crm?.hasActiveCase) ||
+		caseNotes !== (crm?.caseNotes ?? "");
+
+	const handleSave = async () => {
+		setIsSaving(true);
+		try {
+			const { error } = await api.students[studentId.toString()].crm.patch({
+				hasActiveCase,
+				caseNotes: caseNotes.trim() || null,
+			});
+			if (error) throw new Error("Gagal menyimpan catatan kasus");
+			onUpdateField?.("hasActiveCase", hasActiveCase);
+			onUpdateField?.("caseNotes", caseNotes.trim() || null);
+			toast.success("Catatan kasus tersimpan");
+			fetchCrmData();
+			onUpdate();
+		} catch {
+			toast.error("Terjadi kesalahan saat menyimpan catatan kasus");
+		} finally {
+			setIsSaving(false);
+		}
+	};
+
+	return (
+		<Card className="border border-slate-200 shadow-2xs bg-white">
+			<CardContent className="p-4 space-y-3">
+				<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+					<div>
+						<h4 className="font-bold text-slate-800 text-sm">
+							Catatan Kasus & Pendampingan
+						</h4>
+						<p className="text-xs text-slate-500 mt-0.5">
+							Ringkasan ini terlihat oleh mahasiswa di portalnya. Detail
+							sensitif tulis di catatan orang tua/industri.
+						</p>
+					</div>
+					<div className="flex items-center gap-2">
+						<Checkbox
+							id="crm-active-case"
+							checked={hasActiveCase}
+							disabled={!canEdit || isSaving}
+							onCheckedChange={(checked) => setHasActiveCase(checked === true)}
+						/>
+						<Label htmlFor="crm-active-case" className="text-xs text-slate-600">
+							Ada kasus aktif
+						</Label>
+					</div>
+				</div>
+				<Textarea
+					value={caseNotes}
+					onChange={(e) => setCaseNotes(e.target.value)}
+					disabled={!canEdit || isSaving}
+					placeholder="Contoh: Sedang didampingi terkait keterlambatan setoran laporan ODS."
+					rows={3}
+					className="text-xs bg-slate-50 border-slate-200 focus:bg-white"
+				/>
+				{canEdit && (
+					<div className="flex justify-end">
+						<Button
+							size="sm"
+							onClick={handleSave}
+							disabled={!isDirty || isSaving}
+							className="bg-[#0517B0] hover:bg-blue-800 text-white text-xs font-bold h-8"
+						>
+							{isSaving ? (
+								<Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+							) : null}
+							Simpan Catatan Kasus
+						</Button>
+					</div>
+				)}
+			</CardContent>
+		</Card>
 	);
 }

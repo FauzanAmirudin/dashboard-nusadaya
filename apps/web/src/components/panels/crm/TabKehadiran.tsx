@@ -298,21 +298,23 @@ export function TabKehadiran({
 				</div>
 
 				<div className="flex items-center gap-2 w-full sm:w-auto">
-					<Button
-						variant="outline"
-						size="sm"
-						onClick={handleSyncFromAcademic}
-						disabled={isSyncing}
-						className="border-slate-200 text-slate-700 hover:text-[#0517B0] hover:bg-blue-50/50 rounded-xl text-xs font-semibold h-9 px-3.5 gap-1.5 w-full sm:w-auto transition-all cursor-pointer"
-					>
-						<RefreshCw
-							className={cn(
-								"w-3.5 h-3.5",
-								isSyncing && "animate-spin text-[#0517B0]",
-							)}
-						/>
-						{isSyncing ? "Menyinkronkan..." : "Sinkronkan Data Akademik"}
-					</Button>
+					{canEdit && (
+						<Button
+							variant="outline"
+							size="sm"
+							onClick={handleSyncFromAcademic}
+							disabled={isSyncing}
+							className="border-slate-200 text-slate-700 hover:text-[#0517B0] hover:bg-blue-50/50 rounded-xl text-xs font-semibold h-9 px-3.5 gap-1.5 w-full sm:w-auto transition-all cursor-pointer"
+						>
+							<RefreshCw
+								className={cn(
+									"w-3.5 h-3.5",
+									isSyncing && "animate-spin text-[#0517B0]",
+								)}
+							/>
+							{isSyncing ? "Menyinkronkan..." : "Sinkronkan Data Akademik"}
+						</Button>
+					)}
 				</div>
 			</div>
 
