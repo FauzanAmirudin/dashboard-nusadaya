@@ -64,7 +64,7 @@ Semua dibuktikan lewat API di database uji; R1, R2, dan R6 juga lewat browser. *
 Cara menguji ulang:
 
 - Tes API: `apps/api/test/crm_tahap5.test.ts` (23 tes).
-- E2E lewat browser: `bash scripts/e2e/run-crm.sh` (27 pemeriksaan, memakai database sementara di Docker).
+- E2E lewat browser: `bash scripts/e2e/run.sh crm` (27 pemeriksaan, memakai database sementara di Docker).
 
 Perilaku yang berubah:
 
