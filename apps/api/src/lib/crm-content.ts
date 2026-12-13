@@ -4,6 +4,10 @@
  * validasi tautan yang disetor mahasiswa.
  */
 
+/** Ditampilkan saat data CRM diubah sebelum DP diverifikasi Finance */
+export const CRM_WAITING_MESSAGE =
+	"Data CRM baru bisa diubah setelah pembayaran awal (DP) diverifikasi Finance.";
+
 export const MONTH_NAMES = [
 	"Januari",
 	"Februari",
@@ -141,4 +145,92 @@ export function isSafeAttachmentLink(value: unknown): boolean {
 	if (value === null || value === undefined || value === "") return true;
 	if (typeof value !== "string") return false;
 	return value.startsWith("/files/") || isHttpUrl(value);
+}
+
+/** Berkas yang diunggah ke server ini (`/files/<id>/download`) */
+export function isInternalFileUrl(value: unknown): boolean {
+	return (
+		typeof value === "string" &&
+		/^\/files\/[A-Za-z0-9_-]+\/download$/.test(value)
+	);
+}
+
+/** Tanggal kalender yang benar-benar ada, format YYYY-MM-DD */
+export function isCalendarDate(value: unknown): boolean {
+	if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+		return false;
+	}
+	const date = new Date(`${value}T00:00:00Z`);
+	return (
+		!Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+	);
+}
+
+/** Bulan konten yang belum dimulai menurut WIB */
+export function isFutureContentMonth(
+	month: string,
+	year: number,
+	now = new Date(),
+): boolean {
+	const current = wibMonth(now);
+	const index = MONTH_NAMES.indexOf(month as (typeof MONTH_NAMES)[number]);
+	return year * 12 + index > current.year * 12 + current.month;
+}
+
+/** Format yang dihasilkan editor catatan; selain ini dibuang */
+const NOTE_TAGS = new Set(
+	"p br strong b em i u s strike ul ol li blockquote h1 h2 h3 h4 h5 h6 code pre hr a span div".split(
+		" ",
+	),
+);
+/** Elemen yang dibuang beserta isinya (skrip, sematan, dan elemen teks mentah) */
+const NOTE_DROP_TAGS = new Set(
+	"script style iframe object embed noscript noembed noframes textarea title xmp plaintext template svg math select form".split(
+		" ",
+	),
+);
+
+function cleanNoteOnce(html: string): string {
+	return new HTMLRewriter()
+		.on("*", {
+			element(el) {
+				const tag = el.tagName.toLowerCase();
+				if (NOTE_DROP_TAGS.has(tag)) {
+					el.remove();
+					return;
+				}
+				if (!NOTE_TAGS.has(tag)) {
+					el.removeAndKeepContent();
+					return;
+				}
+				for (const [name, value] of [...el.attributes]) {
+					if (tag === "a" && name === "href" && isHttpUrl(value)) continue;
+					el.removeAttribute(name);
+				}
+				if (tag === "a") {
+					el.setAttribute("target", "_blank");
+					el.setAttribute("rel", "noopener noreferrer");
+				}
+			},
+			comments(comment) {
+				comment.remove();
+			},
+		})
+		.transform(html) as unknown as string;
+}
+
+/**
+ * Bersihkan HTML catatan monitoring sebelum disimpan: hanya format teks dari
+ * editor yang dipertahankan. Layar web menyaring lagi saat menampilkan, karena
+ * catatan lama tersimpan sebelum aturan ini ada.
+ */
+export function sanitizeNoteHtml(html: string): string {
+	let current = html;
+	// Diulang sampai stabil: membuang satu elemen bisa membentuk elemen baru
+	for (let i = 0; i < 5; i++) {
+		const next = cleanNoteOnce(current);
+		if (next === current) return next;
+		current = next;
+	}
+	return Bun.escapeHTML(html);
 }

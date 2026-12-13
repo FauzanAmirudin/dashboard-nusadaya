@@ -807,6 +807,11 @@ export const coreRoutes = new Elysia()
 								isOds5Report: crmData.isOds5Report,
 								odsDocumentation: crmData.odsDocumentation,
 								isPrammagangReport: crmData.isPrammagangReport,
+								// Dibutuhkan agar progres di daftar sama dengan panel (12 item)
+								pramagangVideoStatus: crmData.pramagangVideoStatus,
+								isMonthlyVideo: crmData.isMonthlyVideo,
+								monthlyVideoStatus: crmData.monthlyVideoStatus,
+								isTriDharma: sql<boolean>`(coalesce(${crmData.isTriDharma}, false) or coalesce(${crmData.triDharmaDetails}::jsonb @> '[{"isDone": true}]'::jsonb, false) or coalesce(${crmData.triDharmaDetails}::jsonb @> '[{"status": "DISETUJUI"}]'::jsonb, false))`,
 								isPrammagangDocumentation: crmData.isPrammagangDocumentation,
 								hasActiveCase: crmData.hasActiveCase,
 								odsDetails: crmData.odsDetails,

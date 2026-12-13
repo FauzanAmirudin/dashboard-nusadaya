@@ -51,6 +51,11 @@ export const academicData = pgTable(
 		attendanceBarisTotal: integer("attendance_baris_total").default(0),
 		attendanceBarisPresent: integer("attendance_baris_present").default(0), // Tepat waktu (<= 06.22)
 		attendanceBarisLate: integer("attendance_baris_late").default(0), // Terlambat (> 06.22)
+		// Total sesi per jenis yang terakhir dihitung dari catatan presensi. Bila
+		// masih sama dengan angka tersimpan, angka itu bukan isian manual lama dan
+		// boleh turun saat presensi dikoreksi atau sesinya dihapus.
+		attendanceSynced:
+			jsonb("attendance_synced").$type<Record<string, number>>(),
 
 		// AKD-06: KHS, KRS, Transkrip & Feeder PDDIKTI Tracking
 		khsPublished: boolean("khs_published").default(false),

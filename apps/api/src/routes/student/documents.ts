@@ -35,6 +35,7 @@ import {
 	weeklyEvents,
 } from "../../db/schema";
 import { recordFileAudit } from "../../lib/audit.service";
+import { CRM_WAITING_MESSAGE } from "../../lib/crm-content";
 import { withCrmRow } from "../../lib/crm-store";
 import { hasRole } from "../../lib/permissions";
 import {
@@ -66,6 +67,23 @@ function isCrmDocumentKey(key: unknown): boolean {
 	return (
 		CRM_STAFF_DOC_KEYS.has(key) || /^tri_dharma(_[A-Za-z0-9-]+)*$/.test(key)
 	);
+}
+
+/** Berkas CRM mengikuti aturan waiting list yang sama dengan data CRM */
+async function denyCrmWrite(studentId: number, set: any) {
+	const student = await db.query.students.findFirst({
+		where: eq(students.id, studentId),
+		columns: { studentStatus: true },
+	});
+	if (!student) {
+		set.status = 404;
+		return { success: false, message: "Mahasiswa tidak ditemukan" };
+	}
+	if (student.studentStatus === "menunggu_pembayaran") {
+		set.status = 400;
+		return { success: false, message: CRM_WAITING_MESSAGE };
+	}
+	return null;
 }
 
 export const documentsRoutes = new Elysia()
@@ -269,6 +287,11 @@ export const documentsRoutes = new Elysia()
 							"Panel CRM telah disetujui resmi (ACC). Dokumen tidak dapat diunggah.",
 					};
 				}
+			}
+
+			if (panel === "crm") {
+				const denied = await denyCrmWrite(studentId, set);
+				if (denied) return denied;
 			}
 
 			// Upload file via FileService — tidak boleh akses filesystem langsung
@@ -688,10 +711,19 @@ export const documentsRoutes = new Elysia()
 			}
 		}
 
+		if (panel === "crm") {
+			const denied = await denyCrmWrite(studentId, set);
+			if (denied) return denied;
+		}
+
 		const [deletedDoc] = await db
 			.select()
 			.from(table)
 			.where(and(eq(table.studentId, studentId), eq(table.id, docId)));
+		if (panel === "crm" && !deletedDoc) {
+			set.status = 404;
+			return { success: false, message: "File tidak ditemukan" };
+		}
 
 		let deletedCrmDocKey: string | null = null;
 		const deletedFileUrl: string | null = deletedDoc?.fileUrl ?? null;
@@ -731,6 +763,8 @@ export const documentsRoutes = new Elysia()
 					ods_5_report: "isOds5Report",
 					ods_5: "isOds5Report",
 					pramagang_report: "isPrammagangReport",
+					ods_documentation: "odsDocumentation",
+					pramagang_documentation: "isPrammagangDocumentation",
 					tri_dharma_report: "isTriDharma",
 					tri_dharma: "isTriDharma",
 				};
@@ -768,6 +802,11 @@ export const documentsRoutes = new Elysia()
 									...odsList[idx],
 									isDone: false,
 									hasReport: false,
+									// Persetujuan gugur bersama laporannya; catatan revisi tetap
+									reviewStatus:
+										odsList[idx].reviewStatus === "PERLU_REVISI"
+											? "PERLU_REVISI"
+											: null,
 								};
 								crmUpdate.odsDetails = odsList;
 							}

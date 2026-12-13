@@ -45,6 +45,9 @@ import {
 import { computeCrmChecklist } from "../lib/crm-checklist";
 import {
 	buildMonthlyRecap,
+	CRM_WAITING_MESSAGE,
+	isCalendarDate,
+	isFutureContentMonth,
 	isHttpUrl,
 	isSafeAttachmentLink,
 	isValidContentYear,
@@ -1635,6 +1638,10 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 				set.status = 404;
 				return { success: false, message: "Data mahasiswa tidak ditemukan" };
 			}
+			if (studentData.studentStatus === "menunggu_pembayaran") {
+				set.status = 400;
+				return { success: false, message: CRM_WAITING_MESSAGE };
+			}
 
 			return withCrmRow(
 				studentData.id,
@@ -1735,6 +1742,10 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 				set.status = 404;
 				return { success: false, message: "Data mahasiswa tidak ditemukan" };
 			}
+			if (studentData.studentStatus === "menunggu_pembayaran") {
+				set.status = 400;
+				return { success: false, message: CRM_WAITING_MESSAGE };
+			}
 
 			const videoLink = body?.videoLink?.trim();
 			if (!videoLink) {
@@ -1766,6 +1777,13 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 						"Bulan harus salah satu dari Januari–Desember dan tahun harus valid.",
 				};
 			}
+			if (isFutureContentMonth(month, year)) {
+				set.status = 400;
+				return {
+					success: false,
+					message: `Video untuk ${month} ${year} belum bisa disetor karena bulannya belum dimulai.`,
+				};
+			}
 
 			return withCrmRow(
 				studentData.id,
@@ -1791,7 +1809,13 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 						? (current.monthlyVideos as any[])
 						: [];
 
-					const editId = body?.editId?.trim();
+					// Setoran lama (satu tautan tanpa daftar) tampil dengan id "legacy":
+					// menyuntingnya berarti menyimpannya sebagai entri pertama
+					const requestedId = body?.editId?.trim();
+					const editId =
+						requestedId === "legacy" && existingVideos.length === 0
+							? undefined
+							: requestedId;
 					const cleanLink = videoLink.toLowerCase();
 
 					// Validasi tautan tidak boleh sama dengan yang sudah ada
@@ -1817,7 +1841,26 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 
 					if (editId) {
 						const target = existingVideos.find((v: any) => v.id === editId);
-						if (target && target.status === "DISETUJUI") {
+						if (!target) {
+							set.status = 404;
+							return {
+								success: false,
+								message:
+									"Video yang disunting tidak ditemukan. Muat ulang halaman, lalu setor kembali.",
+							};
+						}
+						const sameMonth = existingVideos.some(
+							(v: any) =>
+								v.id !== editId && v.month === month && Number(v.year) === year,
+						);
+						if (sameMonth) {
+							set.status = 400;
+							return {
+								success: false,
+								message: `Sudah ada setoran video untuk ${month} ${year}. Pilih bulan lain.`,
+							};
+						}
+						if (target.status === "DISETUJUI") {
 							set.status = 403;
 							return {
 								success: false,
@@ -1942,6 +1985,10 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 				set.status = 404;
 				return { success: false, message: "Data mahasiswa tidak ditemukan" };
 			}
+			if (studentData.studentStatus === "menunggu_pembayaran") {
+				set.status = 400;
+				return { success: false, message: CRM_WAITING_MESSAGE };
+			}
 
 			return withCrmRow(
 				studentData.id,
@@ -2031,6 +2078,10 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 				set.status = 404;
 				return { success: false, message: "Data mahasiswa tidak ditemukan" };
 			}
+			if (studentData.studentStatus === "menunggu_pembayaran") {
+				set.status = 400;
+				return { success: false, message: CRM_WAITING_MESSAGE };
+			}
 
 			if (
 				!isSafeAttachmentLink(body?.reportUrl) ||
@@ -2041,6 +2092,18 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 					success: false,
 					message:
 						"Tautan laporan/dokumentasi harus berupa berkas yang diunggah atau tautan http(s).",
+				};
+			}
+			if (
+				!body?.title?.trim() ||
+				!body?.locationName?.trim() ||
+				(body?.date && !isCalendarDate(body.date))
+			) {
+				set.status = 400;
+				return {
+					success: false,
+					message:
+						"Nama lokasi dan judul kegiatan wajib diisi, dan tanggal harus valid.",
 				};
 			}
 
@@ -2175,6 +2238,10 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 			if (!studentData) {
 				set.status = 404;
 				return { success: false, message: "Data mahasiswa tidak ditemukan" };
+			}
+			if (studentData.studentStatus === "menunggu_pembayaran") {
+				set.status = 400;
+				return { success: false, message: CRM_WAITING_MESSAGE };
 			}
 
 			return withCrmRow(

@@ -558,7 +558,9 @@ function StudentDetailContent() {
 				refetchStudent();
 			} else {
 				toast.error(
-					res.data?.message || "Gagal memperbarui persetujuan direktur",
+					(res.error?.value as any)?.message ||
+						res.data?.message ||
+						"Gagal memperbarui persetujuan direktur",
 				);
 			}
 		} catch (error) {

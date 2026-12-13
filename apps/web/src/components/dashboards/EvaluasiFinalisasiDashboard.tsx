@@ -657,7 +657,11 @@ export function EvaluasiFinalisasiDashboard({
 				setDecisionModalOpen(false);
 				onUpdate?.();
 			} else {
-				toast.error(res.data?.message || "Gagal menyimpan keputusan");
+				toast.error(
+					(res.error?.value as any)?.message ||
+						res.data?.message ||
+						"Gagal menyimpan keputusan",
+				);
 			}
 		} catch (err: any) {
 			toast.error(err?.message || "Terjadi kesalahan");
@@ -711,7 +715,11 @@ export function EvaluasiFinalisasiDashboard({
 				setDepartureModalOpen(false);
 				onUpdate?.();
 			} else {
-				toast.error(res.data?.message || "Gagal memproses data");
+				toast.error(
+					(res.error?.value as any)?.message ||
+						res.data?.message ||
+						"Gagal memproses data",
+				);
 			}
 		} catch (err: any) {
 			toast.error(err?.message || "Terjadi kesalahan saat menyimpan");

@@ -22,11 +22,117 @@ import {
 	students,
 	users,
 } from "../db/schema";
-import { computeObjectDiff, recordGradeAudit } from "../lib/audit.service";
+import {
+	computeObjectDiff,
+	recordAuditEvent,
+	recordGradeAudit,
+} from "../lib/audit.service";
 import { cacheInvalidatePattern } from "../lib/cache";
+import { isCalendarDate } from "../lib/crm-content";
+import { newlyBelowMinimum, pembiasaanGroups } from "../lib/crm-pembiasaan";
+import { withCrmRow } from "../lib/crm-store";
 import { hasRole } from "../lib/permissions";
 import { notifyAfterMutation } from "../lib/realtime";
 import { GradeCalculationService } from "../modules/academic/grade-calculation.service";
+
+const PRACTICE_STATUSES = [
+	"hadir",
+	"izin",
+	"sakit",
+	"alpha",
+	"alpa",
+	"terlambat",
+];
+
+/** Simpan presensi ODS/Pra-Magang (baru atau koreksi) dan catat di audit */
+async function savePracticeRecord(
+	context: any,
+	kind: "ods" | "pramagang",
+	label: string,
+) {
+	const { params, body, user, set, request } = context;
+	const table =
+		kind === "ods" ? odsAttendanceRecords : pramagangAttendanceRecords;
+	const studentId = Number(params.studentId);
+	const recordId = params.recordId ? Number(params.recordId) : null;
+	const payload = body as any;
+	if (
+		(recordId === null || payload?.date !== undefined) &&
+		!isCalendarDate(payload?.date)
+	) {
+		set.status = 400;
+		return { success: false, message: "Tanggal presensi tidak valid." };
+	}
+	if (
+		(recordId === null || payload?.status !== undefined) &&
+		!PRACTICE_STATUSES.includes(payload?.status)
+	) {
+		set.status = 400;
+		return { success: false, message: "Status presensi tidak dikenal." };
+	}
+
+	let before: any = null;
+	let saved: any;
+	if (recordId === null) {
+		const student = await db.query.students.findFirst({
+			where: eq(students.id, studentId),
+			columns: { id: true },
+		});
+		if (!student) {
+			set.status = 404;
+			return { success: false, message: "Mahasiswa tidak ditemukan" };
+		}
+		[saved] = await db
+			.insert(table)
+			.values({
+				studentId,
+				date: payload.date,
+				status: payload.status,
+				notes: payload.notes,
+				recordedBy: user.id,
+			})
+			.returning();
+	} else {
+		// Presensi harus milik mahasiswa di URL
+		const own = and(eq(table.id, recordId), eq(table.studentId, studentId));
+		[before] = await db.select().from(table).where(own);
+		if (!before) {
+			set.status = 404;
+			return { success: false, message: "Data presensi tidak ditemukan" };
+		}
+		[saved] = await db
+			.update(table)
+			.set({
+				date: payload.date ?? before.date,
+				status: payload.status ?? before.status,
+				notes: payload.notes === undefined ? before.notes : payload.notes,
+			})
+			.where(own)
+			.returning();
+	}
+
+	const pick = (r: any) =>
+		r ? { date: r.date, status: r.status, notes: r.notes ?? null } : null;
+	await recordAuditEvent({
+		user,
+		request,
+		studentId,
+		category: "student",
+		panel: "kehadiran",
+		action: before ? "PRACTICE_PRESENCE_UPDATED" : "PRACTICE_PRESENCE_CREATED",
+		entity:
+			table === odsAttendanceRecords ? "ods_presence" : "pramagang_presence",
+		entityId: saved.id,
+		targetLabel: `Presensi ${label} ${saved.date}`,
+		beforeData: pick(before),
+		afterData: pick(saved),
+		summary: before
+			? `Mengubah presensi ${label}: ${before.date} ${before.status} → ${saved.date} ${saved.status}`
+			: `Menambah presensi ${label} ${saved.date}: ${saved.status}`,
+	});
+	await syncAttendanceAggregate(studentId);
+	return { success: true, data: saved };
+}
 
 export const attendanceRoutes = new Elysia({ prefix: "/attendance" })
 	// Presensi berubah: layar KHS/CRM yang terbuka ikut diperbarui
@@ -173,9 +279,17 @@ export const attendanceRoutes = new Elysia({ prefix: "/attendance" })
 		return { success: true, data: result[0] };
 	})
 	.delete("/sessions/:id", async ({ params }) => {
+		const sessionId = parseInt(params.id, 10);
+		const affected = await db
+			.selectDistinct({ studentId: attendanceRecords.studentId })
+			.from(attendanceRecords)
+			.where(eq(attendanceRecords.sessionId, sessionId));
 		await db
 			.delete(attendanceSessions)
-			.where(eq(attendanceSessions.id, parseInt(params.id, 10)));
+			.where(eq(attendanceSessions.id, sessionId));
+		for (const { studentId } of affected) {
+			await syncAttendanceAggregate(studentId);
+		}
 		return { success: true };
 	})
 
@@ -1477,7 +1591,8 @@ export const attendanceRoutes = new Elysia({ prefix: "/attendance" })
 		});
 		return { success: true, data: records };
 	})
-	.post("/mahasiswa/:studentId/ods", async ({ params, body, user, set }) => {
+	.post("/mahasiswa/:studentId/ods", async (context) => {
+		const { user, set } = context;
 		if (!hasRole(user, "crm")) {
 			set.status = 403;
 			return {
@@ -1486,48 +1601,20 @@ export const attendanceRoutes = new Elysia({ prefix: "/attendance" })
 					"Hanya Divisi CRM yang memiliki hak akses menginput data One Day Service",
 			};
 		}
-		const studentId = parseInt(params.studentId, 10);
-		const payload = body as any;
-		const result = await db
-			.insert(odsAttendanceRecords)
-			.values({
-				studentId,
-				date: payload.date,
-				status: payload.status,
-				notes: payload.notes,
-				recordedBy: user.id,
-			})
-			.returning();
-		await syncAttendanceAggregate(studentId);
-		return { success: true, data: result[0] };
+		return savePracticeRecord(context, "ods", "ODS");
 	})
-	.patch(
-		"/mahasiswa/:studentId/ods/:recordId",
-		async ({ params, body, user, set }) => {
-			if (!hasRole(user, "crm")) {
-				set.status = 403;
-				return {
-					success: false,
-					message:
-						"Hanya Divisi CRM yang memiliki hak akses mengubah data One Day Service",
-				};
-			}
-			const recordId = parseInt(params.recordId, 10);
-			const studentId = parseInt(params.studentId, 10);
-			const payload = body as any;
-			const result = await db
-				.update(odsAttendanceRecords)
-				.set({
-					date: payload.date,
-					status: payload.status,
-					notes: payload.notes,
-				})
-				.where(eq(odsAttendanceRecords.id, recordId))
-				.returning();
-			await syncAttendanceAggregate(studentId);
-			return { success: true, data: result[0] };
-		},
-	)
+	.patch("/mahasiswa/:studentId/ods/:recordId", async (context) => {
+		const { user, set } = context;
+		if (!hasRole(user, "crm")) {
+			set.status = 403;
+			return {
+				success: false,
+				message:
+					"Hanya Divisi CRM yang memiliki hak akses mengubah data One Day Service",
+			};
+		}
+		return savePracticeRecord(context, "ods", "ODS");
+	})
 	// Pramagang Routes
 	.get("/mahasiswa/:studentId/pramagang", async ({ params, set }) => {
 		const studentId = parseInt(params.studentId, 10);
@@ -1542,60 +1629,30 @@ export const attendanceRoutes = new Elysia({ prefix: "/attendance" })
 		});
 		return { success: true, data: records };
 	})
-	.post(
-		"/mahasiswa/:studentId/pramagang",
-		async ({ params, body, user, set }) => {
-			if (!hasRole(user, "crm")) {
-				set.status = 403;
-				return {
-					success: false,
-					message:
-						"Hanya Divisi CRM yang memiliki hak akses menginput data Pra Magang",
-				};
-			}
-			const studentId = parseInt(params.studentId, 10);
-			const payload = body as any;
-			const result = await db
-				.insert(pramagangAttendanceRecords)
-				.values({
-					studentId,
-					date: payload.date,
-					status: payload.status,
-					notes: payload.notes,
-					recordedBy: user.id,
-				})
-				.returning();
-			await syncAttendanceAggregate(studentId);
-			return { success: true, data: result[0] };
-		},
-	)
-	.patch(
-		"/mahasiswa/:studentId/pramagang/:recordId",
-		async ({ params, body, user, set }) => {
-			if (!hasRole(user, "crm")) {
-				set.status = 403;
-				return {
-					success: false,
-					message:
-						"Hanya Divisi CRM yang memiliki hak akses mengubah data Pra Magang",
-				};
-			}
-			const recordId = parseInt(params.recordId, 10);
-			const studentId = parseInt(params.studentId, 10);
-			const payload = body as any;
-			const result = await db
-				.update(pramagangAttendanceRecords)
-				.set({
-					date: payload.date,
-					status: payload.status,
-					notes: payload.notes,
-				})
-				.where(eq(pramagangAttendanceRecords.id, recordId))
-				.returning();
-			await syncAttendanceAggregate(studentId);
-			return { success: true, data: result[0] };
-		},
-	)
+	.post("/mahasiswa/:studentId/pramagang", async (context) => {
+		const { user, set } = context;
+		if (!hasRole(user, "crm")) {
+			set.status = 403;
+			return {
+				success: false,
+				message:
+					"Hanya Divisi CRM yang memiliki hak akses menginput data Pra Magang",
+			};
+		}
+		return savePracticeRecord(context, "pramagang", "Pra-Magang");
+	})
+	.patch("/mahasiswa/:studentId/pramagang/:recordId", async (context) => {
+		const { user, set } = context;
+		if (!hasRole(user, "crm")) {
+			set.status = 403;
+			return {
+				success: false,
+				message:
+					"Hanya Divisi CRM yang memiliki hak akses mengubah data Pra Magang",
+			};
+		}
+		return savePracticeRecord(context, "pramagang", "Pra-Magang");
+	})
 
 	// =========================================================================
 	// =========================================================================
@@ -3148,6 +3205,45 @@ export async function resolveValidUserId(
 
 // Helper function to sync attendance aggregate for a student
 export async function syncAttendanceAggregate(studentId: number) {
+	// Satu sinkron per mahasiswa pada satu waktu, agar hasil hitung lama tidak
+	// menimpa hasil yang lebih baru
+	const dropped = await db.transaction(async (tx) => {
+		await tx.execute(sql`select pg_advisory_xact_lock(7301, ${studentId})`);
+		return writeAttendanceAggregate(tx, studentId);
+	});
+
+	// Persetujuan Kehadiran & Pembiasaan mensyaratkan 80%. Bila kehadiran baru
+	// saja turun di bawahnya, persetujuan (dan ACC yang bergantung) dicabut
+	if (dropped.length === 0) return;
+	const crm = await db.query.crmData.findFirst({
+		where: eq(crmData.studentId, studentId),
+		columns: { practiceAttendance: true },
+	});
+	if (!crm?.practiceAttendance) return;
+	const detail = dropped
+		.map((g) => `${g.label} ${g.present}/${g.total}`)
+		.join(", ");
+	await withCrmRow(
+		studentId,
+		{
+			reason: `kehadiran turun di bawah 80% (${detail})`,
+			audit: {
+				action: "CRM_ATTENDANCE_APPROVAL_REVOKED",
+				label: `Persetujuan kehadiran dicabut otomatis (${detail})`,
+			},
+		},
+		(tx) =>
+			tx
+				.update(crmData)
+				.set({ practiceAttendance: false, updatedAt: new Date() })
+				.where(eq(crmData.studentId, studentId)),
+	);
+}
+
+async function writeAttendanceAggregate(
+	db: Parameters<Parameters<typeof import("../db").db.transaction>[0]>[0],
+	studentId: number,
+) {
 	// Query all records for this student
 	const allRecords = await db.query.attendanceRecords.findMany({
 		where: eq(attendanceRecords.studentId, studentId),
@@ -3226,76 +3322,81 @@ export async function syncAttendanceAggregate(studentId: number) {
 		where: eq(academicData.studentId, studentId),
 	});
 
-	const finalPiketTotal = Math.max(
+	// Angka tersimpan bisa berasal dari isian manual sebelum modul presensi ada.
+	// Isian manual yang lebih besar dari catatan dipertahankan; selain itu angka
+	// mengikuti catatan presensi, termasuk bila koreksi menurunkannya.
+	const previousSynced = existingData?.attendanceSynced ?? {};
+	const synced: Record<string, number> = {};
+	const settle = (
+		key: string,
+		total: number,
+		present: number,
+		storedTotal: number | null | undefined,
+		storedPresent: number | null | undefined,
+	) => {
+		const stored = storedTotal ?? 0;
+		if (total >= stored || previousSynced[key] === stored) {
+			synced[key] = total;
+			return { total, present, fromRecords: true };
+		}
+		return {
+			total: stored,
+			present: Math.max(present, storedPresent ?? 0),
+			fromRecords: false,
+		};
+	};
+	const piket = settle(
+		"piket",
 		piketTotal,
-		existingData?.attendancePiketTotal || 0,
-	);
-	const finalPiketHadir = Math.max(
 		piketHadir,
-		existingData?.attendancePiketPresent || 0,
+		existingData?.attendancePiketTotal,
+		existingData?.attendancePiketPresent,
 	);
-	const finalOdsTotal = Math.max(
+	const ods = settle(
+		"ods",
 		odsTotal,
-		existingData?.attendanceOdsTotal || 0,
-	);
-	const finalOdsHadir = Math.max(
 		odsHadir,
-		existingData?.attendanceOdsPresent || 0,
+		existingData?.attendanceOdsTotal,
+		existingData?.attendanceOdsPresent,
 	);
-	const finalPramagangTotal = Math.max(
+	const pramagang = settle(
+		"pramagang",
 		pramagangTotal,
-		existingData?.attendancePramagangTotal || 0,
-	);
-	const finalPramagangHadir = Math.max(
 		pramagangHadir,
-		existingData?.attendancePramagangPresent || 0,
+		existingData?.attendancePramagangTotal,
+		existingData?.attendancePramagangPresent,
 	);
-	const finalBarisTotal = Math.max(
+	const baris = settle(
+		"baris",
 		barisTotal,
-		existingData?.attendanceBarisTotal || 0,
-	);
-	const finalBarisTepatWaktu = Math.max(
 		barisTepatWaktu,
-		existingData?.attendanceBarisPresent || 0,
+		existingData?.attendanceBarisTotal,
+		existingData?.attendanceBarisPresent,
 	);
-	const finalBarisTerlambat = Math.max(
-		barisTerlambat,
-		existingData?.attendanceBarisLate || 0,
-	);
+	const aggregate = {
+		attendanceTotal: kelasPraktikumTotal,
+		attendancePresent: kelasPraktikumHadir,
+		attendancePiketTotal: piket.total,
+		attendancePiketPresent: piket.present,
+		attendanceOdsTotal: ods.total,
+		attendanceOdsPresent: ods.present,
+		attendancePramagangTotal: pramagang.total,
+		attendancePramagangPresent: pramagang.present,
+		attendanceBarisTotal: baris.total,
+		attendanceBarisPresent: baris.present,
+		attendanceBarisLate: baris.fromRecords
+			? barisTerlambat
+			: Math.max(barisTerlambat, existingData?.attendanceBarisLate ?? 0),
+		attendanceSynced: synced,
+	};
 
 	if (existingData) {
 		await db
 			.update(academicData)
-			.set({
-				attendanceTotal: kelasPraktikumTotal,
-				attendancePresent: kelasPraktikumHadir,
-				attendancePiketTotal: finalPiketTotal,
-				attendancePiketPresent: finalPiketHadir,
-				attendanceOdsTotal: finalOdsTotal,
-				attendanceOdsPresent: finalOdsHadir,
-				attendancePramagangTotal: finalPramagangTotal,
-				attendancePramagangPresent: finalPramagangHadir,
-				attendanceBarisTotal: finalBarisTotal,
-				attendanceBarisPresent: finalBarisTepatWaktu,
-				attendanceBarisLate: finalBarisTerlambat,
-				updatedAt: new Date(),
-			})
+			.set({ ...aggregate, updatedAt: new Date() })
 			.where(eq(academicData.id, existingData.id));
 	} else {
-		await db.insert(academicData).values({
-			studentId,
-			attendanceTotal: kelasPraktikumTotal,
-			attendancePresent: kelasPraktikumHadir,
-			attendancePiketTotal: finalPiketTotal,
-			attendancePiketPresent: finalPiketHadir,
-			attendanceOdsTotal: finalOdsTotal,
-			attendanceOdsPresent: finalOdsHadir,
-			attendancePramagangTotal: finalPramagangTotal,
-			attendancePramagangPresent: finalPramagangHadir,
-			attendanceBarisTotal: finalBarisTotal,
-			attendanceBarisPresent: finalBarisTepatWaktu,
-			attendanceBarisLate: finalBarisTerlambat,
-		});
+		await db.insert(academicData).values({ studentId, ...aggregate });
 	}
 
 	// Sinkronkan juga practiceDaysPresent & practiceDaysTotal ke crmData jika ada
@@ -3303,12 +3404,14 @@ export async function syncAttendanceAggregate(studentId: number) {
 		where: eq(crmData.studentId, studentId),
 	});
 	if (existingCrm) {
-		const totalPractice = finalOdsTotal + finalPramagangTotal;
-		const presentPractice = finalOdsHadir + finalPramagangHadir;
+		const totalPractice = ods.total + pramagang.total;
+		const presentPractice = ods.present + pramagang.present;
+		const hadSyncedPractice =
+			(previousSynced.ods ?? 0) + (previousSynced.pramagang ?? 0) > 0;
 		// Ikuti hasil hitung terbaru agar koreksi presensi (mis. presensi salah
 		// dihapus) ikut menurunkan angka. Bila belum ada sesi presensi sama
 		// sekali, angka lama (isian manual sebelum modul presensi) dibiarkan.
-		if (totalPractice > 0) {
+		if (totalPractice > 0 || hadSyncedPractice) {
 			await db
 				.update(crmData)
 				.set({
@@ -3319,4 +3422,11 @@ export async function syncAttendanceAggregate(studentId: number) {
 				.where(eq(crmData.studentId, studentId));
 		}
 	}
+
+	return existingData
+		? newlyBelowMinimum(
+				pembiasaanGroups(existingData),
+				pembiasaanGroups(aggregate),
+			)
+		: [];
 }

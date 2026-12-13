@@ -69,7 +69,9 @@ async function recordCrmChange(
 	);
 	if (!diff.changed) return;
 	await recordAuditEvent({
-		user: context.user,
+		...(context.user
+			? { user: context.user }
+			: { userId: null, actorName: "Sistem", actorRole: "system" }),
 		request: context.request,
 		studentId,
 		category: "student",

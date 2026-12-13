@@ -96,21 +96,22 @@ export async function reconcileCrmStatus(options: {
 		updates.isAcc = false;
 		updates.accAt = null;
 		updates.accBy = null;
-		if (options.user) {
-			await recordGraduationStatusAudit({
-				user: options.user,
-				studentId: options.studentId,
-				panel: "crm",
-				action: "CRM_ACC_REVOKED",
-				entity: "crm_data",
-				entityId: options.studentId,
-				targetLabel: "Persetujuan (ACC) Panel CRM",
-				beforeData: { isAcc: true, status: c.status ?? null },
-				afterData: { isAcc: false, status, missing: checklist.missing },
-				summary: `ACC CRM dicabut otomatis: checklist tidak lengkap setelah ${options.reason} (${checklist.missing.join(", ")})`,
-				request: options.request,
-			});
-		}
+		await recordGraduationStatusAudit({
+			// Tanpa pengguna = perubahan dari sistem (mis. sinkron presensi)
+			...(options.user
+				? { user: options.user }
+				: { userId: null, actorName: "Sistem", actorRole: "system" }),
+			studentId: options.studentId,
+			panel: "crm",
+			action: "CRM_ACC_REVOKED",
+			entity: "crm_data",
+			entityId: options.studentId,
+			targetLabel: "Persetujuan (ACC) Panel CRM",
+			beforeData: { isAcc: true, status: c.status ?? null },
+			afterData: { isAcc: false, status, missing: checklist.missing },
+			summary: `ACC CRM dicabut otomatis: checklist tidak lengkap setelah ${options.reason} (${checklist.missing.join(", ")})`,
+			request: options.request,
+		});
 	}
 	return { updates, checklist, status };
 }

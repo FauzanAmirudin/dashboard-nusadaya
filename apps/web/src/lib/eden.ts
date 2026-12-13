@@ -111,7 +111,9 @@ export function getFileUrl(url: string | null | undefined): string {
 		const cleanPath = url.startsWith("/") ? url : `/${url}`;
 		fullUrl = `${API_URL}${cleanPath}`;
 	}
-	if (token && !fullUrl.includes("token=")) {
+	// Token hanya untuk berkas di server sendiri, tidak untuk tautan luar
+	const isOwnFile = fullUrl.startsWith(`${API_URL}/`);
+	if (token && isOwnFile && !fullUrl.includes("token=")) {
 		const separator = fullUrl.includes("?") ? "&" : "?";
 		fullUrl += `${separator}token=${encodeURIComponent(token)}`;
 	}

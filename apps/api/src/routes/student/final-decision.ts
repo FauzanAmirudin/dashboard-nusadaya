@@ -42,6 +42,32 @@ import { hasRole } from "../../lib/permissions";
 import { requireRole } from "../../middleware/rbac";
 import { fileService } from "../../modules/file/service/file.service";
 
+/**
+ * Panel yang belum ACC. Sama dengan syarat di layar Keputusan Akhir: PMB, CRM,
+ * Finance, Akademik, dan Magang (Dosen dan PA berada di bawah Akademik).
+ */
+async function panelsWithoutAcc(studentId: number): Promise<string[]> {
+	const checks = [
+		["PMB", pmbData],
+		["CRM", crmData],
+		["Finance", financeData],
+		["Akademik", academicData],
+		["Tim Magang", internshipData],
+	] as const;
+	const results = await Promise.all(
+		checks.map(async ([label, table]) => {
+			const [row] = await db
+				.select({ isAcc: table.isAcc })
+				.from(table as typeof crmData)
+				.where(eq(table.studentId, studentId));
+			return row?.isAcc ? null : label;
+		}),
+	);
+	return results.filter((label): label is NonNullable<typeof label> =>
+		Boolean(label),
+	);
+}
+
 export const finalDecisionRoutes = new Elysia()
 	.get("/:id/final-decision", async ({ params, set }) => {
 		const id = Number(params.id);
@@ -195,6 +221,23 @@ export const finalDecisionRoutes = new Elysia()
 				});
 			}
 
+			// Menyatakan layak berangkat butuh ACC semua panel. Keputusan lain
+			// (menunggu, interview, remedial) memang diambil sebelum semuanya ACC.
+			if (
+				(body as any).evaluatorDecision === "layak_berangkat" &&
+				prevDecision?.evaluatorDecision !== "layak_berangkat"
+			) {
+				const missing = await panelsWithoutAcc(id);
+				if (missing.length > 0) {
+					set.status = 400;
+					return {
+						success: false,
+						code: "PANEL_ACC_REQUIRED",
+						message: `Belum bisa dinyatakan layak berangkat. Panel yang belum ACC: ${missing.join(", ")}.`,
+					};
+				}
+			}
+
 			await db
 				.update(finalDecision)
 				.set({
@@ -289,12 +332,17 @@ export const finalDecisionRoutes = new Elysia()
 							"Mahasiswa belum dinyatakan layak berangkat oleh Evaluator",
 					};
 				}
-				if (student?.overallStatus !== "AMAN") {
+				// Dihitung dari ACC panel: kolom students.overall_status tidak pernah
+				// diperbarui. Persetujuan yang sudah ada tetap bisa diubah jadwalnya.
+				const missing = prevRow?.isApprovedByDirector
+					? []
+					: await panelsWithoutAcc(id);
+				if (missing.length > 0) {
 					set.status = 400;
 					return {
 						success: false,
-						message:
-							"Masih ada persyaratan divisi yang belum disetujui (TIDAK AMAN/PERLU PERHATIAN).",
+						code: "PANEL_ACC_REQUIRED",
+						message: `Belum bisa disetujui. Panel yang belum ACC: ${missing.join(", ")}.`,
 					};
 				}
 			}

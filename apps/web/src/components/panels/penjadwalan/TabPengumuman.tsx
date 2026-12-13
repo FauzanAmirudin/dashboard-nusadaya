@@ -54,6 +54,7 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import { api } from "@/lib/eden";
+import { sanitizeHtml } from "@/lib/sanitize-html";
 
 export function TabPengumuman({
 	canEdit,
@@ -488,7 +489,7 @@ export function TabPengumuman({
 						<div
 							className="py-4 prose prose-sm max-w-none prose-slate text-slate-800 leading-relaxed"
 							dangerouslySetInnerHTML={{
-								__html: selectedAnnouncement.description,
+								__html: sanitizeHtml(selectedAnnouncement.description),
 							}}
 						/>
 

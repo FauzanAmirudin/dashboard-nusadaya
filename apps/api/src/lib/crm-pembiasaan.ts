@@ -30,3 +30,57 @@ export function checkPembiasaanEligible(groups: PembiasaanGroup[]): {
 	}
 	return { ok: blockers.length === 0, blockers };
 }
+
+type AttendanceAggregate = {
+	attendancePiketTotal?: number | null;
+	attendancePiketPresent?: number | null;
+	attendanceBarisTotal?: number | null;
+	attendanceBarisPresent?: number | null;
+	attendanceOdsTotal?: number | null;
+	attendanceOdsPresent?: number | null;
+	attendancePramagangTotal?: number | null;
+	attendancePramagangPresent?: number | null;
+};
+
+/** Empat jenis pembiasaan dari agregat presensi (`academic_data`) */
+export function pembiasaanGroups(
+	acad: AttendanceAggregate | null | undefined,
+): PembiasaanGroup[] {
+	return [
+		{
+			label: "Piket",
+			total: acad?.attendancePiketTotal ?? 0,
+			present: acad?.attendancePiketPresent ?? 0,
+		},
+		{
+			label: "Baris Pagi",
+			total: acad?.attendanceBarisTotal ?? 0,
+			present: acad?.attendanceBarisPresent ?? 0,
+		},
+		{
+			label: "ODS",
+			total: acad?.attendanceOdsTotal ?? 0,
+			present: acad?.attendanceOdsPresent ?? 0,
+		},
+		{
+			label: "Pra-Magang",
+			total: acad?.attendancePramagangTotal ?? 0,
+			present: acad?.attendancePramagangPresent ?? 0,
+		},
+	];
+}
+
+/**
+ * Jenis pembiasaan yang baru saja turun ke bawah batas. Yang sudah di bawah
+ * batas sebelumnya, atau belum punya sesi, tidak dihitung: persetujuan lama
+ * tidak ikut dicabut hanya karena presensi disinkronkan ulang.
+ */
+export function newlyBelowMinimum(
+	before: PembiasaanGroup[],
+	after: PembiasaanGroup[],
+): PembiasaanGroup[] {
+	const below = (g?: PembiasaanGroup) =>
+		Boolean(g && g.total > 0) &&
+		Math.round((g!.present / g!.total) * 100) < PEMBIASAAN_MIN_RATE;
+	return after.filter((g, i) => below(g) && !below(before[i]));
+}

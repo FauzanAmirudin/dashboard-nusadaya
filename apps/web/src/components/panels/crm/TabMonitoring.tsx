@@ -44,6 +44,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { api, getFileUrl } from "@/lib/eden";
+import { sanitizeHtml } from "@/lib/sanitize-html";
 
 interface TabMonitoringProps {
 	studentId: number;
@@ -649,10 +650,12 @@ function MonitoringForm({
 										</div>
 									</div>
 									<CardContent className="p-5">
-										{/* Render HTML content safely */}
+										{/* Catatan berisi HTML dari editor: disaring sebelum ditampilkan */}
 										<div
 											className="prose prose-sm max-w-none text-slate-700 mb-6"
-											dangerouslySetInnerHTML={{ __html: log.logText }}
+											dangerouslySetInnerHTML={{
+												__html: sanitizeHtml(log.logText),
+											}}
 										/>
 
 										{/* Photos */}

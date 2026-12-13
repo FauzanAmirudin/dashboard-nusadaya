@@ -44,19 +44,21 @@ import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
 import { computeCrmChecklist, crmStatusFor } from "../../lib/crm-checklist";
 import {
 	buildMonthlyRecap,
+	CRM_WAITING_MESSAGE,
+	isCalendarDate,
 	isHttpUrl,
+	isInternalFileUrl,
 	isSafeAttachmentLink,
+	sanitizeNoteHtml,
 } from "../../lib/crm-content";
-import { checkPembiasaanEligible } from "../../lib/crm-pembiasaan";
 import {
-	computePaVocabComplete,
-	refreshCrmStatus,
-	withCrmRow,
-} from "../../lib/crm-store";
+	checkPembiasaanEligible,
+	pembiasaanGroups,
+} from "../../lib/crm-pembiasaan";
+import { computePaVocabComplete, withCrmRow } from "../../lib/crm-store";
 import { hasRole } from "../../lib/permissions";
 import { notifyChange } from "../../lib/realtime";
 import { requireRole } from "../../middleware/rbac";
-import { fileService } from "../../modules/file/service/file.service";
 import { syncAttendanceAggregate } from "../attendance";
 
 export async function invalidateCrmCaches(studentId: number) {
@@ -87,37 +89,37 @@ async function cancelCrmAcc(context: any) {
 		};
 	}
 	const id = Number(params.id);
-	const currentCrm = await db.query.crmData.findFirst({
-		where: eq(crmData.studentId, id),
-	});
-	const checklist = computeCrmChecklist(currentCrm);
-	const fallbackStatus = crmStatusFor(
-		false,
-		checklist.completed,
-		checklist.total,
+	const change = await withCrmRow(
+		id,
+		{ user, request: context.request, reason: "pembatalan ACC" },
+		async (tx, current) => {
+			// Sudah tidak ACC: tidak ada yang diubah maupun dicatat
+			if (!current.isAcc) return null;
+			const checklist = computeCrmChecklist(current);
+			const status = crmStatusFor(false, checklist.completed, checklist.total);
+			await tx
+				.update(crmData)
+				.set({ isAcc: false, accAt: null, accBy: null, status })
+				.where(eq(crmData.studentId, id));
+			return { before: current.status ?? null, status };
+		},
 	);
 
-	await db
-		.update(crmData)
-		.set({ isAcc: false, accAt: null, accBy: null, status: fallbackStatus })
-		.where(eq(crmData.studentId, id));
-
-	await recordGraduationStatusAudit({
-		user,
-		studentId: id,
-		panel: "crm",
-		action: "CRM_ACC_REVOKED",
-		entity: "crm_data",
-		entityId: id,
-		targetLabel: "Persetujuan (ACC) Panel CRM",
-		beforeData: {
-			isAcc: Boolean(currentCrm?.isAcc),
-			status: currentCrm?.status ?? null,
-		},
-		afterData: { isAcc: false, status: fallbackStatus },
-		summary: `Membatalkan ACC panel CRM (status kembali menjadi ${fallbackStatus})`,
-		request: context.request,
-	});
+	if (change) {
+		await recordGraduationStatusAudit({
+			user,
+			studentId: id,
+			panel: "crm",
+			action: "CRM_ACC_REVOKED",
+			entity: "crm_data",
+			entityId: id,
+			targetLabel: "Persetujuan (ACC) Panel CRM",
+			beforeData: { isAcc: true, status: change.before },
+			afterData: { isAcc: false, status: change.status },
+			summary: `Membatalkan ACC panel CRM (status kembali menjadi ${change.status})`,
+			request: context.request,
+		});
+	}
 
 	await invalidateCrmCaches(id);
 	return { success: true };
@@ -248,17 +250,26 @@ export const crmRoutes = new Elysia()
 			where: eq(students.id, id),
 			columns: { studentStatus: true },
 		});
-		if (st?.studentStatus === "menunggu_pembayaran") {
+		if (!st) {
+			set.status = 404;
+			return { success: false, message: "Mahasiswa tidak ditemukan" } as never;
+		}
+		if (st.studentStatus === "menunggu_pembayaran") {
 			set.status = 400;
 			// `as never`: respons penolakan tidak boleh mengubah tipe respons route CRM (Eden)
 			return {
 				success: false,
-				message:
-					"Data CRM baru bisa diubah setelah pembayaran awal (DP) diverifikasi Finance.",
+				message: CRM_WAITING_MESSAGE,
 			} as never;
 		}
 	})
-	.get("/:id/crm", async ({ params, set }) => {
+	.get("/:id/crm", async (context) => {
+		const { params, set } = context;
+		const viewer = (context as any).user;
+		// Peran lain hanya memakai isian CRM (mis. layar Kehadiran): catatan
+		// orang tua/industri dan data keuangan/PMB tidak ikut dikirim
+		const canReadNotes = hasRole(viewer, ...CRM_LOG_WRITERS);
+		const canReadLinkedPanels = hasRole(viewer, "crm", "superadmin");
 		set.headers["cache-control"] = "no-store, no-cache, must-revalidate";
 		const id = Number(params.id);
 		const crm = await db.query.crmData.findFirst({
@@ -268,15 +279,11 @@ export const crmRoutes = new Elysia()
 			},
 		});
 
-		// Check real physical existence of uploaded documents
-		const docs = await db.query.crmDocuments.findMany({
-			where: eq(crmDocuments.studentId, id),
-		});
+		// Seluruh riwayat dikirim: layar Monitoring menampilkannya per jenis
 		const logs = await db.query.crmLogs.findMany({
 			where: and(eq(crmLogs.studentId, id), isNull(crmLogs.archivedAt)),
 			with: { author: { columns: { fullName: true } } },
 			orderBy: (crmLogs, { desc }) => [desc(crmLogs.createdAt)],
-			limit: 5,
 		});
 
 		const [finance, pmb, pa, hafalanSessions, vLogs] = await Promise.all([
@@ -339,19 +346,24 @@ export const crmRoutes = new Elysia()
 						})
 					)?.createdAt,
 				),
-				logs,
-				finance,
-				pmb,
+				logs: canReadNotes ? logs : [],
+				finance: canReadLinkedPanels ? finance : undefined,
+				pmb: canReadLinkedPanels ? pmb : undefined,
 				pa,
 				hafalanSessions,
 				vocabLogs: vLogs,
 			},
 		};
 	})
-	.get("/:id/crm/logs", async ({ params, query }) => {
+	.get("/:id/crm/logs", async (context) => {
+		const { params, query, set } = context;
+		if (!hasRole((context as any).user, ...CRM_LOG_WRITERS)) {
+			set.status = 403;
+			return { success: false, message: "Forbidden" } as never;
+		}
 		const id = Number(params.id);
-		const limit = Number(query?.limit) || 20;
-		const page = Number(query?.page) || 1;
+		const limit = Math.min(100, Math.max(1, Number(query?.limit) || 20));
+		const page = Math.max(1, Number(query?.page) || 1);
 
 		const logs = await db.query.crmLogs.findMany({
 			where: and(eq(crmLogs.studentId, id), isNull(crmLogs.archivedAt)),
@@ -559,28 +571,7 @@ export const crmRoutes = new Elysia()
 				const acad = await db.query.academicData.findFirst({
 					where: eq(academicData.studentId, id),
 				});
-				const eligibility = checkPembiasaanEligible([
-					{
-						label: "Piket",
-						total: acad?.attendancePiketTotal ?? 0,
-						present: acad?.attendancePiketPresent ?? 0,
-					},
-					{
-						label: "Baris Pagi",
-						total: acad?.attendanceBarisTotal ?? 0,
-						present: acad?.attendanceBarisPresent ?? 0,
-					},
-					{
-						label: "ODS",
-						total: acad?.attendanceOdsTotal ?? 0,
-						present: acad?.attendanceOdsPresent ?? 0,
-					},
-					{
-						label: "Pra-Magang",
-						total: acad?.attendancePramagangTotal ?? 0,
-						present: acad?.attendancePramagangPresent ?? 0,
-					},
-				]);
+				const eligibility = checkPembiasaanEligible(pembiasaanGroups(acad));
 				if (!eligibility.ok) {
 					set.status = 400;
 					return {
@@ -614,6 +605,16 @@ export const crmRoutes = new Elysia()
 						);
 						updates.odsDetails = list;
 						Object.assign(updates, flags);
+					}
+					// Membatalkan Laporan Pra-Magang juga membatalkan persetujuan
+					// videonya; kalau tidak, checklist tetap terhitung selesai
+					if (
+						updates.isPrammagangReport === false &&
+						current.pramagangVideoStatus === "DISETUJUI"
+					) {
+						updates.pramagangVideoStatus = current.pramagangVideoLink
+							? "MENUNGGU_REVIEW"
+							: null;
 					}
 					// Status hafalan bersumber dari PA. Keputusan CRM yang berbeda
 					// dari hitungan PA dicatat sebagai keputusan manual (dispensasi)
@@ -794,16 +795,18 @@ export const crmRoutes = new Elysia()
 					},
 				},
 				async (tx, current) => {
-					if (!current) {
-						await tx
-							.insert(crmData)
-							.values({ studentId: id, ...updatePayload });
-					} else {
-						await tx
-							.update(crmData)
-							.set(updatePayload)
-							.where(eq(crmData.studentId, id));
+					if (isApproved && !current.pramagangVideoLink) {
+						set.status = 400;
+						return {
+							success: false,
+							message:
+								"Belum ada video pra-magang yang disetor untuk disetujui.",
+						};
 					}
+					await tx
+						.update(crmData)
+						.set(updatePayload)
+						.where(eq(crmData.studentId, id));
 
 					await invalidateCrmCaches(id);
 
@@ -873,6 +876,23 @@ export const crmRoutes = new Elysia()
 						}
 					}
 
+					// Setoran lama hanya tersimpan sebagai satu tautan (tanpa daftar);
+					// layar menampilkannya dengan id "legacy"
+					const isLegacy =
+						existingVideos.length === 0 && Boolean(current.monthlyVideoLink);
+					const isKnownVideo = payload.videoId
+						? existingVideos.some((v: any) => v.id === payload.videoId) ||
+							(isLegacy && payload.videoId === "legacy")
+						: isLegacy || !isApproved;
+					if (!isKnownVideo) {
+						set.status = 404;
+						return {
+							success: false,
+							message:
+								"Video tidak ditemukan. Mungkin sudah dihapus atau diganti mahasiswa; muat ulang halaman.",
+						};
+					}
+
 					if (payload.videoId) {
 						existingVideos = existingVideos.map((v: any) =>
 							v.id === payload.videoId
@@ -891,9 +911,9 @@ export const crmRoutes = new Elysia()
 						);
 					}
 
-					const hasAnyApproved = existingVideos.some(
-						(v: any) => v.status === "DISETUJUI",
-					);
+					const hasAnyApproved = isLegacy
+						? isApproved
+						: existingVideos.some((v: any) => v.status === "DISETUJUI");
 
 					const updatePayload: any = {
 						monthlyVideoStatus: payload.videoId
@@ -973,6 +993,17 @@ export const crmRoutes = new Elysia()
 						"Tautan laporan/dokumentasi harus berupa berkas yang diunggah atau tautan http(s).",
 				};
 			}
+			if (!links?.title?.trim() || !links?.locationName?.trim()) {
+				set.status = 400;
+				return {
+					success: false,
+					message: "Nama lokasi dan judul kegiatan wajib diisi.",
+				};
+			}
+			if (links.date && !isCalendarDate(links.date)) {
+				set.status = 400;
+				return { success: false, message: "Tanggal kegiatan tidak valid." };
+			}
 
 			return withCrmRow(
 				id,
@@ -991,6 +1022,10 @@ export const crmRoutes = new Elysia()
 						: [];
 
 					const payload = body as any;
+					// Selesai dan DISETUJUI selalu sejalan
+					const isDone = payload.status
+						? payload.status === "DISETUJUI"
+						: Boolean(payload.isDone);
 					const activityId =
 						payload.id ||
 						`td_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -1008,9 +1043,8 @@ export const crmRoutes = new Elysia()
 						reportName: payload.reportName || null,
 						documentationUrl: payload.documentationUrl || null,
 						status:
-							payload.status ||
-							(payload.isDone ? "DISETUJUI" : "MENUNGGU_REVIEW"),
-						isDone: Boolean(payload.isDone),
+							payload.status || (isDone ? "DISETUJUI" : "MENUNGGU_REVIEW"),
+						isDone,
 						reviewNotes: payload.reviewNotes || null,
 						updatedAt: new Date().toISOString(),
 					};
@@ -1078,7 +1112,13 @@ export const crmRoutes = new Elysia()
 				reportUrl: t.Optional(t.Nullable(t.String())),
 				reportName: t.Optional(t.Nullable(t.String())),
 				documentationUrl: t.Optional(t.Nullable(t.String())),
-				status: t.Optional(t.String()),
+				status: t.Optional(
+					t.Union([
+						t.Literal("DISETUJUI"),
+						t.Literal("MENUNGGU_REVIEW"),
+						t.Literal("PERLU_REVISI"),
+					]),
+				),
 				isDone: t.Optional(t.Boolean()),
 				reviewNotes: t.Optional(t.Nullable(t.String())),
 			}),
@@ -1259,6 +1299,15 @@ export const crmRoutes = new Elysia()
 				set.status = 400;
 				return { success: false, message: "Isi catatan wajib diisi." };
 			}
+			if (
+				(payload.attachments ?? []).some((a: any) => !isInternalFileUrl(a.url))
+			) {
+				set.status = 400;
+				return {
+					success: false,
+					message: "Lampiran harus berupa foto yang diunggah ke sistem.",
+				};
+			}
 
 			const [createdLog] = await db
 				.insert(crmLogs)
@@ -1270,7 +1319,7 @@ export const crmRoutes = new Elysia()
 					media: payload.media,
 					location: payload.location,
 					topic: payload.topic,
-					logText: payload.logText,
+					logText: sanitizeNoteHtml(payload.logText),
 					logType: payload.logType || "modul_crm",
 					attachments: payload.attachments || [],
 					agreements: payload.agreements || [],
@@ -1475,12 +1524,32 @@ export const crmRoutes = new Elysia()
 			};
 		}
 
-		const currentCrm = await db.query.crmData.findFirst({
-			where: eq(crmData.studentId, id),
-		});
-		// Syarat ACC sama dengan checklist yang tampil di panel (12 indikator)
-		const checklist = computeCrmChecklist(currentCrm);
-		if (!currentCrm || !checklist.isComplete) {
+		// Baris dikunci: checklist yang diperiksa pasti checklist yang di-ACC,
+		// walau staf lain mengubah data pada saat bersamaan
+		const { checklist, before } = await withCrmRow(
+			id,
+			{ user, request: context.request, reason: "pemberian ACC" },
+			async (tx, current) => {
+				// Syarat ACC sama dengan checklist yang tampil di panel (12 indikator)
+				const checklist = computeCrmChecklist(current);
+				if (checklist.isComplete) {
+					await tx
+						.update(crmData)
+						.set({
+							isAcc: true,
+							accAt: new Date(),
+							accBy: user.id,
+							status: "ACC",
+						})
+						.where(eq(crmData.studentId, id));
+				}
+				return {
+					checklist,
+					before: { isAcc: current.isAcc, status: current.status },
+				};
+			},
+		);
+		if (!checklist.isComplete) {
 			set.status = 400;
 			return {
 				success: false,
@@ -1488,16 +1557,6 @@ export const crmRoutes = new Elysia()
 				message: `Semua checklist (${checklist.total} item) harus selesai sebelum ACC. Belum selesai: ${checklist.missing.join(", ")}.`,
 			};
 		}
-
-		await db
-			.update(crmData)
-			.set({
-				isAcc: true,
-				accAt: new Date(),
-				accBy: user.id,
-				status: "ACC",
-			})
-			.where(eq(crmData.studentId, id));
 
 		await recordGraduationStatusAudit({
 			user,
@@ -1508,8 +1567,8 @@ export const crmRoutes = new Elysia()
 			entityId: id,
 			targetLabel: "Persetujuan (ACC) Panel CRM",
 			beforeData: {
-				isAcc: Boolean(currentCrm.isAcc),
-				status: currentCrm.status ?? null,
+				isAcc: Boolean(before.isAcc),
+				status: before.status ?? null,
 			},
 			afterData: { isAcc: true, status: "ACC" },
 			summary: "Memberikan ACC kelayakan pada panel CRM",
@@ -1616,155 +1675,8 @@ export const crmRoutes = new Elysia()
 		await invalidateCrmCaches(id);
 
 		return { success: true };
-	})
-	.delete("/:id/crm/documents/:docId", async (context) => {
-		const { params, set } = context;
-		const user = (context as any).user;
-
-		if (!hasRole(user, "crm", "superadmin")) {
-			set.status = 403;
-			return { success: false, message: "Forbidden" };
-		}
-
-		const id = Number(params.id);
-		const docId = Number(params.docId);
-
-		const doc = await db.query.crmDocuments.findFirst({
-			where: and(eq(crmDocuments.id, docId), eq(crmDocuments.studentId, id)),
-		});
-
-		if (!doc) {
-			set.status = 404;
-			return { success: false, message: "File tidak ditemukan" };
-		}
-
-		await db.delete(crmDocuments).where(eq(crmDocuments.id, docId));
-
-		await recordFileAudit({
-			user,
-			studentId: id,
-			panel: "crm",
-			action: "DOCUMENT_DELETED",
-			entity: "crm_document",
-			entityId: docId,
-			targetLabel: `${doc.fileName} (crm / ${doc.documentKey})`,
-			beforeData: {
-				documentKey: doc.documentKey,
-				fileName: doc.fileName,
-				fileUrl: doc.fileUrl,
-			},
-			afterData: null,
-			summary: `Menghapus berkas CRM "${doc.fileName}" (${doc.documentKey})`,
-			request: context.request,
-		});
-
-		if (doc.fileUrl) {
-			const match = doc.fileUrl.match(/\/files\/([^/]+)\/download/);
-			if (match?.[1]) {
-				await fileService.deleteFile(match[1]).catch(() => {});
-			}
-		}
-
-		// Check if any documents with the same documentKey remain for this student
-		const remainingDocs = await db.query.crmDocuments.findMany({
-			where: and(
-				eq(crmDocuments.studentId, id),
-				eq(crmDocuments.documentKey, doc.documentKey),
-			),
-		});
-
-		if (remainingDocs.length === 0) {
-			const flagMap: Record<string, string> = {
-				ods_report: "isOds1Report",
-				ods_1_report: "isOds1Report",
-				ods_1: "isOds1Report",
-				ods_2_report: "isOds2Report",
-				ods_2: "isOds2Report",
-				ods_3_report: "isOds3Report",
-				ods_3: "isOds3Report",
-				ods_4_report: "isOds4Report",
-				ods_4: "isOds4Report",
-				ods_5_report: "isOds5Report",
-				ods_5: "isOds5Report",
-				ods_documentation: "odsDocumentation",
-				pramagang_report: "isPrammagangReport",
-				pramagang_documentation: "isPrammagangDocumentation",
-			};
-			const crmUpdate: Record<string, any> = { updatedAt: new Date() };
-			if (flagMap[doc.documentKey]) {
-				crmUpdate[flagMap[doc.documentKey]] = false;
-			}
-			const odsIdxMap: Record<string, number> = {
-				ods_1_report: 0,
-				ods_1: 0,
-				ods_report: 0,
-				ods_2_report: 1,
-				ods_2: 1,
-				ods_3_report: 2,
-				ods_3: 2,
-				ods_4_report: 3,
-				ods_4: 3,
-				ods_5_report: 4,
-				ods_5: 4,
-			};
-			if (odsIdxMap[doc.documentKey] !== undefined) {
-				const crmRow = await db.query.crmData.findFirst({
-					where: eq(crmData.studentId, id),
-				});
-				let odsList: any[] = [];
-				if (crmRow?.odsDetails) {
-					try {
-						odsList =
-							typeof crmRow.odsDetails === "string"
-								? JSON.parse(crmRow.odsDetails)
-								: (crmRow.odsDetails as any[]);
-						if (!Array.isArray(odsList)) odsList = [];
-					} catch {}
-				}
-				const idx = odsIdxMap[doc.documentKey];
-				if (odsList[idx]) {
-					odsList[idx] = { ...odsList[idx], isDone: false };
-					crmUpdate.odsDetails = odsList;
-				}
-			}
-			await db.update(crmData).set(crmUpdate).where(eq(crmData.studentId, id));
-		}
-
-		// Re-evaluate isOdsReport
-		const allCrmDocs = await db.query.crmDocuments.findMany({
-			where: eq(crmDocuments.studentId, id),
-		});
-		const has1 = allCrmDocs.some(
-			(d) =>
-				d.documentKey === "ods_1_report" ||
-				d.documentKey === "ods_1" ||
-				d.documentKey === "ods_report",
-		);
-		const has2 = allCrmDocs.some(
-			(d) => d.documentKey === "ods_2_report" || d.documentKey === "ods_2",
-		);
-		const has3 = allCrmDocs.some(
-			(d) => d.documentKey === "ods_3_report" || d.documentKey === "ods_3",
-		);
-		const has4 = allCrmDocs.some(
-			(d) => d.documentKey === "ods_4_report" || d.documentKey === "ods_4",
-		);
-		const has5 = allCrmDocs.some(
-			(d) => d.documentKey === "ods_5_report" || d.documentKey === "ods_5",
-		);
-		await db
-			.update(crmData)
-			.set({
-				isOdsReport: has1 && has2 && has3 && has4 && has5,
-				updatedAt: new Date(),
-			})
-			.where(eq(crmData.studentId, id));
-
-		await refreshCrmStatus(id, {
-			user,
-			request: context.request,
-			reason: "hapus berkas CRM",
-		});
-		await invalidateCrmCaches(id);
-		return { success: true };
 	});
+
+// Hapus berkas CRM: DELETE /students/:id/:panel/documents/:docId di documents.ts.
+// Route khusus staf di sini dulu mendahuluinya, sehingga mahasiswa selalu
+// ditolak saat menghapus berkasnya sendiri dari portal.

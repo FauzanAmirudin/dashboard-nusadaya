@@ -196,7 +196,25 @@ export function FinalDecisionPanel({
 		: false;
 
 	const canEdit = userRole === "superadmin" && isAllPanelsAcc;
-	const canApproveDirector = userRole === "superadmin" && isAllPanelsAcc;
+	const isApproved = Boolean(data?.decision?.isApprovedByDirector);
+	// Persetujuan yang sudah ada tetap bisa dicabut walau ada ACC yang batal
+	const canApproveDirector =
+		userRole === "superadmin" && (isAllPanelsAcc || isApproved);
+	const missingAcc = data
+		? [
+				{ label: "PMB", acc: data.pmbAcc },
+				{ label: "CRM", acc: data.crmAcc },
+				{ label: "Finance", acc: data.financeAcc },
+				{ label: "Akademik", acc: data.academicAcc },
+				{ label: "Tim Magang", acc: data.internshipAcc },
+			]
+				.filter((panel) => !panel.acc?.isAcc)
+				.map((panel) => panel.label)
+		: [];
+	// ACC bisa dicabut setelah keputusan dibuat: keputusannya perlu ditinjau
+	const needsReview =
+		missingAcc.length > 0 &&
+		(isApproved || data?.decision?.evaluatorDecision === "layak_berangkat");
 
 	// Nilai terakhir dari server: pilihan yang belum disimpan tidak ditimpa
 	const savedForm = useRef<{ decision: string; notes: string } | null>(null);
@@ -250,7 +268,11 @@ export function FinalDecisionPanel({
 			fetchData();
 			onUpdate();
 		} else {
-			toast.error(res.data?.message || "Gagal menyimpan keputusan");
+			toast.error(
+				(res.error?.value as any)?.message ||
+					res.data?.message ||
+					"Gagal menyimpan keputusan",
+			);
 		}
 		setIsSubmitting(false);
 	};
@@ -324,7 +346,9 @@ export function FinalDecisionPanel({
 			onUpdate();
 		} else {
 			toast.error(
-				res.data?.message || "Gagal memperbarui persetujuan direktur",
+				(res.error?.value as any)?.message ||
+					res.data?.message ||
+					"Gagal memperbarui persetujuan direktur",
 			);
 		}
 		setIsSubmitting(false);
@@ -360,11 +384,20 @@ export function FinalDecisionPanel({
 			data.decision.evaluatorDecision as keyof typeof keputusanConfig
 		] || keputusanConfig.menunggu;
 	const isWarning =
-		selectedDecision === "layak_berangkat" &&
-		data.student.overallStatus !== "AMAN";
+		selectedDecision === "layak_berangkat" && missingAcc.length > 0;
 
 	return (
 		<div className="space-y-6">
+			{needsReview && (
+				<div
+					role="alert"
+					className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+				>
+					<span className="font-semibold">Keputusan perlu ditinjau ulang.</span>{" "}
+					Panel berikut tidak lagi ACC setelah keputusan dibuat:{" "}
+					{missingAcc.join(", ")}.
+				</div>
+			)}
 			{/* STATUS AKTIF */}
 			<Card
 				className={`border-2 ${activeConf.border} shadow-sm overflow-hidden`}
@@ -839,13 +872,8 @@ export function FinalDecisionPanel({
 								<AlertTriangle className="h-4 w-4" />
 								<AlertTitle>Tidak Memenuhi Syarat</AlertTitle>
 								<AlertDescription>
-									Status Akhir mahasiswa ini adalah{" "}
-									<strong>
-										{data.student.overallStatus.replace("_", " ")}
-									</strong>
-									. Keputusan "Layak Berangkat" tidak dapat diberikan karena
-									masih ada persyaratan divisi yang belum terpenuhi
-									(Tunggakan/Dokumen Belum ACC).
+									Keputusan "Layak Berangkat" belum dapat diberikan. Panel yang
+									belum ACC: <strong>{missingAcc.join(", ")}</strong>.
 								</AlertDescription>
 							</Alert>
 						)}
