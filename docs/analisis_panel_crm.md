@@ -12,7 +12,7 @@ Metode:
 
 ## Status penerapan (tracker)
 
-Diperbarui: 4 Desember 2026. Tanda: `[x]` selesai, `[ ]` belum atau sebagian (lihat catatan). Rincian tiap tahap ada di bagian "Hasil penerapan Tahap N" di bawahnya.
+Diperbarui: 8 Desember 2026. Tanda: `[x]` selesai, `[ ]` belum atau sebagian (lihat catatan). Rincian tiap tahap ada di bagian "Hasil penerapan Tahap N" di bawahnya.
 
 ### Tahap 1 (P0): Tutup celah keamanan dan kunci aturan
 
@@ -33,7 +33,7 @@ Diperbarui: 4 Desember 2026. Tanda: `[x]` selesai, `[ ]` belum atau sebagian (li
 
 - [x] **9. Semua jalur yang menurunkan checklist mengevaluasi ulang ACC** lewat `withCrmRow` (K2 sementara: dicabut otomatis + audit).
 - [x] **10. Status hafalan**: dasar dari hitungan PA; dispensasi CRM dicatat dan tidak ditimpa sinkron PA (K3 sementara).
-- [x] **11. Hari praktik mengikuti hitungan presensi terbaru** (bisa turun).
+- [x] **11. Hari praktik mengikuti hitungan presensi terbaru** (bisa turun): baru benar-benar selesai di Tahap 5 (R3).
 - [x] **12. Perubahan daftar JSON memakai kunci baris**: ODS dari layar CRM digabung per sesi.
 - [x] **13. Setoran dari portal mahasiswa memicu pembaruan real-time** di layar CRM.
 - [x] **14. Tes otomatis**: `test/crm_tahap1.test.ts`, `test/crm_tahap2.test.ts`.
@@ -57,16 +57,67 @@ Diperbarui: 4 Desember 2026. Tanda: `[x]` selesai, `[ ]` belum atau sebagian (li
 - [x] **23. Tipe catatan "komunikasi industri"**: diterima API dan tampil di daftar catatan industri.
 - [x] **24. Kolom lama ditandai `@deprecated`** (kolom tetap ada). Pembacaan di web diarahkan ke kolom baru, dan route upload ganda kini 410.
 
+### Tahap 5: temuan audit ulang 8 Desember 2026
+
+Semua dibuktikan lewat API di database uji; R1, R2, dan R6 juga lewat browser. **R1–R17 sudah diperbaiki pada hari yang sama.** Uraian tiap butir adalah keadaan sebelum diperbaiki.
+
+Cara menguji ulang:
+
+- Tes API: `apps/api/test/crm_tahap5.test.ts` (23 tes).
+- E2E lewat browser: `bash scripts/e2e/run-crm.sh` (27 pemeriksaan, memakai database sementara di Docker).
+
+Perilaku yang berubah:
+
+- Kehadiran yang **baru turun** ke bawah 80% mencabut persetujuan kehadiran dan ACC CRM otomatis (pelaku audit: "Sistem"). Persetujuan lama yang sudah di bawah 80% tidak dicabut oleh sinkron ulang.
+- Isian presensi manual yang lebih besar dari catatan presensi tetap dipertahankan.
+- "Layak berangkat" dan persetujuan direktur yang baru butuh ACC PMB, CRM, Finance, Akademik, dan Magang. Bila ACC batal sesudahnya, layar Keputusan Akhir menampilkan peringatan; persetujuan tidak dicabut otomatis.
+- Mahasiswa yang belum lunas DP tidak bisa menyetor atau mengunggah berkas CRM.
+- Video untuk bulan mendatang ditolak.
+
+**Tinggi**
+
+- [x] **R1. Skrip di catatan monitoring ikut berjalan.** `logText` ditampilkan sebagai HTML tanpa disaring (`TabMonitoring.tsx`), dan tautan lampiran tidak divalidasi. Akun CRM, PA, atau Magang bisa menanam skrip yang membaca token login staf lain, termasuk superadmin.
+- [x] **R2. Riwayat catatan hanya menampilkan 5 terbaru dari semua jenis.** `GET /crm` memakai `limit: 5`, dan layar tidak memanggil `/crm/logs`. Data tetap ada di database, tetapi tidak terlihat.
+- [x] **R3. Koreksi presensi tidak menurunkan angka.** `syncAttendanceAggregate` memakai `Math.max` dengan angka lama: 4 dari 5 hadir dikoreksi menjadi alpha, CRM tetap 5/5. Persetujuan Kehadiran & Pembiasaan juga tidak dievaluasi ulang (ODS 5/35 dan piket 1/10 tetap disetujui).
+- [x] **R4. Keputusan akhir tidak memeriksa ACC di server.** `students.overall_status` tidak pernah diperbarui (selalu AMAN), jadi API menerima keputusan evaluator dan direktur tanpa ACC CRM. Layar web sudah mencegahnya. ACC CRM yang dibatalkan sesudahnya juga tidak memengaruhi atau menandai persetujuan direktur.
+- [x] **R5. Checklist video bisa selesai tanpa video.** Review video bulanan dengan `videoId` yang tidak ada, atau video pra-magang tanpa setoran, tetap mencentang checklist. Sebaliknya, `isPrammagangReport: false` tidak membatalkan checklist bila status videonya DISETUJUI.
+
+**Sedang**
+
+- [x] **R6. Dasbor CRM dan daftar mahasiswa mentok di 10/12** walau panelnya 12/12: `GET /students` tidak mengirim kolom video bulanan, Tri Dharma, dan status video pra-magang.
+- [x] **R7. Setoran portal bisa hilang diam-diam.** Mengedit video yang sudah tidak ada dibalas "berhasil", tetapi tidak masuk daftar.
+- [x] **R8. Kunci waiting list bisa dilewati** lewat setoran portal dan unggah dokumen (termasuk oleh staf CRM).
+- [x] **R9. ACC tidak memakai kunci baris.** ACC dan pembatalan checklist yang bersamaan menghasilkan ACC dengan checklist tidak lengkap (1 dari 25 percobaan).
+- [x] **R10. Semua peran staf, termasuk dosen, menerima data keuangan, PMB, dan catatan orang tua** lewat `GET /students/:id/crm`.
+- [x] **R11. Presensi ODS**: presensi milik mahasiswa lain bisa diubah lewat URL yang salah, dan perubahannya tidak tercatat di audit. Route pra-magang berpola sama (dari kode, belum diuji).
+
+**Rendah**
+
+- [x] **R12. Tri Dharma** menerima judul kosong, tanggal asal, dan (dari staf) status sembarang.
+- [x] **R13. Hapus laporan ODS oleh staf** menyisakan `hasReport: true` dan `reviewStatus: DISETUJUI`.
+- [x] **R14. Video bulanan** bisa dipindah ke bulan yang sudah disetujui (dobel) dan disetor untuk bulan mendatang.
+- [x] **R15. Respons API**: mahasiswa tidak ada dibalas 500; membatalkan ACC yang belum ada tetap menulis audit pencabutan.
+
+**Ditemukan saat memperbaiki**
+
+- [x] **R16. Mahasiswa tidak bisa menghapus berkasnya sendiri** di portal (selalu 403), karena route hapus khusus staf mendahului route yang benar.
+- [x] **R17. Token unduh berkas ikut terkirim ke situs luar** bila tautan yang ditampilkan bukan berkas di server sendiri (`getFileUrl`).
+
+**Perlu keputusan PM**
+
+- **K8.** Monitoring orang tua/industri bisa ditandai selesai tanpa satu pun catatan. Wajib minimal satu catatan?
+- **K9.** Sesi ODS bisa ditandai selesai tanpa berkas laporan. Wajib ada laporan?
+
 ### Temuan analisis dan statusnya
 
 | Kode | Status | Ditutup di | Catatan |
 |---|:--:|---|---|
-| C1 | Selesai | Tahap 1 (1, 2) | Daftar mahasiswa dan dasbor Evaluator ikut memakai checklist yang sama (Tahap 4) |
+| C1 | Selesai | Tahap 1 (1, 2) | Daftar mahasiswa dan dasbor ikut sama sejak Tahap 5 (R6) |
 | C2 | Selesai | Tahap 1 (4), Tahap 2 | Laporan ODS mahasiswa juga menunggu review |
 | C3 | Selesai | Tahap 1 (3) | |
 | C4 | Selesai | Tahap 2 (9) | |
 | C5 | Selesai | Tahap 2 (10) | Menunggu keputusan final K3 |
-| C6 | Selesai | Tahap 2 (11) | |
+| C6 | Selesai | Tahap 5 (R3) | |
 | C7 | Selesai | Tahap 2 (12) | |
 | C8 | Selesai | Tahap 1 (5) | Edit catatan belum ada (hapus = arsip) |
 | C9 | Selesai | Tahap 3 | Ringkasan dashboard menambah hitungan `proses` dan `butuhPerhatian` |
@@ -106,6 +157,9 @@ Default yang dipakai sementara:
 | K7 | Tri Dharma per mahasiswa | – |
 
 ### Di luar CRM, ditemukan saat pengujian
+
+- `PATCH /attendance/academic-data/:studentId` tidak memeriksa peran: semua staf bisa mengubah angka presensi yang menjadi syarat CRM. Termasuk panel Kehadiran, belum diubah.
+- `students.overall_status` tidak pernah diperbarui (selalu AMAN), padahal masih dipakai filter daftar mahasiswa.
 
 - Menghapus mahasiswa yang pernah mengunggah lewat portal gagal: FK `audit_logs.user_id` mengunci akun mahasiswanya.
 - `test/baris_pagi_hybrid.test.ts` dan `test/selfie_attendance.test.ts` memanggil `http://127.0.0.1:3001` (server dev sungguhan) dan memakai user id 32 yang di-hardcode. Perlu diubah ke `app.handle(...)`.
