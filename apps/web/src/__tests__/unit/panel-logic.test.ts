@@ -17,12 +17,15 @@ import {
 	getFinancePaymentStatus,
 	getGpaGrade,
 	getInternshipAccRequirements,
+	getInternshipProgress,
 	getKeputusanConfig,
 	getMagangDashboardChecklist,
 	getMagangDashboardStatus,
 	getMagangPrerequisites,
 	getPenempatanLabel,
+	INTERNSHIP_MAIN_KEYS,
 	isTaiwanDestination,
+	PRA_PASPOR_ACC_KEYS,
 	updateCrmField,
 } from "../../utils/panel-logic";
 import { calculateOverallStatus } from "../../utils/status";
@@ -873,13 +876,28 @@ describe("Tahap 3 — Panel Business Logic", () => {
 			videoDokumentasiReady: true,
 		});
 
-		it("counts 13 + 12 + 3 = 28 and accepts LOS in place of SKMA", () => {
+		it("counts 13 + 12 = 25 and accepts LOS in place of SKMA", () => {
 			const r = getInternshipAccRequirements(allDone(), false, "Taiwan");
 			expect(r.praPaspor).toEqual({ done: 13, total: 13, ok: true });
 			expect(r.dokumen.total).toBe(12);
 			expect(r.syaratAkhir.total).toBe(3);
-			expect(r.total).toBe(28);
+			expect(r.total).toBe(25);
 			expect(r.ok).toBe(true);
+		});
+
+		it("berkas kepulangan tidak menghalangi ACC (siap berangkat)", () => {
+			const r = getInternshipAccRequirements(
+				{
+					...allDone(),
+					logbookReady: false,
+					laporanAkhirReady: false,
+					videoDokumentasiReady: false,
+				},
+				false,
+				"Taiwan",
+			);
+			expect(r.ok).toBe(true);
+			expect(r.syaratAkhir).toEqual({ done: 0, total: 3, ok: false });
 		});
 
 		it("adds Gap Year item only for gap-year students", () => {
@@ -1135,11 +1153,8 @@ describe("Tahap 3 — Panel Business Logic", () => {
 			expect(getMagangDashboardStatus(null)).toBe("BUTUH_PERHATIAN");
 		});
 
-		it("returns PROSES above 30% and AMAN when all 6 done", () => {
-			expect(
-				getMagangDashboardStatus({ passportReady: true, mcuReady: true }),
-			).toBe("PROSES");
-			const all = {
+		it("status mengikuti syarat ACC, bukan ringkasan 6 tahap", () => {
+			const sixStages = {
 				passportReady: true,
 				loaConfirmed: true,
 				suhanReady: true,
@@ -1147,8 +1162,29 @@ describe("Tahap 3 — Panel Business Logic", () => {
 				visaReady: true,
 				pdtReady: true,
 			};
-			expect(getMagangDashboardChecklist(all, "Taiwan").completed).toBe(6);
-			expect(getMagangDashboardStatus(all, "Taiwan")).toBe("AMAN");
+			expect(getMagangDashboardChecklist(sixStages, "Taiwan").completed).toBe(
+				6,
+			);
+			// 6 tahap lengkap belum berarti siap di-ACC (pra-paspor belum ada)
+			expect(getMagangDashboardStatus(sixStages, "Taiwan")).toBe(
+				"BUTUH_PERHATIAN",
+			);
+			const ready = Object.fromEntries(
+				[
+					...PRA_PASPOR_ACC_KEYS,
+					...INTERNSHIP_MAIN_KEYS.filter((k) => k !== "suhanReady"),
+				].map((k) => [k, true]),
+			);
+			expect(getMagangDashboardStatus(ready, "Malaysia")).toBe("AMAN");
+			expect(getMagangDashboardStatus(ready, "Taiwan")).toBe("PROSES");
+			expect(getMagangDashboardStatus(ready, "Malaysia", true)).toBe("PROSES");
+		});
+
+		it("progres daftar sama dengan syarat ACC", () => {
+			const p = getInternshipProgress({ praPasporLos: true }, false, "Taiwan");
+			expect(p.total).toBe(25);
+			expect(p.items.find((i) => i.name === "SKMA / LOS")?.done).toBe(true);
+			expect(getInternshipProgress(null, true, "Malaysia").total).toBe(25);
 		});
 
 		it("returns ACC when isAcc regardless of checklist", () => {

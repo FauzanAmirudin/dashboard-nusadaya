@@ -5,8 +5,12 @@ import { Elysia } from "elysia";
 import { app } from "../src";
 import { db } from "../src/db";
 import {
+	academicData,
+	crmData,
+	financeData,
 	internshipData,
 	internshipInterviews,
+	pmbData,
 	students,
 	users,
 } from "../src/db/schema";
@@ -77,6 +81,25 @@ describe("Panel Magang: prasyarat ACC, wawancara, termin agensi", () => {
 		return { status: res.status, json: (await res.json()) as any };
 	};
 
+	/** ACC PMB, CRM, Akademik + registrasi & SPP Sem 1 lunas */
+	const meetMagangPrerequisites = async () => {
+		for (const table of [pmbData, crmData, academicData]) {
+			await db
+				.insert(table as typeof pmbData)
+				.values({ studentId })
+				.onConflictDoNothing();
+			await db
+				.update(table as typeof pmbData)
+				.set({ isAcc: true })
+				.where(eq(table.studentId, studentId));
+		}
+		await db.insert(financeData).values({ studentId }).onConflictDoNothing();
+		await db
+			.update(financeData)
+			.set({ registrasiStatus: true, mandiriSemesterStatus: true })
+			.where(eq(financeData.studentId, studentId));
+	};
+
 	beforeAll(async () => {
 		await Bun.sleep(2000); // tunggu DDL startup dari import `app`
 		const superUser = await db.query.users.findFirst({
@@ -119,6 +142,11 @@ describe("Panel Magang: prasyarat ACC, wawancara, termin agensi", () => {
 				await db
 					.delete(internshipData)
 					.where(eq(internshipData.studentId, studentId));
+				for (const table of [pmbData, crmData, academicData, financeData]) {
+					await db
+						.delete(table as typeof pmbData)
+						.where(eq(table.studentId, studentId));
+				}
 				await db.delete(students).where(eq(students.id, studentId));
 				return;
 			} catch {
@@ -146,6 +174,8 @@ describe("Panel Magang: prasyarat ACC, wawancara, termin agensi", () => {
 	});
 
 	it("wawancara: tambah lebih dari satu, urut tanggal, ubah, hapus", async () => {
+		// Keputusan K3: wawancara baru menunggu prasyarat Magang lengkap
+		await meetMagangPrerequisites();
 		const a = await call("POST", "/internship/interviews", superToken, {
 			interviewDate: "2026-10-20",
 			partnerName: "Grand Hyatt Taipei",

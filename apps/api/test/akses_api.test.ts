@@ -109,7 +109,14 @@ const makeStudent = async (suffix: string) => {
 };
 
 beforeAll(async () => {
-	for (const role of ["superadmin", "pmb", "finance", "magang", "akademik"]) {
+	for (const role of [
+		"superadmin",
+		"pmb",
+		"finance",
+		"magang",
+		"akademik",
+		"pa",
+	]) {
 		await account(role);
 	}
 	own = await makeStudent("sendiri");
@@ -138,7 +145,7 @@ describe("Akses API: tanpa login", () => {
 			`/krs/student/${own}`,
 			"/students/cohorts",
 			"/dashboard/summary",
-			"/magang/dashboard",
+			"/pa/dashboard",
 			"/courses/1/grades",
 			"/attendance/piket/daily-board",
 			"/attendance/sessions",
@@ -252,14 +259,13 @@ describe("Akses API: peran staf", () => {
 	});
 
 	it("requireRole benar-benar membatasi router", async () => {
-		expect((await call("GET", "/magang/dashboard", { as: "pmb" })).status).toBe(
+		// Router PA memakai requireRole(["pa", "superadmin"])
+		expect((await call("GET", "/pa/dashboard", { as: "pmb" })).status).toBe(
 			403,
 		);
+		expect((await call("GET", "/pa/dashboard", { as: "pa" })).status).toBe(200);
 		expect(
-			(await call("GET", "/magang/dashboard", { as: "magang" })).status,
-		).toBe(200);
-		expect(
-			(await call("GET", "/magang/dashboard", { as: "superadmin" })).status,
+			(await call("GET", "/pa/dashboard", { as: "superadmin" })).status,
 		).toBe(200);
 		expect(
 			(await call("GET", "/academic/published-documents", { as: "finance" }))

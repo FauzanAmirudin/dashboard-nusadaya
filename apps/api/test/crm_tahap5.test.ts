@@ -432,6 +432,45 @@ describe("R4: keputusan akhir memeriksa ACC panel", () => {
 				.set({ isAcc: true })
 				.where(eq(table.studentId, id));
 		}
+		// ACC Magang yang sah: checklist keberangkatan lengkap dan pembayaran
+		// prasyarat lunas (ACC yang tidak memenuhi syarat dicabut otomatis)
+		await db
+			.update(internshipData)
+			.set(
+				Object.fromEntries(
+					[
+						"praPasporPasFoto",
+						"praPasporKtm",
+						"praPasporKtp",
+						"praPasporKk",
+						"praPasporAktaKelahiran",
+						"praPasporSuratIzinOrtu",
+						"praPasporSl21",
+						"praPasporSkma",
+						"praPasporRekomendasiDisdik",
+						"praPasporKhs",
+						"praPasporKrs",
+						"praPasporTranskrip",
+						"praPasporIjazah",
+						"passportReady",
+						"interviewReady",
+						"mouReady",
+						"loaConfirmed",
+						"contractReady",
+						"mcuReady",
+						"visaReady",
+						"ticketReady",
+						"asesmenReady",
+						"dokumentasiReady",
+						"agenReady",
+					].map((key) => [key, true]),
+				),
+			)
+			.where(eq(internshipData.studentId, id));
+		await db
+			.update(financeData)
+			.set({ registrasiStatus: true, mandiriSemesterStatus: true })
+			.where(eq(financeData.studentId, id));
 		const onlyCrm = await evaluate("layak_berangkat");
 		expect(onlyCrm.json.message).toEndWith("belum ACC: CRM.");
 

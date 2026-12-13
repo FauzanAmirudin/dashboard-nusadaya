@@ -1,99 +1,21 @@
 /**
  * Skenario E2E Panel CRM lewat browser: portal mahasiswa → review CRM → ACC →
- * presensi → Magang/Keputusan Akhir. Dijalankan oleh scripts/e2e/run-crm.sh.
+ * presensi → Magang/Keputusan Akhir. Dijalankan oleh `bash scripts/e2e/run.sh crm`.
  */
-import { execFileSync } from "node:child_process";
-import { type Browser, chromium, type Page } from "playwright-core";
+import type { Page } from "playwright-core";
+import {
+	API,
+	check,
+	finish,
+	launchBrowser,
+	login,
+	OUT,
+	openAs,
+	sql,
+	WEB,
+} from "./lib";
 
-const env = (name: string) => {
-	const value = process.env[name];
-	if (!value) throw new Error(`${name} kosong. Jalankan lewat run-crm.sh`);
-	return value;
-};
-const API = env("E2E_API");
-const WEB = env("E2E_WEB");
-const OUT = env("E2E_OUT");
-const PASSWORD = "password";
-
-const sql = (query: string) =>
-	execFileSync(
-		"docker",
-		// biome-ignore format: argumen perintah lebih mudah dibaca sebaris
-		["exec", "-i", env("E2E_PG_CONTAINER"), "psql", "-U", "postgres", "-d", env("E2E_DB"), "-v", "ON_ERROR_STOP=1", "-qtA"],
-		{ input: query },
-	)
-		.toString()
-		.trim();
-
-let failed = 0;
-let total = 0;
-const check = (name: string, ok: boolean, detail: unknown = "") => {
-	total++;
-	if (!ok) failed++;
-	console.log(
-		`${ok ? "  OK   " : "  GAGAL"} ${name}${ok || detail === "" ? "" : ` (${JSON.stringify(detail)})`}`,
-	);
-};
-
-async function login(email: string) {
-	const res = await fetch(`${API}/auth/login`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ email, password: PASSWORD }),
-	});
-	const json = (await res.json()) as any;
-	if (!json.token) throw new Error(`Login ${email}: ${JSON.stringify(json)}`);
-	const request = async (method: string, path: string, body?: unknown) => {
-		const r = await fetch(`${API}${path}`, {
-			method,
-			headers: {
-				Authorization: `Bearer ${json.token}`,
-				...(body ? { "Content-Type": "application/json" } : {}),
-			},
-			body: body ? JSON.stringify(body) : undefined,
-		});
-		return { status: r.status, json: (await r.json()) as any };
-	};
-	return { ...json, request };
-}
-
-/** Buka browser sebagai satu akun; kesalahan server/JS dikumpulkan */
-async function openAs(browser: Browser, auth: any) {
-	const context = await browser.newContext({
-		viewport: { width: 1366, height: 900 },
-	});
-	await context.addInitScript((a) => {
-		if (localStorage.getItem("auth-storage")) return;
-		localStorage.setItem(
-			"auth-storage",
-			JSON.stringify({
-				state: {
-					user: a.user,
-					token: a.token,
-					fileToken: a.fileToken ?? null,
-					isAuthenticated: true,
-				},
-				version: 0,
-			}),
-		);
-	}, auth);
-	const page = await context.newPage();
-	page.setDefaultTimeout(20_000);
-	const errors: string[] = [];
-	page.on("response", (r) => {
-		if (r.url().startsWith(API) && r.status() >= 400) {
-			errors.push(
-				`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`,
-			);
-		}
-	});
-	page.on("pageerror", (e) => errors.push(`JS ${e.message.split("\n")[0]}`));
-	return { page, errors, close: () => context.close() };
-}
-
-const browser = await chromium
-	.launch({ channel: "chrome" })
-	.catch(() => chromium.launch({ channel: "msedge" }));
+const browser = await launchBrowser();
 let current: Page | undefined;
 
 try {
@@ -281,12 +203,20 @@ try {
 	sql(`
 		update pmb_data set is_acc=true where student_id=${sid};
 		insert into pmb_data(student_id,is_acc) select ${sid},true where not exists (select 1 from pmb_data where student_id=${sid});
-		update finance_data set is_acc=true where student_id=${sid};
-		insert into finance_data(student_id,is_acc) select ${sid},true where not exists (select 1 from finance_data where student_id=${sid});
+		insert into finance_data(student_id) values (${sid}) on conflict do nothing;
+		update finance_data set is_acc=true, registrasi_status=true, mandiri_semester_status=true where student_id=${sid};
 		update academic_data set is_acc=true where student_id=${sid};
 		insert into academic_data(student_id,is_acc) select ${sid},true where not exists (select 1 from academic_data where student_id=${sid});
-		update internship_data set is_acc=true where student_id=${sid};
-		insert into internship_data(student_id,is_acc) select ${sid},true where not exists (select 1 from internship_data where student_id=${sid});
+		insert into internship_data(student_id) values (${sid}) on conflict do nothing;
+		update internship_data set is_acc=true, pra_paspor_pas_foto=true, pra_paspor_ktm=true,
+			pra_paspor_ktp=true, pra_paspor_kk=true, pra_paspor_akta_kelahiran=true,
+			pra_paspor_surat_izin_ortu=true, pra_paspor_sl21=true, pra_paspor_skma=true,
+			pra_paspor_rekomendasi_disdik=true, pra_paspor_khs=true, pra_paspor_krs=true,
+			pra_paspor_transkrip=true, pra_paspor_ijazah=true, passport_ready=true,
+			interview_ready=true, mou_ready=true, loa_confirmed=true, contract_ready=true,
+			suhan_ready=true, mcu_ready=true, visa_ready=true, ticket_ready=true,
+			asesmen_ready=true, dokumentasi_ready=true, agen_ready=true
+			where student_id=${sid};
 	`);
 	const decide = await admin.request(
 		"PATCH",
@@ -427,5 +357,4 @@ try {
 	await browser.close();
 }
 
-console.log(`\n${total - failed}/${total} lulus`);
-process.exit(failed ? 1 : 0);
+finish();

@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
-# Uji E2E Panel CRM di lingkungan sementara (Docker), terpisah dari database dev.
+# Uji E2E di lingkungan sementara (Docker), terpisah dari database dev.
 # Pemakaian, dari folder utama repo:
-#   bash scripts/e2e/run-crm.sh            # bangun web, siapkan DB kosong + seed, uji
-#   SKIP_BUILD=1 bash scripts/e2e/run-crm.sh   # pakai image web dari jalan sebelumnya
+#   bash scripts/e2e/run.sh crm              # bangun web, siapkan DB kosong + seed, uji CRM
+#   bash scripts/e2e/run.sh magang           # skenario Panel Magang
+#   SKIP_BUILD=1 bash scripts/e2e/run.sh crm # pakai image web dari jalan sebelumnya
 # Butuh: Docker, Bun, dan Google Chrome atau Microsoft Edge.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+SCENARIO="${1:-crm}"
+if [ ! -f "scripts/e2e/$SCENARIO.ts" ]; then
+	echo "Skenario tidak dikenal: $SCENARIO (pilihan: crm, magang)" >&2
+	exit 1
+fi
 
 PG=nusadaya-e2e-pg REDIS=nusadaya-e2e-redis WEB=nusadaya-e2e-web
 PG_PORT=15456 REDIS_PORT=16382 WEB_PORT=13000 API_PORT=13001
@@ -62,5 +68,5 @@ for _ in $(seq 1 60); do
 	sleep 1
 done
 
-echo "[4/4] Menjalankan skenario..."
-bun scripts/e2e/crm.ts
+echo "[4/4] Menjalankan skenario $SCENARIO..."
+bun "scripts/e2e/$SCENARIO.ts"
