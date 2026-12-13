@@ -158,7 +158,8 @@ Default yang dipakai sementara:
 
 ### Di luar CRM, ditemukan saat pengujian
 
-- `PATCH /attendance/academic-data/:studentId` tidak memeriksa peran: semua staf bisa mengubah angka presensi yang menjadi syarat CRM. Termasuk panel Kehadiran, belum diubah.
+- [x] `PATCH`/`DELETE /attendance/academic-data/:studentId` (rekap kehadiran manual) dulu bisa dipakai semua staf. Sejak 13 Desember 2026 hanya Akademik dan superadmin; angka divalidasi, tercatat di audit, dan penurunan kehadiran ikut mengevaluasi persetujuan CRM.
+- [ ] 20 route tulis presensi lain (sesi, catatan massal, piket, baris pagi, presensi mata kuliah) masih tanpa pemeriksaan peran: staf mana pun bisa mengubahnya. Akun mahasiswa sudah diblokir penjaga umum. Perlu dipetakan peran pemakainya dulu (analisis panel Kehadiran).
 - `students.overall_status` tidak pernah diperbarui (selalu AMAN), padahal masih dipakai filter daftar mahasiswa.
 
 - Menghapus mahasiswa yang pernah mengunggah lewat portal gagal: FK `audit_logs.user_id` mengunci akun mahasiswanya.

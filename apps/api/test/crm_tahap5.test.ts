@@ -123,6 +123,7 @@ beforeAll(async () => {
 		"crm",
 		"pa",
 		"dosen",
+		"akademik",
 		"evaluator",
 		"mahasiswa",
 	]) {
@@ -734,5 +735,79 @@ describe("R13/R16: hapus berkas CRM", () => {
 			reviewStatus: null,
 		});
 		expect(await done(sid, "Laporan ODS 1")).toBe(false);
+	});
+});
+
+describe("Rekap kehadiran manual (academic-data)", () => {
+	it("hanya Akademik, angka divalidasi, tercatat di audit, dan bertahan setelah sinkron", async () => {
+		const id = await makeStudent("rekap");
+		const patch = (as: string, body: unknown) =>
+			call("PATCH", `/attendance/academic-data/${id}`, { as, body });
+		const piket = { attendancePiketTotal: 10, attendancePiketPresent: 9 };
+		for (const as of ["dosen", "crm", "pa"]) {
+			expect((await patch(as, piket)).status).toBe(403);
+		}
+		expect(
+			(
+				await patch("akademik", {
+					attendancePiketTotal: 5,
+					attendancePiketPresent: 6,
+				})
+			).status,
+		).toBe(400);
+		expect((await patch("akademik", { attendancePiketTotal: -1 })).status).toBe(
+			400,
+		);
+		expect(
+			(await patch("akademik", { attendancePiketTotal: "10" })).status,
+		).toBe(400);
+		expect((await patch("akademik", {})).status).toBe(400);
+		expect(
+			(
+				await call("PATCH", "/attendance/academic-data/99999999", {
+					as: "akademik",
+					body: piket,
+				})
+			).status,
+		).toBe(404);
+
+		const ok = await patch("akademik", piket);
+		expect(ok.status).toBe(200);
+		await syncAttendanceAggregate(id);
+		const a = await acad(id);
+		expect([a?.attendancePiketPresent, a?.attendancePiketTotal]).toEqual([
+			9, 10,
+		]);
+		const [audit] = await auditsFor(id, "ATTENDANCE_SUMMARY_EDITED");
+		expect(audit.afterData).toEqual(piket);
+		expect(audit.userId).toBe(userIds.akademik);
+
+		expect(
+			(await call("DELETE", `/attendance/academic-data/${id}`, { as: "dosen" }))
+				.status,
+		).toBe(403);
+		expect(
+			(
+				await call("DELETE", `/attendance/academic-data/${id}`, {
+					as: "akademik",
+				})
+			).status,
+		).toBe(200);
+		expect((await acad(id))?.attendancePiketTotal).toBe(0);
+		expect(await auditsFor(id, "ATTENDANCE_SUMMARY_RESET")).toHaveLength(1);
+	});
+
+	it("isian manual yang menurunkan kehadiran ikut mencabut persetujuan CRM", async () => {
+		const id = await makeStudent("rekap2");
+		const patch = (body: unknown) =>
+			call("PATCH", `/attendance/academic-data/${id}`, {
+				as: "akademik",
+				body,
+			});
+		await patch({ attendancePiketTotal: 10, attendancePiketPresent: 10 });
+		await setCrm(id, { ...COMPLETE, isAcc: true, status: "ACC" });
+		await patch({ attendancePiketPresent: 5 });
+		const crm = await row(id);
+		expect([crm?.practiceAttendance, crm?.isAcc]).toEqual([false, false]);
 	});
 });

@@ -35,6 +35,14 @@ import { hasRole } from "../lib/permissions";
 import { notifyAfterMutation } from "../lib/realtime";
 import { GradeCalculationService } from "../modules/academic/grade-calculation.service";
 
+/** Pasangan kolom rekap kehadiran yang boleh diisi manual (total, hadir) */
+const MANUAL_ATTENDANCE_PAIRS = [
+	["attendanceTotal", "attendancePresent"],
+	["attendancePiketTotal", "attendancePiketPresent"],
+	["attendanceOdsTotal", "attendanceOdsPresent"],
+	["attendancePramagangTotal", "attendancePramagangPresent"],
+] as const;
+
 const PRACTICE_STATUSES = [
 	"hadir",
 	"izin",
@@ -351,79 +359,149 @@ export const attendanceRoutes = new Elysia({ prefix: "/attendance" })
 	// ==========================================
 	// ACADEMIC DATA (MANUAL OVERRIDE & RESET)
 	// ==========================================
-	.patch("/academic-data/:studentId", async ({ params, body }) => {
-		const studentId = parseInt(params.studentId, 10);
-		const payload = body as any;
-
-		const updateData: any = {};
-		if (payload.attendanceTotal !== undefined)
-			updateData.attendanceTotal = payload.attendanceTotal;
-		if (payload.attendancePresent !== undefined)
-			updateData.attendancePresent = payload.attendancePresent;
-		if (payload.attendancePiketTotal !== undefined)
-			updateData.attendancePiketTotal = payload.attendancePiketTotal;
-		if (payload.attendancePiketPresent !== undefined)
-			updateData.attendancePiketPresent = payload.attendancePiketPresent;
-		if (payload.attendanceOdsTotal !== undefined)
-			updateData.attendanceOdsTotal = payload.attendanceOdsTotal;
-		if (payload.attendanceOdsPresent !== undefined)
-			updateData.attendanceOdsPresent = payload.attendanceOdsPresent;
-		if (payload.attendancePramagangTotal !== undefined)
-			updateData.attendancePramagangTotal = payload.attendancePramagangTotal;
-		if (payload.attendancePramagangPresent !== undefined)
-			updateData.attendancePramagangPresent =
-				payload.attendancePramagangPresent;
-
+	.patch("/academic-data/:studentId", async (context) => {
+		const { params, body, set, request } = context;
+		const user = (context as any).user;
+		// Angka ini syarat persetujuan kehadiran CRM: hanya Akademik/superadmin
+		if (!hasRole(user, "akademik", "superadmin")) {
+			set.status = 403;
+			return {
+				success: false,
+				message: "Rekap kehadiran hanya dapat diubah tim Akademik.",
+			};
+		}
+		const studentId = Number(params.studentId);
 		const existingData = await db.query.academicData.findFirst({
 			where: eq(academicData.studentId, studentId),
 		});
-
-		if (existingData) {
-			const result = await db
-				.update(academicData)
-				.set(updateData)
-				.where(eq(academicData.id, existingData.id))
-				.returning();
-			return { success: true, data: result[0] };
-		} else {
-			const result = await db
-				.insert(academicData)
-				.values({
-					studentId,
-					...updateData,
-				})
-				.returning();
-			return { success: true, data: result[0] };
+		const student = await db.query.students.findFirst({
+			where: eq(students.id, studentId),
+			columns: { id: true },
+		});
+		if (!student) {
+			set.status = 404;
+			return { success: false, message: "Mahasiswa tidak ditemukan" };
 		}
+
+		const payload = (body ?? {}) as Record<string, unknown>;
+		const updateData: Record<string, number> = {};
+		for (const [total, present] of MANUAL_ATTENDANCE_PAIRS) {
+			for (const key of [total, present]) {
+				if (payload[key] === undefined) continue;
+				const value = payload[key];
+				if (!Number.isInteger(value) || (value as number) < 0) {
+					set.status = 400;
+					return {
+						success: false,
+						message: `${key} harus bilangan bulat 0 atau lebih.`,
+					};
+				}
+				updateData[key] = value as number;
+			}
+			const nextTotal = updateData[total] ?? existingData?.[total] ?? 0;
+			const nextPresent = updateData[present] ?? existingData?.[present] ?? 0;
+			if (nextPresent > nextTotal) {
+				set.status = 400;
+				return {
+					success: false,
+					message: `Jumlah hadir (${present}) tidak boleh melebihi total sesi.`,
+				};
+			}
+		}
+		if (Object.keys(updateData).length === 0) {
+			set.status = 400;
+			return { success: false, message: "Tidak ada angka yang diubah." };
+		}
+
+		await (existingData
+			? db
+					.update(academicData)
+					.set({ ...updateData, updatedAt: new Date() })
+					.where(eq(academicData.id, existingData.id))
+			: db.insert(academicData).values({ studentId, ...updateData }));
+
+		await recordAuditEvent({
+			user,
+			request,
+			studentId,
+			category: "student",
+			panel: "kehadiran",
+			action: "ATTENDANCE_SUMMARY_EDITED",
+			entity: "academic_data",
+			entityId: studentId,
+			targetLabel: "Rekap kehadiran (isian manual)",
+			beforeData: Object.fromEntries(
+				Object.keys(updateData).map((key) => [
+					key,
+					(existingData as Record<string, unknown> | undefined)?.[key] ?? null,
+				]),
+			),
+			afterData: updateData,
+			summary: `Mengubah rekap kehadiran manual: ${Object.keys(updateData).join(", ")}`,
+		});
+		// Isian manual yang lebih besar dari catatan presensi dipertahankan
+		// sinkron; angka hari praktik dan persetujuan CRM ikut diperbarui.
+		await syncAttendanceAggregate(studentId);
+		const data = await db.query.academicData.findFirst({
+			where: eq(academicData.studentId, studentId),
+		});
+		// Sinkron di atas membandingkan dengan angka yang baru diisi, jadi
+		// penurunan karena isian manual diperiksa terhadap angka sebelumnya
+		await revokePracticeApprovalIfDropped(
+			studentId,
+			newlyBelowMinimum(pembiasaanGroups(existingData), pembiasaanGroups(data)),
+		);
+		const refreshed = await db.query.academicData.findFirst({
+			where: eq(academicData.studentId, studentId),
+		});
+		return { success: true, data: refreshed };
 	})
-	.delete("/academic-data/:studentId", async ({ params }) => {
-		const studentId = parseInt(params.studentId, 10);
-
+	.delete("/academic-data/:studentId", async (context) => {
+		const { params, set, request } = context;
+		const user = (context as any).user;
+		if (!hasRole(user, "akademik", "superadmin")) {
+			set.status = 403;
+			return {
+				success: false,
+				message: "Rekap kehadiran hanya dapat direset tim Akademik.",
+			};
+		}
+		const studentId = Number(params.studentId);
 		const existingData = await db.query.academicData.findFirst({
 			where: eq(academicData.studentId, studentId),
 		});
-
-		if (existingData) {
-			await db
-				.update(academicData)
-				.set({
-					attendanceTotal: 0,
-					attendancePresent: 0,
-					attendancePiketTotal: 0,
-					attendancePiketPresent: 0,
-					attendanceOdsTotal: 0,
-					attendanceOdsPresent: 0,
-					attendancePramagangTotal: 0,
-					attendancePramagangPresent: 0,
-				})
-				.where(eq(academicData.id, existingData.id));
+		if (!existingData) {
+			set.status = 404;
+			return { success: false, message: "Rekap kehadiran tidak ditemukan" };
 		}
-
-		// Also optionally delete all actual records for this student if "reset" implies erasing history,
-		// but the user said "hapus saja ... di tiap mahasiswa yang ada di tabel". Usually, it's safer to just zero the summary,
-		// or maybe they meant deleting the student? "akses edit hapus saja, pindahkan ke tiap tiap mahasiswa yang ada di tabel, lalu tabelnya itu menampilkan..."
-		// I will just reset the summary for now, which is what they confirmed.
-
+		const keys = MANUAL_ATTENDANCE_PAIRS.flat();
+		await db
+			.update(academicData)
+			.set({
+				...Object.fromEntries(keys.map((key) => [key, 0])),
+				attendanceSynced: null,
+				updatedAt: new Date(),
+			})
+			.where(eq(academicData.id, existingData.id));
+		await recordAuditEvent({
+			user,
+			request,
+			studentId,
+			category: "student",
+			panel: "kehadiran",
+			action: "ATTENDANCE_SUMMARY_RESET",
+			entity: "academic_data",
+			entityId: studentId,
+			targetLabel: "Rekap kehadiran",
+			beforeData: Object.fromEntries(
+				keys.map((key) => [key, existingData[key]]),
+			),
+			afterData: Object.fromEntries(keys.map((key) => [key, 0])),
+			summary:
+				"Mereset rekap kehadiran; angka dihitung ulang dari catatan presensi",
+		});
+		// Catatan presensi tidak dihapus: rekap langsung dihitung ulang darinya
+		await syncAttendanceAggregate(studentId);
 		return { success: true, message: "Attendance data reset successfully" };
 	})
 
@@ -3212,8 +3290,17 @@ export async function syncAttendanceAggregate(studentId: number) {
 		return writeAttendanceAggregate(tx, studentId);
 	});
 
-	// Persetujuan Kehadiran & Pembiasaan mensyaratkan 80%. Bila kehadiran baru
-	// saja turun di bawahnya, persetujuan (dan ACC yang bergantung) dicabut
+	await revokePracticeApprovalIfDropped(studentId, dropped);
+}
+
+/**
+ * Persetujuan Kehadiran & Pembiasaan mensyaratkan 80%. Bila kehadiran baru
+ * saja turun di bawahnya, persetujuan (dan ACC yang bergantung) dicabut.
+ */
+async function revokePracticeApprovalIfDropped(
+	studentId: number,
+	dropped: ReturnType<typeof newlyBelowMinimum>,
+) {
 	if (dropped.length === 0) return;
 	const crm = await db.query.crmData.findFirst({
 		where: eq(crmData.studentId, studentId),
