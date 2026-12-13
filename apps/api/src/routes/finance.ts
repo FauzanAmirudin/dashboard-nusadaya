@@ -19,6 +19,7 @@ import {
 } from "../db/schema";
 import { cacheDel, cacheInvalidatePattern } from "../lib/cache";
 import { updateFeeRecipient } from "../lib/fee-sharing";
+import { reconcileInternshipAcc } from "../lib/magang-prerequisites";
 import { getValidUserId, hasRole } from "../lib/permissions";
 import { FEE_RECIPIENT_FIELDS, recordPmbChange } from "../lib/pmb-audit";
 import { notifyChange } from "../lib/realtime";
@@ -38,6 +39,25 @@ async function invalidateFinanceCache(studentId?: number) {
 }
 
 export const financeRouter = new Elysia({ prefix: "/finance" })
+	// Pembayaran registrasi & SPP 1 adalah prasyarat Magang: bila dikoreksi,
+	// ACC Magang dievaluasi ulang sebelum respons dikirim
+	.onAfterHandle(async (context) => {
+		const { request, set } = context;
+		if (!["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) return;
+		if ((typeof set.status === "number" ? set.status : 200) >= 400) return;
+		const studentId = Number(
+			new URL(request.url).pathname.match(
+				/^\/finance\/(?:student|waiting-list|fee-sharing)\/(\d+)(?:\/|$)/,
+			)?.[1],
+		);
+		if (!studentId) return;
+		await reconcileInternshipAcc(studentId, {
+			user: (context as any).user,
+			request,
+		}).catch((err) =>
+			console.error("[Magang] Gagal mengevaluasi ulang ACC:", err),
+		);
+	})
 	// Dashboard: Requires finance or superadmin
 	.get("/dashboard", async (context) => {
 		const user = (context as any).user;

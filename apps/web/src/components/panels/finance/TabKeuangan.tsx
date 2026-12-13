@@ -1827,6 +1827,27 @@ export function TabKeuangan({
 					internshipState,
 					destinationCountry,
 				);
+				// Diisi Divisi Magang, diverifikasi Finance (keputusan K4)
+				const setVerification = async (term: string, verify: boolean) => {
+					const res = await fetch(
+						`${API_URL}/students/${studentId}/internship/agency-payment/${term}/verify`,
+						{
+							method: verify ? "POST" : "DELETE",
+							headers: { Authorization: `Bearer ${getToken()}` },
+						},
+					);
+					const json = await res.json().catch(() => ({}));
+					if (res.ok && json.success) {
+						toast.success(
+							verify
+								? "Pembayaran agensi diverifikasi"
+								: "Verifikasi pembayaran agensi dibatalkan",
+						);
+						onUpdate();
+					} else {
+						toast.error(json.message || "Gagal memperbarui verifikasi");
+					}
+				};
 				return (
 					<section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
 						<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-6">
@@ -1840,31 +1861,37 @@ export function TabKeuangan({
 								variant="outline"
 								className="w-fit text-[11px] font-medium text-slate-600 bg-white border-slate-200"
 							>
-								Dicatat Divisi Magang · Hanya Baca
+								Dicatat Divisi Magang · Diverifikasi Finance
 							</Badge>
 						</div>
 
 						<div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 sm:p-6">
 							{agencyTerms.map((term) => {
-								const statusBadge = term.paid ? (
-									<Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[11px] gap-1">
-										<CheckCircle2 className="w-3 h-3" />
-										Lunas
-									</Badge>
-								) : term.isOverdue ? (
-									<Badge className="bg-amber-100 text-amber-800 border-amber-200 text-[11px] gap-1">
-										<AlertCircle className="w-3 h-3" />
-										Perlu Dibayar
-									</Badge>
-								) : (
-									<Badge
-										variant="outline"
-										className="bg-slate-50 text-slate-600 border-slate-200 text-[11px] gap-1"
-									>
-										<Clock className="w-3 h-3" />
-										Menunggu Pemicu
-									</Badge>
-								);
+								const statusBadge =
+									term.paid && term.verified ? (
+										<Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[11px] gap-1">
+											<CheckCircle2 className="w-3 h-3" />
+											Lunas · Terverifikasi
+										</Badge>
+									) : term.paid ? (
+										<Badge className="bg-sky-100 text-sky-800 border-sky-200 text-[11px] gap-1">
+											<Clock className="w-3 h-3" />
+											Menunggu Verifikasi Finance
+										</Badge>
+									) : term.isOverdue ? (
+										<Badge className="bg-amber-100 text-amber-800 border-amber-200 text-[11px] gap-1">
+											<AlertCircle className="w-3 h-3" />
+											Perlu Dibayar
+										</Badge>
+									) : (
+										<Badge
+											variant="outline"
+											className="bg-slate-50 text-slate-600 border-slate-200 text-[11px] gap-1"
+										>
+											<Clock className="w-3 h-3" />
+											Menunggu Pemicu
+										</Badge>
+									);
 
 								return (
 									<div
@@ -1913,6 +1940,23 @@ export function TabKeuangan({
 												</span>
 											</div>
 										</div>
+										{canEdit && term.paid && (
+											<div className="flex justify-end">
+												<button
+													type="button"
+													onClick={() =>
+														setVerification(term.key, !term.verified)
+													}
+													className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
+														term.verified
+															? "border border-slate-300 text-slate-700 hover:bg-slate-50"
+															: "bg-[#0517B0] text-white hover:bg-blue-800"
+													}`}
+												>
+													{term.verified ? "Batalkan Verifikasi" : "Verifikasi"}
+												</button>
+											</div>
+										)}
 									</div>
 								);
 							})}

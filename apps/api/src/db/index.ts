@@ -874,6 +874,10 @@ export async function ensureDatabaseSchema() {
 			ALTER TABLE crm_data ADD COLUMN IF NOT EXISTS vocab_override_by INTEGER REFERENCES users(id);
 			ALTER TABLE crm_data ADD COLUMN IF NOT EXISTS vocab_override_at TIMESTAMP;
 			ALTER TABLE academic_data ADD COLUMN IF NOT EXISTS attendance_synced JSONB;
+			ALTER TABLE internship_data ADD COLUMN IF NOT EXISTS agen_dp_verified_at TIMESTAMP;
+			ALTER TABLE internship_data ADD COLUMN IF NOT EXISTS agen_dp_verified_by INTEGER REFERENCES users(id);
+			ALTER TABLE internship_data ADD COLUMN IF NOT EXISTS agen_pelunasan_verified_at TIMESTAMP;
+			ALTER TABLE internship_data ADD COLUMN IF NOT EXISTS agen_pelunasan_verified_by INTEGER REFERENCES users(id);
 
 			-- MAGANG: Wawancara user lebih dari satu (tanggal + hotel/agent + hasil)
 			CREATE TABLE IF NOT EXISTS internship_interviews (

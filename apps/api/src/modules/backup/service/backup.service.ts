@@ -48,6 +48,7 @@ import {
 	sanitizeSegment,
 } from "../utils/backup-naming";
 import { collectCrmSnapshot } from "./crm-snapshot";
+import { collectMagangSnapshot } from "./magang-snapshot";
 import {
 	collectFormResponsesSnapshot,
 	collectPmbSnapshot,
@@ -552,6 +553,25 @@ export class BackupService {
 						await writeDataFile(
 							outputDir,
 							join("students", meta.folderName, "00_Data", "crm.json"),
+							snapshot,
+							studentId,
+						),
+					);
+				}
+			}
+			// 4d. Arsip data Magang (isian, wawancara, monitoring, asesmen)
+			const includesMagangData =
+				!filters.category &&
+				(!filters.panel || filters.panel.toLowerCase() === "magang");
+			if (includesMagangData) {
+				for (const studentId of studentIds) {
+					const snapshot = await collectMagangSnapshot(studentId);
+					const meta = studentMap.get(studentId);
+					if (!snapshot || !meta) continue;
+					dataFiles.push(
+						await writeDataFile(
+							outputDir,
+							join("students", meta.folderName, "00_Data", "magang.json"),
 							snapshot,
 							studentId,
 						),

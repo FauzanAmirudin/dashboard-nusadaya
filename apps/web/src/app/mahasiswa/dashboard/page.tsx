@@ -152,7 +152,7 @@ export default function MahasiswaDashboard() {
 			case "internship":
 				return {
 					percent: data.mainPercent ?? 0,
-					label: `Pra-Paspor ${data.praPasporCompleted ?? 0}/11 • Tahapan ${data.mainCompleted ?? 0}/12`,
+					label: `Pra-Paspor ${data.praPasporCompleted ?? 0}/${data.praPasporTotal ?? 13} • Tahapan ${data.mainCompleted ?? 0}/${data.mainTotal ?? 11}`,
 				};
 			default:
 				return { percent: 0, label: "-" };

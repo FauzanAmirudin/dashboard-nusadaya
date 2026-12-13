@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
 	AlertDialog,
@@ -155,12 +155,12 @@ export function InternshipPanel({
 		"akademik",
 		"superadmin",
 	);
-	// Hak ACC sama dengan server (POST/DELETE /internship/acc)
+	// Hak ubah dan ACC sama dengan server: Akademik hanya melihat
 	const canAcc = hasRole(user, "magang", "internship", "superadmin");
 	const [data, setData] = useState<InternshipData | null>(null);
 
-	const canEdit = isMagang;
-	const canEditPostInternship = isMagang;
+	const canEdit = canAcc;
+	const canEditPostInternship = canAcc;
 
 	const [isSaving, setIsSaving] = useState(false);
 	const [loadingItem, setLoadingItem] = useState<string | null>(null);
@@ -214,12 +214,38 @@ export function InternshipPanel({
 		}
 	};
 
+	// Isian yang belum disimpan dan permintaan yang sedang berjalan: pemuatan
+	// ulang tidak boleh menimpanya (lihat useRealtime di bawah)
+	const hasLocalDraft = useRef(false);
+	const notesDraft = useRef(false);
+	const pendingSaves = useRef(0);
+	const fetchSeq = useRef(0);
+	const writeSeq = useRef(0);
+
+	const trackSave = async <T,>(save: () => Promise<T>): Promise<T> => {
+		pendingSaves.current++;
+		writeSeq.current++;
+		try {
+			return await save();
+		} finally {
+			pendingSaves.current--;
+		}
+	};
+
 	const fetchInternshipData = async () => {
+		const seq = ++fetchSeq.current;
+		const writesAtStart = writeSeq.current;
 		const res = await api.students[studentId.toString()].internship.get();
-		if (res.data?.success && res.data.data) {
+		// Respons lama (ada pemuatan lebih baru atau simpan sesudah permintaan
+		// ini dikirim) diabaikan agar centang tidak berbalik di layar
+		const isStale =
+			seq !== fetchSeq.current ||
+			writesAtStart !== writeSeq.current ||
+			pendingSaves.current > 0;
+		if (res.data?.success && res.data.data && !isStale) {
 			const fetchedData = res.data.data as unknown as InternshipData;
-			setData(fetchedData);
-			setNotes(fetchedData.notes || "");
+			if (!hasLocalDraft.current) setData(fetchedData);
+			if (!notesDraft.current) setNotes(fetchedData.notes || "");
 		}
 
 		// Prasyarat Magang (sumber: server, aturan yang sama dengan validasi ACC)
@@ -277,14 +303,16 @@ export function InternshipPanel({
 		fetchInternshipData();
 	}, [studentId]);
 
-	// Prasyarat magang membaca data PMB & Finance
+	// Prasyarat membaca ACC PMB, CRM, Akademik dan pembayaran Finance; Magang
+	// sendiri bisa diubah staf lain
 	useRealtime(fetchInternshipData, {
 		studentId,
-		topics: ["pmb", "finance", "student"],
+		topics: ["pmb", "crm", "academic", "finance", "internship", "student"],
 	});
 
 	const handleLocalChange = (field: any, value: any) => {
 		if (!canEdit) return;
+		hasLocalDraft.current = true;
 		setData((prev) =>
 			prev ? ({ ...prev, [field]: value } as InternshipData) : null,
 		);
@@ -298,11 +326,12 @@ export function InternshipPanel({
 		if (!canEdit || !data) return;
 		setIsSaving(true);
 		const payload = value !== undefined ? value : (data as any)[field];
-		const { error } = await api.students[studentId.toString()].internship.patch(
-			{
+		const { error } = await trackSave(() =>
+			api.students[studentId.toString()].internship.patch({
 				[field]: payload,
-			},
+			}),
 		);
+		if (!error) hasLocalDraft.current = false;
 		if (error) {
 			toast.error("Gagal menyimpan perubahan");
 		} else {
@@ -316,9 +345,10 @@ export function InternshipPanel({
 	const handleSaveFields = async (patch: Record<string, unknown>) => {
 		if (!canEdit || !data) return false;
 		setIsSaving(true);
-		const { error } = await api.students[studentId.toString()].internship.patch(
-			patch as any,
+		const { error } = await trackSave(() =>
+			api.students[studentId.toString()].internship.patch(patch as any),
 		);
+		if (!error) hasLocalDraft.current = false;
 		setIsSaving(false);
 		if (error) {
 			toast.error("Gagal menyimpan perubahan");
@@ -339,10 +369,10 @@ export function InternshipPanel({
 			prev ? ({ ...prev, [field]: value } as InternshipData) : null,
 		);
 
-		const { error } = await api.students[studentId.toString()].internship.patch(
-			{
+		const { error } = await trackSave(() =>
+			api.students[studentId.toString()].internship.patch({
 				[field]: value,
-			},
+			}),
 		);
 
 		if (error) {
@@ -360,12 +390,13 @@ export function InternshipPanel({
 	const handleSaveNotes = async () => {
 		if (!canEdit) return;
 		setIsSaving(true);
-		const { error } = await api.students[studentId.toString()].internship.patch(
-			{ notes },
+		const { error } = await trackSave(() =>
+			api.students[studentId.toString()].internship.patch({ notes }),
 		);
 		if (error) {
 			toast.error("Gagal menyimpan catatan");
 		} else {
+			notesDraft.current = false;
 			toast.success("Catatan internal magang berhasil disimpan");
 			await fetchInternshipData();
 			onUpdate();
@@ -437,9 +468,7 @@ export function InternshipPanel({
 			? "Prasyarat belum terpenuhi"
 			: !req.praPaspor.ok
 				? "Lengkapi Pra-Paspor"
-				: !req.dokumen.ok
-					? "Lengkapi Dokumen Keberangkatan"
-					: "Lengkapi Syarat Akhir";
+				: "Lengkapi Dokumen Keberangkatan";
 
 	// Tab pertama yang belum lengkap dibuka otomatis
 	const defaultTab = !req.praPaspor.ok
@@ -477,13 +506,9 @@ export function InternshipPanel({
 			ok: req.dokumen.ok,
 			detail: `${req.dokumen.done}/${req.dokumen.total} dokumen`,
 		},
-		{
-			key: "syarat-akhir",
-			label: "Syarat Akhir",
-			ok: req.syaratAkhir.ok,
-			detail: `${req.syaratAkhir.done}/${req.syaratAkhir.total} berkas kepulangan`,
-		},
 	];
+	// Berkas kepulangan = penanda magang selesai, bukan syarat ACC (siap berangkat)
+	const isInternshipFinished = req.syaratAkhir.ok;
 
 	// Ponsel: titik status (hemat ruang); tablet/desktop: badge teks
 	const tabBadge = (ok: boolean, text: string) => (
@@ -570,10 +595,10 @@ export function InternshipPanel({
 							) : req.ok ? (
 								"Semua syarat terpenuhi. Siap diberi ACC."
 							) : (
-								"ACC bisa diberikan setelah ketiga kelompok di bawah lengkap."
+								"ACC (siap berangkat) bisa diberikan setelah kedua kelompok di bawah lengkap."
 							)}
 						</p>
-						<ul className="mt-3 grid gap-2 sm:grid-cols-3">
+						<ul className="mt-3 grid gap-2 sm:grid-cols-2">
 							{requirementRows.map((r) => (
 								<li
 									key={r.key}
@@ -599,6 +624,11 @@ export function InternshipPanel({
 								</li>
 							))}
 						</ul>
+						<p className="mt-2 text-xs text-slate-600">
+							Berkas kepulangan {req.syaratAkhir.done}/{req.syaratAkhir.total}
+							{isInternshipFinished ? " — magang selesai" : ""}. Diisi setelah
+							mahasiswa pulang dan tidak memengaruhi ACC keberangkatan.
+						</p>
 						{/* Pengingat termin pembayaran kampus ke agensi (tidak mengunci ACC) */}
 						{agencyReminders.length > 0 && (
 							<ul role="status" className="mt-3 space-y-1.5">
@@ -737,9 +767,17 @@ export function InternshipPanel({
 						handleBlurField={handleBlurField}
 						fetchInternshipData={fetchInternshipData}
 						notes={notes}
-						setNotes={setNotes}
+						setNotes={(value: string) => {
+							notesDraft.current = true;
+							setNotes(value);
+						}}
 						handleSaveNotes={handleSaveNotes}
 						isSaving={isSaving}
+						interviewBlockedReason={
+							prereq && !prereq.ok
+								? `Wawancara baru bisa dicatat setelah prasyarat lengkap: ${prereq.missing.join(", ")}.`
+								: null
+						}
 					/>
 				</TabsContent>
 

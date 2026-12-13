@@ -1,6 +1,6 @@
 import { unlink } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { db } from "../../db";
 import {
@@ -9,7 +9,11 @@ import {
 	students,
 	users,
 } from "../../db/schema";
-import { recordFileAudit, recordGradeAudit } from "../../lib/audit.service";
+import {
+	recordAuditEvent,
+	recordFileAudit,
+	recordGradeAudit,
+} from "../../lib/audit.service";
 import { resolveLegacyUploadsPath } from "../../lib/paths";
 import { hasRole } from "../../lib/permissions";
 import { fileService } from "../../modules/file/service/file.service";
@@ -24,6 +28,56 @@ function computeStatus(
 	if (hasFile) return "pdf_diunggah";
 	if (hasScore) return "nilai_diisi";
 	return "belum_dimulai";
+}
+
+/**
+ * Catatan asesmen milik mahasiswa di URL. Catatan mahasiswa lain dianggap
+ * tidak ada (dulu bisa diubah lewat alamat mahasiswa mana pun).
+ */
+async function findOwnNote(studentId: number, noteId: number) {
+	const [row] = await db
+		.select({ note: departureAssessmentNotes })
+		.from(departureAssessmentNotes)
+		.innerJoin(
+			departureAssessments,
+			eq(departureAssessments.id, departureAssessmentNotes.assessmentId),
+		)
+		.where(
+			and(
+				eq(departureAssessmentNotes.id, noteId),
+				eq(departureAssessments.studentId, studentId),
+			),
+		);
+	return row?.note ?? null;
+}
+
+async function auditNote(
+	context: any,
+	studentId: number,
+	action: string,
+	before: string | null,
+	after: string | null,
+	noteId: number,
+) {
+	await recordAuditEvent({
+		user: context.user,
+		request: context.request,
+		studentId,
+		category: "student",
+		panel: "akademik",
+		action,
+		entity: "departure_assessment_note",
+		entityId: noteId,
+		targetLabel: "Catatan asesmen keberangkatan",
+		beforeData: before === null ? null : { content: before },
+		afterData: after === null ? null : { content: after },
+		summary:
+			action === "DEPARTURE_NOTE_CREATED"
+				? "Menambah catatan asesmen keberangkatan"
+				: action === "DEPARTURE_NOTE_DELETED"
+					? "Menghapus catatan asesmen keberangkatan"
+					: "Mengubah catatan asesmen keberangkatan",
+	});
 }
 
 export const departureAssessmentRoutes = new Elysia()
@@ -174,11 +228,14 @@ export const departureAssessmentRoutes = new Elysia()
 			const id = Number(params.id);
 			const { score, notes } = body;
 
-			// Validasi score
+			// Nilai bilangan bulat 0-100 (kolomnya integer; desimal dulu membuat error 500)
 			if (score !== null && score !== undefined) {
-				if (score < 0 || score > 100) {
+				if (!Number.isInteger(score) || score < 0 || score > 100) {
 					set.status = 400;
-					return { success: false, message: "Nilai harus antara 0-100" };
+					return {
+						success: false,
+						message: "Nilai harus bilangan bulat antara 0-100",
+					};
 				}
 			}
 
@@ -631,6 +688,15 @@ export const departureAssessmentRoutes = new Elysia()
 				})
 				.returning();
 
+			await auditNote(
+				context,
+				id,
+				"DEPARTURE_NOTE_CREATED",
+				null,
+				inserted[0].content,
+				inserted[0].id,
+			);
+
 			const note = await db.query.departureAssessmentNotes.findFirst({
 				where: eq(departureAssessmentNotes.id, inserted[0].id),
 				with: {
@@ -671,9 +737,7 @@ export const departureAssessmentRoutes = new Elysia()
 				return { success: false, message: "Konten catatan tidak boleh kosong" };
 			}
 
-			const existing = await db.query.departureAssessmentNotes.findFirst({
-				where: eq(departureAssessmentNotes.id, noteId),
-			});
+			const existing = await findOwnNote(Number(params.id), noteId);
 
 			if (!existing) {
 				set.status = 404;
@@ -684,6 +748,16 @@ export const departureAssessmentRoutes = new Elysia()
 				.update(departureAssessmentNotes)
 				.set({ content: content.trim(), updatedAt: new Date() })
 				.where(eq(departureAssessmentNotes.id, noteId));
+			if (existing.content !== content.trim()) {
+				await auditNote(
+					context,
+					Number(params.id),
+					"DEPARTURE_NOTE_UPDATED",
+					existing.content,
+					content.trim(),
+					noteId,
+				);
+			}
 
 			const updated = await db.query.departureAssessmentNotes.findFirst({
 				where: eq(departureAssessmentNotes.id, noteId),
@@ -717,9 +791,7 @@ export const departureAssessmentRoutes = new Elysia()
 
 		const noteId = Number(params.noteId);
 
-		const existing = await db.query.departureAssessmentNotes.findFirst({
-			where: eq(departureAssessmentNotes.id, noteId),
-		});
+		const existing = await findOwnNote(Number(params.id), noteId);
 
 		if (!existing) {
 			set.status = 404;
@@ -729,6 +801,15 @@ export const departureAssessmentRoutes = new Elysia()
 		await db
 			.delete(departureAssessmentNotes)
 			.where(eq(departureAssessmentNotes.id, noteId));
+		// Isi catatan yang dihapus tetap tersimpan di audit trail
+		await auditNote(
+			context,
+			Number(params.id),
+			"DEPARTURE_NOTE_DELETED",
+			existing.content,
+			null,
+			noteId,
+		);
 
 		return { success: true, message: "Catatan berhasil dihapus" };
 	});

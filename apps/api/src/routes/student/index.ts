@@ -1,5 +1,6 @@
 import { Elysia } from "elysia";
 import { cacheInvalidatePattern } from "../../lib/cache";
+import { reconcileInternshipAcc } from "../../lib/magang-prerequisites";
 import { notifyFromStudentUrl } from "../../lib/realtime";
 import { academicRoutes } from "./academic";
 import { coreRoutes } from "./core";
@@ -15,6 +16,23 @@ import { pmbRoutes } from "./pmb";
 import { statusRoutes } from "./status";
 
 export const studentsRouter = new Elysia({ prefix: "/students" })
+	// Prasyarat Magang (ACC PMB/CRM/Akademik, pembayaran) bisa gugur di panel
+	// mana pun: ACC Magang dievaluasi ulang sebelum respons dikirim
+	.onAfterHandle(async (context) => {
+		const { request, set } = context;
+		if (!["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) return;
+		if ((typeof set.status === "number" ? set.status : 200) >= 400) return;
+		const studentId = Number(
+			new URL(request.url).pathname.match(/^\/students\/(\d+)\//)?.[1],
+		);
+		if (!studentId) return;
+		await reconcileInternshipAcc(studentId, {
+			user: (context as any).user,
+			request,
+		}).catch((err) =>
+			console.error("[Magang] Gagal mengevaluasi ulang ACC:", err),
+		);
+	})
 	.onAfterResponse(async ({ request, set }) => {
 		if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
 			const status = typeof set.status === "number" ? set.status : 200;

@@ -55,6 +55,7 @@ import {
 	normalizeMonth,
 } from "../lib/crm-content";
 import { withCrmRow } from "../lib/crm-store";
+import { getInternshipChecks } from "../lib/internship-rules";
 import { PMB_REQUIRED_DOC_FIELDS } from "../lib/pmb-acc-requirements";
 import { GradeCalculationService } from "../modules/academic/grade-calculation.service";
 import { fileService } from "../modules/file/service/file.service";
@@ -497,43 +498,14 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 			100,
 		);
 
-		// Hitung Progress Magang (14 Pra-Paspor + 12 Tahapan Magang)
-		const praPasporChecklist = [
-			internship?.praPasporPasFoto,
-			internship?.praPasporKtm,
-			internship?.praPasporKtp,
-			internship?.praPasporKk,
-			internship?.praPasporAktaKelahiran,
-			internship?.praPasporSuratIzinOrtu,
-			internship?.praPasporSl21,
-			internship?.praPasporSkma,
-			internship?.praPasporRekomendasiDisdik,
-			internship?.praPasporKhs,
-			internship?.praPasporKrs,
-			internship?.praPasporTranskrip,
-			internship?.praPasporIjazah,
-			internship?.praPasporGapYear,
-		];
-		const praPasporCompleted = praPasporChecklist.filter(Boolean).length;
-		const praPasporPercent = Math.round((praPasporCompleted / 14) * 100);
-
-		// 12 dokumen keberangkatan — sama dengan getInternshipChecks (routes/student/internship.ts)
-		const mainMagangChecklist = [
-			internship?.passportReady,
-			internship?.interviewReady,
-			internship?.mouReady ?? internship?.moaReady,
-			internship?.loaConfirmed,
-			internship?.contractReady,
-			internship?.suhanReady,
-			internship?.mcuReady,
-			internship?.visaReady,
-			internship?.ticketReady,
-			internship?.asesmenReady ?? internship?.pdtReady,
-			internship?.dokumentasiReady,
-			internship?.agenReady,
-		];
-		const mainMagangCompleted = mainMagangChecklist.filter(Boolean).length;
-		const mainMagangPercent = Math.round((mainMagangCompleted / 12) * 100);
+		// Progres Magang: definisi sama dengan syarat ACC (lib/internship-rules)
+		const magangChecks = getInternshipChecks(
+			internship,
+			Boolean(pmb?.isGapYear),
+			studentData.destinationCountry,
+		);
+		const percentOf = (part: { completed: number; total: number }) =>
+			part.total > 0 ? Math.round((part.completed / part.total) * 100) : 0;
 
 		const responseData = {
 			pmb: {
@@ -592,12 +564,12 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 			internship: {
 				isAcc: internship?.isAcc ?? false,
 				status: internship?.status,
-				praPasporCompleted,
-				praPasporTotal: 14,
-				praPasporPercent,
-				mainCompleted: mainMagangCompleted,
-				mainTotal: 12,
-				mainPercent: mainMagangPercent,
+				praPasporCompleted: magangChecks.praPaspor.completed,
+				praPasporTotal: magangChecks.praPaspor.total,
+				praPasporPercent: percentOf(magangChecks.praPaspor),
+				mainCompleted: magangChecks.dokumen.completed,
+				mainTotal: magangChecks.dokumen.total,
+				mainPercent: percentOf(magangChecks.dokumen),
 			},
 			finalDecision: {
 				evaluatorDecision: decision?.evaluatorDecision,
@@ -1396,7 +1368,7 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 				})),
 			};
 		} else if (panelKey === "magang") {
-			const [magang, decision, documents] = await Promise.all([
+			const [magang, decision, documents, magangPmb] = await Promise.all([
 				db.query.internshipData.findFirst({
 					where: eq(internshipData.studentId, studentData.id),
 				}),
@@ -1406,9 +1378,20 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 				db.query.internshipDocuments.findMany({
 					where: eq(internshipDocuments.studentId, studentData.id),
 				}),
+				db.query.pmbData.findFirst({
+					where: eq(pmbData.studentId, studentData.id),
+					columns: { isGapYear: true },
+				}),
 			]);
 
 			data = {
+				// Syarat ACC Magang (siap berangkat), sama dengan panel staf
+				accChecklist: getInternshipChecks(
+					magang,
+					Boolean(magangPmb?.isGapYear),
+					studentData.destinationCountry,
+				).items,
+
 				// 0. Pra-Paspor (14 Berkas)
 				praPasporPasFoto: magang?.praPasporPasFoto ?? false,
 				praPasporKtm: magang?.praPasporKtm ?? false,
@@ -1507,14 +1490,7 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 				videoDokumentasiLink: magang?.videoDokumentasiLink,
 
 				// Dana Talangan Magang
-				danaTahap1Amount: magang?.danaTahap1Amount ?? 0,
-				danaTahap1Date: magang?.danaTahap1Date,
-				danaTahap1Notes: magang?.danaTahap1Notes,
-				isDanaTahap1Disbursed: magang?.isDanaTahap1Disbursed ?? false,
-				danaTahap2Amount: magang?.danaTahap2Amount ?? 0,
-				danaTahap2Date: magang?.danaTahap2Date,
-				danaTahap2Notes: magang?.danaTahap2Notes,
-				isDanaTahap2Disbursed: magang?.isDanaTahap2Disbursed ?? false,
+				// Dana talangan tidak dikirim dari sini: sumbernya data Finance
 
 				status: magang?.status,
 				isAcc: magang?.isAcc,

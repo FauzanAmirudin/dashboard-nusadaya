@@ -140,8 +140,17 @@ export const internshipData = pgTable(
 		agenPelunasanPaid: boolean("agen_pelunasan_paid").default(false),
 		agenPelunasanDate: timestamp("agen_pelunasan_date"),
 		agenPelunasanNominal: integer("agen_pelunasan_nominal"),
+		// Diisi Magang, diverifikasi Finance (rapat Segmen 24). Verifikasi batal
+		// otomatis bila Magang mengubah isian termin sesudahnya.
+		agenDpVerifiedAt: timestamp("agen_dp_verified_at"),
+		agenDpVerifiedBy: integer("agen_dp_verified_by").references(() => users.id),
+		agenPelunasanVerifiedAt: timestamp("agen_pelunasan_verified_at"),
+		agenPelunasanVerifiedBy: integer("agen_pelunasan_verified_by").references(
+			() => users.id,
+		),
 
-		// Dana Talangan - Tahap 1
+		// Dana Talangan - Tahap 1 & 2: kolom lama, tidak dipakai lagi. Sumber dana
+		// talangan ada di Finance (finance_data); kolom ini tidak bisa diubah lewat API.
 		danaTahap1Amount: integer("dana_tahap1_amount").default(0),
 		danaTahap1Date: timestamp("dana_tahap1_date"),
 		danaTahap1Notes: text("dana_tahap1_notes"),

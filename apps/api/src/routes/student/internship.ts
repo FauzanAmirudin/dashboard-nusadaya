@@ -12,20 +12,26 @@ import {
 	students,
 	users,
 } from "../../db/schema";
-import { recordGraduationStatusAudit } from "../../lib/audit.service";
+import {
+	computeObjectDiff,
+	recordAuditEvent,
+	recordGraduationStatusAudit,
+} from "../../lib/audit.service";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
+import {
+	AGENCY_TERMS,
+	type AgencyTerm,
+	agencyVerificationResets,
+	canManageInternship,
+	getInternshipChecks,
+	internshipStatusFor,
+	maskForAudit,
+	parseInternshipPatch,
+	redactInternshipFor,
+} from "../../lib/internship-rules";
 import { getMagangPrerequisites } from "../../lib/magang-prerequisites";
 
-/** Negara tujuan mahasiswa (untuk aturan khusus Taiwan: Suhan). */
-async function getDestinationCountry(studentId: number) {
-	const row = await db.query.students.findFirst({
-		where: eq(students.id, studentId),
-		columns: { destinationCountry: true },
-	});
-	return row?.destinationCountry ?? null;
-}
-
-import { getValidUserId, hasRole } from "../../lib/permissions";
+import { hasRole } from "../../lib/permissions";
 
 const interviewBody = t.Object({
 	interviewDate: t.Optional(
@@ -53,69 +59,175 @@ async function invalidateInternshipCaches(studentId: number) {
 	]);
 }
 
-/**
- * Standard Helper to compute completed count and total items for Magang
- */
-/** Alur dokumen & istilah Suhan hanya berlaku untuk penempatan Taiwan. */
-export function isTaiwanDestination(destinationCountry?: string | null) {
-	return (destinationCountry || "").toLowerCase().includes("taiwan");
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function isGapYearStudent(
+	studentId: number,
+	executor: Tx | typeof db = db,
+) {
+	const [row] = await executor
+		.select({ isGapYear: pmbData.isGapYear })
+		.from(pmbData)
+		.where(eq(pmbData.studentId, studentId));
+	return Boolean(row?.isGapYear);
 }
 
-function getInternshipChecks(
-	internship: any,
-	isGapYear = false,
-	destinationCountry?: string | null,
+/** Checklist ACC (siap berangkat) untuk baris Magang yang sudah dibaca */
+async function checksFor(
+	studentId: number,
+	row: typeof internshipData.$inferSelect,
+	executor: Tx | typeof db = db,
 ) {
-	const praPasporChecks = [
-		Boolean(internship?.praPasporPasFoto),
-		Boolean(internship?.praPasporKtm),
-		Boolean(internship?.praPasporKtp),
-		Boolean(internship?.praPasporKk),
-		Boolean(internship?.praPasporAktaKelahiran),
-		Boolean(internship?.praPasporSuratIzinOrtu),
-		Boolean(internship?.praPasporSl21),
-		Boolean(internship?.praPasporSkma || internship?.praPasporLos),
-		Boolean(internship?.praPasporRekomendasiDisdik),
-		Boolean(internship?.praPasporKhs),
-		Boolean(internship?.praPasporKrs),
-		Boolean(internship?.praPasporTranskrip),
-		Boolean(internship?.praPasporIjazah),
-		...(isGapYear ? [Boolean(internship?.praPasporGapYear)] : []),
-	];
+	const [student] = await executor
+		.select({ destinationCountry: students.destinationCountry })
+		.from(students)
+		.where(eq(students.id, studentId));
+	return getInternshipChecks(
+		row,
+		await isGapYearStudent(studentId, executor),
+		student?.destinationCountry,
+	);
+}
 
-	const dokumenChecks = [
-		Boolean(internship?.passportReady),
-		Boolean(internship?.interviewReady),
-		Boolean(internship?.mouReady ?? internship?.moaReady),
-		Boolean(internship?.loaConfirmed),
-		Boolean(internship?.contractReady),
-		// Suhan = izin Biro Pariwisata Taiwan, hanya wajib untuk tujuan Taiwan
-		...(isTaiwanDestination(destinationCountry)
-			? [Boolean(internship?.suhanReady)]
-			: []),
-		Boolean(internship?.mcuReady),
-		Boolean(internship?.visaReady),
-		Boolean(internship?.ticketReady),
-		Boolean(internship?.asesmenReady ?? internship?.pdtReady),
-		Boolean(internship?.dokumentasiReady),
-		Boolean(internship?.agenReady),
-	];
+/** Kunci baris Magang selama transaksi agar ACC dan isian tidak saling timpa */
+async function lockInternshipRow(tx: Tx, studentId: number) {
+	const [row] = await tx
+		.select()
+		.from(internshipData)
+		.where(eq(internshipData.studentId, studentId))
+		.for("update");
+	return row;
+}
 
-	const syaratAkhirChecks = [
-		Boolean(internship?.logbookReady),
-		Boolean(internship?.laporanAkhirReady),
-		Boolean(internship?.videoDokumentasiReady),
-	];
+async function studentExists(studentId: number) {
+	if (!Number.isInteger(studentId) || studentId <= 0) return false;
+	const row = await db.query.students.findFirst({
+		where: eq(students.id, studentId),
+		columns: { id: true },
+	});
+	return Boolean(row);
+}
 
-	const all = [...praPasporChecks, ...dokumenChecks, ...syaratAkhirChecks];
-	const completed = all.filter(Boolean).length;
-	const total = all.length;
+/** Wawancara tercatat di audit (data dari mitra penempatan) */
+async function auditInterview(
+	context: any,
+	studentId: number,
+	action: string,
+	before: Record<string, unknown> | null,
+	after: Record<string, unknown> | null,
+) {
+	const pick = (r: Record<string, unknown> | null) =>
+		r
+			? {
+					interviewDate: r.interviewDate ?? null,
+					partnerName: r.partnerName ?? null,
+					result: r.result ?? null,
+				}
+			: null;
+	await recordAuditEvent({
+		user: context.user,
+		request: context.request,
+		studentId,
+		category: "student",
+		panel: "magang",
+		action,
+		entity: "internship_interview",
+		entityId: Number((after ?? before)?.id) || studentId,
+		targetLabel: "Wawancara mitra penempatan",
+		beforeData: pick(before),
+		afterData: pick(after),
+		summary:
+			action === "INTERNSHIP_INTERVIEW_CREATED"
+				? "Menambah jadwal wawancara"
+				: action === "INTERNSHIP_INTERVIEW_DELETED"
+					? "Menghapus jadwal wawancara"
+					: "Mengubah jadwal/hasil wawancara",
+	});
+}
 
-	return { completed, total, isAllCompleted: completed === total };
+/** Finance memverifikasi (atau membatalkan verifikasi) satu termin agensi */
+async function setAgencyVerification(context: any, verify: boolean) {
+	const { params, set, request } = context;
+	const user = context.user;
+	if (!hasRole(user, "finance", "superadmin")) {
+		set.status = 403;
+		return {
+			success: false,
+			message: "Hanya Finance yang dapat memverifikasi pembayaran agensi.",
+		};
+	}
+	const term = AGENCY_TERMS[params.term as AgencyTerm];
+	if (!term) {
+		set.status = 404;
+		return { success: false, message: "Termin tidak dikenal" };
+	}
+	const id = Number(params.id);
+	const result = await db.transaction(async (tx) => {
+		const row = await lockInternshipRow(tx, id);
+		if (!row) return { code: 404 as const };
+		const data = row as Record<string, unknown>;
+		if (verify && !(data[term.paid] && Number(data[term.nominal]) > 0)) {
+			return { code: 400 as const };
+		}
+		if (Boolean(data[term.verifiedAt]) === verify) {
+			return { code: 200 as const, changed: false };
+		}
+		await tx
+			.update(internshipData)
+			.set({
+				[term.verifiedAt]: verify ? new Date() : null,
+				[term.verifiedBy]: verify ? user.id : null,
+				updatedAt: new Date(),
+			})
+			.where(eq(internshipData.studentId, id));
+		return {
+			code: 200 as const,
+			changed: true,
+			nominal: data[term.nominal],
+			date: data[term.date],
+		};
+	});
+	if (result.code === 404) {
+		set.status = 404;
+		return { success: false, message: "Data magang mahasiswa tidak ditemukan" };
+	}
+	if (result.code === 400) {
+		set.status = 400;
+		return {
+			success: false,
+			message: `${term.label} belum ditandai lunas dengan nominal oleh tim Magang.`,
+		};
+	}
+	if (result.changed) {
+		await recordAuditEvent({
+			user,
+			request,
+			studentId: id,
+			category: "student",
+			panel: "finance",
+			action: verify
+				? "AGENCY_PAYMENT_VERIFIED"
+				: "AGENCY_PAYMENT_VERIFICATION_CANCELLED",
+			entity: "internship_data",
+			entityId: id,
+			targetLabel: `Verifikasi ${term.label}`,
+			beforeData: { verified: !verify },
+			afterData: {
+				verified: verify,
+				nominal: result.nominal ?? null,
+				date: result.date ?? null,
+			},
+			summary: verify
+				? `Memverifikasi ${term.label}`
+				: `Membatalkan verifikasi ${term.label}`,
+		});
+	}
+	return { success: true };
 }
 
 export const internshipRoutes = new Elysia()
-	.get("/:id/internship", async ({ params }) => {
+	.get("/:id/internship", async (context) => {
+		const { params } = context;
 		const id = Number(params.id);
 		const info = await db.query.internshipData.findFirst({
 			where: eq(internshipData.studentId, id),
@@ -124,7 +236,11 @@ export const internshipRoutes = new Elysia()
 			},
 		});
 
-		return { success: true, data: info || null };
+		// NIK/rekening ahli waris dan nomor paspor hanya untuk tim Magang
+		return {
+			success: true,
+			data: info ? redactInternshipFor(info, (context as any).user) : null,
+		};
 	})
 	// Prasyarat diproses Panel Magang (ACC PMB, CRM, Akademik + Registrasi & SPP Sem 1)
 	.get("/:id/internship/prerequisites", async ({ params }) => {
@@ -153,6 +269,17 @@ export const internshipRoutes = new Elysia()
 				return { success: false, message: "Forbidden" };
 			}
 			const studentId = Number(params.id);
+			// Wawancara mitra baru boleh dijadwalkan setelah prasyarat Magang
+			// lengkap (keputusan K3). Wawancara lama tetap bisa diubah/dihapus.
+			const prereq = await getMagangPrerequisites(studentId);
+			if (!prereq.ok) {
+				set.status = 400;
+				return {
+					success: false,
+					code: "MAGANG_PREREQUISITES",
+					message: `Wawancara belum bisa dicatat: prasyarat Magang belum terpenuhi (${prereq.missing.join(", ")}).`,
+				};
+			}
 			const [row] = await db
 				.insert(internshipInterviews)
 				.values({
@@ -164,6 +291,13 @@ export const internshipRoutes = new Elysia()
 					result: body.result ?? "menunggu",
 				})
 				.returning();
+			await auditInterview(
+				context,
+				studentId,
+				"INTERNSHIP_INTERVIEW_CREATED",
+				null,
+				row,
+			);
 			await invalidateInternshipCaches(studentId);
 			return { success: true, data: row };
 		},
@@ -189,6 +323,15 @@ export const internshipRoutes = new Elysia()
 			if (body.partnerName !== undefined)
 				updates.partnerName = body.partnerName?.trim() || null;
 			if (body.result !== undefined) updates.result = body.result;
+			const [before] = await db
+				.select()
+				.from(internshipInterviews)
+				.where(
+					and(
+						eq(internshipInterviews.id, Number(params.interviewId)),
+						eq(internshipInterviews.studentId, studentId),
+					),
+				);
 			const [row] = await db
 				.update(internshipInterviews)
 				.set(updates)
@@ -203,6 +346,13 @@ export const internshipRoutes = new Elysia()
 				set.status = 404;
 				return { success: false, message: "Data wawancara tidak ditemukan" };
 			}
+			await auditInterview(
+				context,
+				studentId,
+				"INTERNSHIP_INTERVIEW_UPDATED",
+				before ?? null,
+				row,
+			);
 			await invalidateInternshipCaches(studentId);
 			return { success: true, data: row };
 		},
@@ -224,11 +374,18 @@ export const internshipRoutes = new Elysia()
 					eq(internshipInterviews.studentId, studentId),
 				),
 			)
-			.returning({ id: internshipInterviews.id });
+			.returning();
 		if (!row) {
 			set.status = 404;
 			return { success: false, message: "Data wawancara tidak ditemukan" };
 		}
+		await auditInterview(
+			context,
+			studentId,
+			"INTERNSHIP_INTERVIEW_DELETED",
+			row,
+			null,
+		);
 		await invalidateInternshipCaches(studentId);
 		return { success: true };
 	})
@@ -333,164 +490,131 @@ export const internshipRoutes = new Elysia()
 			const { params, body, set } = context;
 			const id = Number(params.id);
 			const user = (context as any).user;
-			const updates = body as Record<string, any>;
 
-			if (!hasRole(user, "magang", "internship", "superadmin")) {
+			if (!canManageInternship(user)) {
 				set.status = 403;
 				return { success: false, message: "Forbidden" };
 			}
+			// Hanya kolom isian: ACC, status, dan pemilik baris diatur server
+			const parsed = parseInternshipPatch(body);
+			if ("error" in parsed) {
+				set.status = 400;
+				return {
+					success: false,
+					code: "INTERNSHIP_FIELD_INVALID",
+					message: parsed.error,
+				};
+			}
+			if (!(await studentExists(id))) {
+				set.status = 404;
+				return { success: false, message: "Mahasiswa tidak ditemukan" };
+			}
+			const updates: Record<string, unknown> = { ...parsed.updates };
 
-			// Convert string dates to Date objects if necessary
-			const dateFields = [
-				"passportExp",
-				"interviewDate",
-				"loaDate",
-				"contractDate",
-				"mcuDate",
-				"languageCertDate",
-				"ticketDate",
-				"pdtDate",
-				"pdtEndDate",
-				"moaDate",
-				"mouDate",
-				"suhanDate",
-				"asesmenDate",
-				"estDepartureDate",
-				"danaTahap1Date",
-				"danaTahap2Date",
-				"agenDpDate",
-				"agenPelunasanDate",
+			// Kolom lama tetap disamakan (MOU/MOA, Asesmen/PDT, LOS/SKMA)
+			const legacyPairs: [string, string][] = [
+				["praPasporLos", "praPasporSkma"],
+				["praPasporSkma", "praPasporLos"],
+				["mouReady", "moaReady"],
+				["mouDate", "moaDate"],
+				["mouNotes", "moaNotes"],
+				["asesmenReady", "pdtReady"],
+				["asesmenDate", "pdtDate"],
 			];
-			for (const field of dateFields) {
-				if (updates[field]) {
-					updates[field] = new Date(updates[field]);
+			for (const [from, to] of legacyPairs) {
+				if (updates[from] !== undefined && updates[to] === undefined) {
+					updates[to] = updates[from];
 				}
 			}
 
-			const cleanUpdates: Record<string, any> = {
-				...updates,
-				updatedAt: new Date(),
-			};
+			const result = await db.transaction(async (tx) => {
+				await tx
+					.insert(internshipData)
+					.values({ studentId: id })
+					.onConflictDoNothing({ target: internshipData.studentId });
+				const before = await lockInternshipRow(tx, id);
 
-			// Sinkronisasi backward compatibility untuk MOU, Asesmen, dan LOS/SKMA
-			if (
-				cleanUpdates.praPasporLos !== undefined &&
-				cleanUpdates.praPasporSkma === undefined
-			) {
-				cleanUpdates.praPasporSkma = cleanUpdates.praPasporLos;
-			}
-			if (
-				cleanUpdates.praPasporSkma !== undefined &&
-				cleanUpdates.praPasporLos === undefined
-			) {
-				cleanUpdates.praPasporLos = cleanUpdates.praPasporSkma;
-			}
-			if (
-				cleanUpdates.mouReady !== undefined &&
-				cleanUpdates.moaReady === undefined
-			) {
-				cleanUpdates.moaReady = cleanUpdates.mouReady;
-			}
-			if (
-				cleanUpdates.mouDate !== undefined &&
-				cleanUpdates.moaDate === undefined
-			) {
-				cleanUpdates.moaDate = cleanUpdates.mouDate;
-			}
-			if (
-				cleanUpdates.mouNotes !== undefined &&
-				cleanUpdates.moaNotes === undefined
-			) {
-				cleanUpdates.moaNotes = cleanUpdates.mouNotes;
-			}
-			if (
-				cleanUpdates.asesmenReady !== undefined &&
-				cleanUpdates.pdtReady === undefined
-			) {
-				cleanUpdates.pdtReady = cleanUpdates.asesmenReady;
-			}
-			if (
-				cleanUpdates.asesmenDate !== undefined &&
-				cleanUpdates.pdtDate === undefined
-			) {
-				cleanUpdates.pdtDate = cleanUpdates.asesmenDate;
-			}
+				// Termin agensi yang diubah perlu diverifikasi ulang oleh Finance
+				const resets = agencyVerificationResets(before, updates);
+				await tx
+					.update(internshipData)
+					.set({ ...updates, ...resets, updatedAt: new Date() })
+					.where(eq(internshipData.studentId, id));
+				const after = await lockInternshipRow(tx, id);
 
-			// Validate Dana Talangan Tahap 2
-			if (cleanUpdates.isDanaTahap2Disbursed === true) {
-				const current = await db.query.internshipData.findFirst({
-					where: eq(internshipData.studentId, id),
-				});
-				if (!current?.visaReady && !cleanUpdates.visaReady) {
-					set.status = 400;
-					return {
-						success: false,
-						message:
-							"Dana Talangan Tahap II hanya bisa dicairkan jika Visa sudah berstatus Ready.",
-					};
-				}
-			}
-
-			// Upsert: ensure internship row exists for this student before patching
-			const existing = await db.query.internshipData.findFirst({
-				where: eq(internshipData.studentId, id),
+				// ACC Magang = siap berangkat. Bila checklist turun, ACC dicabut.
+				const { completed, total, isAllCompleted } = await checksFor(
+					id,
+					after,
+					tx,
+				);
+				const keepAcc = Boolean(after.isAcc) && isAllCompleted;
+				const status = internshipStatusFor(keepAcc, completed, total);
+				const revoked = Boolean(after.isAcc) && !keepAcc;
+				await tx
+					.update(internshipData)
+					.set({
+						status,
+						...(revoked ? { isAcc: false, accAt: null, accBy: null } : {}),
+					})
+					.where(eq(internshipData.studentId, id));
+				return { before, after, revoked, status, completed, total };
 			});
 
-			if (!existing) {
-				await db.insert(internshipData).values({
-					studentId: id,
-					...cleanUpdates,
-				});
-			} else {
-				await db
-					.update(internshipData)
-					.set(cleanUpdates)
-					.where(eq(internshipData.studentId, id));
-			}
-
-			// Sinkronkan negara tujuan dan peminatan ke profil tabel students secara real-time
+			// Negara tujuan dan peminatan disamakan ke profil, termasuk saat dikosongkan
 			const studentUpdates: Record<string, unknown> = {};
-			if (cleanUpdates.agenNegaraTujuan) {
-				studentUpdates.destinationCountry = cleanUpdates.agenNegaraTujuan;
+			// Hanya bila nilainya benar-benar berubah: form Penempatan selalu
+			// mengirim semua kolom, termasuk negara yang memang belum diisi
+			const countryBefore = result.before.agenNegaraTujuan || null;
+			const countryAfter = (updates.agenNegaraTujuan as string | null) || null;
+			if ("agenNegaraTujuan" in updates && countryBefore !== countryAfter) {
+				studentUpdates.destinationCountry = countryAfter;
 			}
-			if (cleanUpdates.agenPeminatan) {
-				studentUpdates.subProgram = cleanUpdates.agenPeminatan;
+			if ("agenPeminatan" in updates && updates.agenPeminatan) {
+				studentUpdates.subProgram = updates.agenPeminatan;
 			}
 			if (Object.keys(studentUpdates).length > 0) {
-				studentUpdates.updatedAt = new Date();
 				await db
 					.update(students)
-					.set(studentUpdates)
+					.set({ ...studentUpdates, updatedAt: new Date() })
 					.where(eq(students.id, id));
 			}
 
-			// Recalculate status
-			const current = await db.query.internshipData.findFirst({
-				where: eq(internshipData.studentId, id),
-			});
-			if (current) {
-				const pmbDataRow = await db.query.pmbData.findFirst({
-					where: eq(pmbData.studentId, id),
+			const diff = computeObjectDiff(
+				result.before as Record<string, unknown>,
+				result.after as Record<string, unknown>,
+				Object.keys(parsed.updates),
+			);
+			if (diff.changed) {
+				await recordAuditEvent({
+					user,
+					request: context.request,
+					studentId: id,
+					category: "student",
+					panel: "magang",
+					action: "INTERNSHIP_DATA_UPDATED",
+					entity: "internship_data",
+					entityId: id,
+					targetLabel: "Isian Panel Magang",
+					beforeData: maskForAudit(diff.beforeData),
+					afterData: maskForAudit(diff.afterData),
+					summary: `Isian Panel Magang: ${diff.changedKeys.join(", ")}`,
 				});
-				const isGapYear = pmbDataRow?.isGapYear || false;
-				const { completed, total } = getInternshipChecks(
-					current,
-					isGapYear,
-					await getDestinationCountry(id),
-				);
-
-				let newStatus: "ACC" | "AMAN" | "PROSES" | "BUTUH_PERHATIAN" =
-					"BUTUH_PERHATIAN";
-
-				if (current.isAcc) newStatus = "ACC";
-				else if (completed === total) newStatus = "AMAN";
-				else if (total > 0 && (completed / total) * 100 > 30)
-					newStatus = "PROSES";
-
-				await db
-					.update(internshipData)
-					.set({ status: newStatus })
-					.where(eq(internshipData.studentId, id));
+			}
+			if (result.revoked) {
+				await recordGraduationStatusAudit({
+					user,
+					studentId: id,
+					panel: "magang",
+					action: "INTERNSHIP_ACC_REVOKED",
+					entity: "internship_data",
+					entityId: id,
+					targetLabel: "Persetujuan (ACC) Panel Magang",
+					beforeData: { isAcc: true, status: result.before.status ?? null },
+					afterData: { isAcc: false, status: result.status },
+					summary: `ACC Magang dicabut otomatis: checklist keberangkatan tidak lengkap lagi (${result.completed}/${result.total})`,
+					request: context.request,
+				});
 			}
 
 			await Promise.all([
@@ -500,169 +624,89 @@ export const internshipRoutes = new Elysia()
 				cacheInvalidatePattern("cache:dashboard:*"),
 			]);
 
-			return { success: true };
+			return { success: true, accRevoked: result.revoked };
 		},
 		{
 			body: t.Record(t.String(), t.Any()),
 		},
 	)
-	.patch(
-		"/:id/internship/schedule",
-		async (context) => {
-			const { params, body, set } = context;
-			const id = Number(params.id);
-			const user = (context as any).user;
-			const input = body as any;
-
-			if (!hasRole(user, "magang", "internship", "superadmin")) {
-				set.status = 403;
-				return { success: false, message: "Forbidden" };
-			}
-
-			await db
-				.update(internshipData)
-				.set({
-					estDepartureDate: input.estDepartureDate
-						? new Date(input.estDepartureDate)
-						: null,
-					destinationCity: input.destinationCity ?? null,
-					internshipDuration: input.internshipDuration ?? null,
-					internshipCompany: input.internshipCompany ?? null,
-					mitraPenempatanNama: input.mitraPenempatanNama ?? null,
-					agenNegaraTujuan: input.agenNegaraTujuan ?? null,
-					agenPeminatan: input.agenPeminatan ?? null,
-					updatedAt: new Date(),
-				})
-				.where(eq(internshipData.studentId, id));
-
-			// Sinkronkan negara tujuan dan peminatan ke profil tabel students secara real-time
-			const scheduleStudentUpdates: Record<string, unknown> = {};
-			if (input.agenNegaraTujuan) {
-				scheduleStudentUpdates.destinationCountry = input.agenNegaraTujuan;
-			}
-			if (input.agenPeminatan) {
-				scheduleStudentUpdates.subProgram = input.agenPeminatan;
-			}
-			if (Object.keys(scheduleStudentUpdates).length > 0) {
-				scheduleStudentUpdates.updatedAt = new Date();
-				await db
-					.update(students)
-					.set(scheduleStudentUpdates)
-					.where(eq(students.id, id));
-			}
-
-			await Promise.all([
-				cacheDel(`cache:student:${id}`),
-				cacheInvalidatePattern("cache:students:*"),
-				cacheInvalidatePattern("cache:mahasiswa:*"),
-				cacheInvalidatePattern("cache:dashboard:*"),
-			]);
-
-			return { success: true };
-		},
-		{
-			body: t.Object({
-				estDepartureDate: t.Optional(t.Union([t.String(), t.Null()])),
-				destinationCity: t.Optional(t.Union([t.String(), t.Null()])),
-				internshipDuration: t.Optional(t.Union([t.String(), t.Null()])),
-				internshipCompany: t.Optional(t.Union([t.String(), t.Null()])),
-				mitraPenempatanNama: t.Optional(t.Union([t.String(), t.Null()])),
-				agenNegaraTujuan: t.Optional(t.Union([t.String(), t.Null()])),
-				agenPeminatan: t.Optional(t.Union([t.String(), t.Null()])),
-				// Termin pembayaran kampus ke agensi
-				agenDpPaid: t.Optional(t.Boolean()),
-				agenDpDate: t.Optional(t.Union([t.String(), t.Null()])),
-				agenDpNominal: t.Optional(
-					t.Union([t.Integer({ minimum: 0 }), t.Null()]),
-				),
-				agenPelunasanPaid: t.Optional(t.Boolean()),
-				agenPelunasanDate: t.Optional(t.Union([t.String(), t.Null()])),
-				agenPelunasanNominal: t.Optional(
-					t.Union([t.Integer({ minimum: 0 }), t.Null()]),
-				),
-			}),
-		},
+	// Verifikasi Finance atas termin pembayaran kampus ke agensi (keputusan K4)
+	.post("/:id/internship/agency-payment/:term/verify", (context) =>
+		setAgencyVerification(context, true),
+	)
+	.delete("/:id/internship/agency-payment/:term/verify", (context) =>
+		setAgencyVerification(context, false),
 	)
 	.post("/:id/internship/acc", async (context) => {
 		const { params, set } = context;
 		const user = (context as any).user;
 		const id = Number(params.id);
 
-		if (!hasRole(user, "magang", "internship", "superadmin")) {
+		if (!canManageInternship(user)) {
 			set.status = 403;
 			return { success: false, message: "Forbidden" };
 		}
 
-		// Fetch internship data
-		const [internship] = await db
-			.select()
-			.from(internshipData)
-			.where(eq(internshipData.studentId, id));
-		if (!internship) {
+		const prereq = await getMagangPrerequisites(id);
+		const result = await db.transaction(async (tx) => {
+			const row = await lockInternshipRow(tx, id);
+			if (!row) return { code: 404 as const };
+			if (row.isAcc) return { code: 200 as const, changed: false, row };
+			if (!prereq.ok) return { code: 400 as const, prereq: true };
+			const { completed, total, isAllCompleted } = await checksFor(id, row, tx);
+			if (!isAllCompleted) {
+				return { code: 400 as const, remaining: total - completed, total };
+			}
+			await tx
+				.update(internshipData)
+				.set({
+					isAcc: true,
+					accAt: new Date(),
+					accBy: user.id,
+					status: "ACC",
+					updatedAt: new Date(),
+				})
+				.where(eq(internshipData.studentId, id));
+			return { code: 200 as const, changed: true, row };
+		});
+
+		if (result.code === 404) {
 			set.status = 404;
 			return {
 				success: false,
 				message: "Data magang mahasiswa tidak ditemukan",
 			};
 		}
-
-		const prereq = await getMagangPrerequisites(id);
-		if (!prereq.ok) {
+		if (result.code === 400) {
 			set.status = 400;
-			return {
-				success: false,
-				code: "MAGANG_PREREQUISITES",
-				message: `Gagal memberikan ACC: mahasiswa belum memenuhi prasyarat Magang (${prereq.missing.join(", ")}).`,
-			};
+			return "prereq" in result
+				? {
+						success: false,
+						code: "MAGANG_PREREQUISITES",
+						message: `Gagal memberikan ACC: mahasiswa belum memenuhi prasyarat Magang (${prereq.missing.join(", ")}).`,
+					}
+				: {
+						success: false,
+						message: `Gagal memberikan ACC: Masih ada ${result.remaining} dari ${result.total} checklist keberangkatan yang belum selesai.`,
+					};
 		}
 
-		const pmbDataRow = await db.query.pmbData.findFirst({
-			where: eq(pmbData.studentId, id),
-		});
-		const isGapYear = pmbDataRow?.isGapYear || false;
-
-		const { completed, total, isAllCompleted } = getInternshipChecks(
-			internship,
-			isGapYear,
-			await getDestinationCountry(id),
-		);
-		if (!isAllCompleted) {
-			set.status = 400;
-			return {
-				success: false,
-				message: `Gagal memberikan ACC: Masih ada ${total - completed} dari ${total} checklist magang yang belum selesai.`,
-			};
+		// ACC ulang untuk yang sudah ACC tidak dicatat lagi
+		if (result.changed) {
+			await recordGraduationStatusAudit({
+				user,
+				studentId: id,
+				panel: "magang",
+				action: "INTERNSHIP_ACC_GRANTED",
+				entity: "internship_data",
+				entityId: id,
+				targetLabel: "Persetujuan (ACC) Panel Magang",
+				beforeData: { isAcc: false, status: result.row.status ?? null },
+				afterData: { isAcc: true, status: "ACC" },
+				summary: "Memberikan ACC kesiapan keberangkatan pada panel Magang",
+				request: context.request,
+			});
 		}
-
-		const userId = (await getValidUserId(user)) || user?.id;
-
-		await db
-			.update(internshipData)
-			.set({
-				isAcc: true,
-				accAt: new Date(),
-				accBy: userId,
-				status: "ACC",
-				updatedAt: new Date(),
-			})
-			.where(eq(internshipData.studentId, id));
-
-		await recordGraduationStatusAudit({
-			user,
-			studentId: id,
-			panel: "magang",
-			action: "INTERNSHIP_ACC_GRANTED",
-			entity: "internship_data",
-			entityId: id,
-			targetLabel: "Persetujuan (ACC) Panel Magang",
-			beforeData: {
-				isAcc: Boolean(internship.isAcc),
-				status: internship.status ?? null,
-			},
-			afterData: { isAcc: true, status: "ACC" },
-			summary: "Memberikan ACC kelayakan keberangkatan pada panel Magang",
-			request: context.request,
-		});
 
 		await Promise.all([
 			cacheDel(`cache:student:${id}`),
@@ -678,61 +722,53 @@ export const internshipRoutes = new Elysia()
 		const user = (context as any).user;
 		const id = Number(params.id);
 
-		if (!hasRole(user, "magang", "internship", "superadmin")) {
+		if (!canManageInternship(user)) {
 			set.status = 403;
 			return { success: false, message: "Forbidden" };
 		}
 
-		const current = await db.query.internshipData.findFirst({
-			where: eq(internshipData.studentId, id),
+		const result = await db.transaction(async (tx) => {
+			const row = await lockInternshipRow(tx, id);
+			if (!row) return null;
+			if (!row.isAcc) return { changed: false as const };
+			const { completed, total } = await checksFor(id, row, tx);
+			const status = internshipStatusFor(false, completed, total);
+			await tx
+				.update(internshipData)
+				.set({
+					isAcc: false,
+					accAt: null,
+					accBy: null,
+					status,
+					updatedAt: new Date(),
+				})
+				.where(eq(internshipData.studentId, id));
+			return { changed: true as const, before: row.status, status };
 		});
-		let fallbackStatus: "AMAN" | "PROSES" | "BUTUH_PERHATIAN" =
-			"BUTUH_PERHATIAN";
-		if (current) {
-			const pmbDataRow = await db.query.pmbData.findFirst({
-				where: eq(pmbData.studentId, id),
-			});
-			const isGapYear = pmbDataRow?.isGapYear || false;
-			const { completed, total } = getInternshipChecks(
-				current,
-				isGapYear,
-				await getDestinationCountry(id),
-			);
-			fallbackStatus =
-				completed === total
-					? "AMAN"
-					: total > 0 && (completed / total) * 100 > 30
-						? "PROSES"
-						: "BUTUH_PERHATIAN";
+
+		if (!result) {
+			set.status = 404;
+			return {
+				success: false,
+				message: "Data magang mahasiswa tidak ditemukan",
+			};
 		}
-
-		await db
-			.update(internshipData)
-			.set({
-				isAcc: false,
-				accAt: null,
-				accBy: null,
-				status: fallbackStatus,
-				updatedAt: new Date(),
-			})
-			.where(eq(internshipData.studentId, id));
-
-		await recordGraduationStatusAudit({
-			user,
-			studentId: id,
-			panel: "magang",
-			action: "INTERNSHIP_ACC_REVOKED",
-			entity: "internship_data",
-			entityId: id,
-			targetLabel: "Persetujuan (ACC) Panel Magang",
-			beforeData: {
-				isAcc: Boolean(current?.isAcc),
-				status: current?.status ?? null,
-			},
-			afterData: { isAcc: false, status: fallbackStatus },
-			summary: `Membatalkan ACC panel Magang (status kembali menjadi ${fallbackStatus})`,
-			request: context.request,
-		});
+		// Membatalkan ACC yang memang belum ada tidak dicatat
+		if (result.changed) {
+			await recordGraduationStatusAudit({
+				user,
+				studentId: id,
+				panel: "magang",
+				action: "INTERNSHIP_ACC_REVOKED",
+				entity: "internship_data",
+				entityId: id,
+				targetLabel: "Persetujuan (ACC) Panel Magang",
+				beforeData: { isAcc: true, status: result.before ?? null },
+				afterData: { isAcc: false, status: result.status },
+				summary: `Membatalkan ACC panel Magang (status kembali menjadi ${result.status})`,
+				request: context.request,
+			});
+		}
 
 		await Promise.all([
 			cacheDel(`cache:student:${id}`),

@@ -622,7 +622,13 @@ export function TabDanaTalangan({
 									key={t.key}
 									id={paid}
 									label={t.label}
-									desc={t.desc}
+									desc={
+										!data?.[paid]
+											? t.desc
+											: data?.[`agen${t.key}VerifiedAt`]
+												? `${t.desc} Diverifikasi Finance.`
+												: `${t.desc} Menunggu verifikasi Finance; mengubah isian membatalkan verifikasi.`
+									}
 									warning={t.reminder?.text}
 									checked={Boolean(data?.[paid])}
 									disabled={!canEdit}

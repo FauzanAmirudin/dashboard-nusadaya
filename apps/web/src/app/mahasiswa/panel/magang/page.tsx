@@ -109,7 +109,7 @@ export default function MagangPanelMahasiswa() {
 	);
 
 	// Checklist Pra-Paspor
-	const praPasporItems = [
+	const localPraPasporItems = [
 		{
 			label: "Pas Foto 4x6 (Background Putih)",
 			checked: Boolean(data?.praPasporPasFoto),
@@ -166,11 +166,24 @@ export default function MagangPanelMahasiswa() {
 			: []),
 	];
 
+	// Daftar syarat dari server (sama dengan syarat ACC di panel staf): gap
+	// year hanya bila ditandai PMB, Suhan hanya untuk tujuan Taiwan
+	const serverChecklist: Array<{
+		key: string;
+		name: string;
+		group: string;
+		done: boolean;
+	}> | null = Array.isArray(data?.accChecklist) ? data.accChecklist : null;
+	const praPasporItems = serverChecklist
+		? serverChecklist
+				.filter((i) => i.group === "praPaspor")
+				.map((i) => ({ label: i.name, checked: i.done }))
+		: localPraPasporItems;
 	const praPasporCompleted = praPasporItems.filter((i) => i.checked).length;
 	const praPasporPercent = (praPasporCompleted / praPasporItems.length) * 100;
 
 	// Checklist Dokumen & Tahapan Magang (Standarisasi 6 Dokumen Taiwan & Dokumen Keberangkatan)
-	const mainMagangItems = [
+	const localMainMagangItems = [
 		{ key: "passportReady", label: "Paspor Fisik Valid" },
 		{ key: "interviewReady", label: "Interview Perusahaan / User" },
 		{ key: "mouReady", label: "MOU Kampus & Hotel Mitra" },
@@ -185,7 +198,15 @@ export default function MagangPanelMahasiswa() {
 		{ key: "agenReady", label: "Verifikasi Mitra Penempatan" },
 	];
 
+	const mainMagangItems = serverChecklist
+		? serverChecklist
+				.filter((i) => i.group === "dokumen")
+				.map((i) => ({ key: i.key, label: i.name }))
+		: localMainMagangItems;
+
 	const isMainItemChecked = (item: { key: string }) => {
+		const fromServer = serverChecklist?.find((i) => i.key === item.key);
+		if (fromServer) return fromServer.done;
 		if (item.key === "mouReady")
 			return Boolean(data?.mouReady ?? data?.moaReady);
 		if (item.key === "asesmenReady")

@@ -691,7 +691,10 @@ type AccGroup = { done: number; total: number; ok: boolean };
 
 /**
  * Syarat ACC Panel Magang per grup — cermin `getInternshipChecks` di
- * apps/api/src/routes/student/internship.ts (SKMA atau LOS; Gap Year bila perlu).
+ * apps/api/src/lib/internship-rules.ts (SKMA atau LOS; Gap Year bila perlu).
+ * ACC Magang = siap berangkat: pra-paspor + dokumen keberangkatan. Berkas
+ * kepulangan (`syaratAkhir`) dilaporkan terpisah sebagai penanda magang
+ * selesai dan tidak dihitung dalam `completed`/`total`/`ok`.
  */
 export function getInternshipAccRequirements(
 	data: Record<string, unknown> | null | undefined,
@@ -730,8 +733,8 @@ export function getInternshipAccRequirements(
 	};
 	const syaratAkhir = group(SYARAT_AKHIR_KEYS.map((k) => Boolean(d[k])));
 
-	const completed = praPaspor.done + dokumen.done + syaratAkhir.done;
-	const total = praPaspor.total + dokumen.total + syaratAkhir.total;
+	const completed = praPaspor.done + dokumen.done;
+	const total = praPaspor.total + dokumen.total;
 	return {
 		praPaspor,
 		dokumen,
@@ -739,6 +742,78 @@ export function getInternshipAccRequirements(
 		completed,
 		total,
 		ok: completed === total,
+	};
+}
+
+/** Nama butir syarat ACC Magang — sama dengan getInternshipItems di server */
+const INTERNSHIP_ITEM_NAMES: Record<string, string> = {
+	praPasporPasFoto: "Pas Foto",
+	praPasporKtm: "KTM",
+	praPasporKtp: "KTP",
+	praPasporKk: "Kartu Keluarga",
+	praPasporAktaKelahiran: "Akta Kelahiran",
+	praPasporSuratIzinOrtu: "Surat Izin Orang Tua",
+	praPasporSl21: "Surat Pernyataan Usia",
+	praPasporSkma: "SKMA / LOS",
+	praPasporRekomendasiDisdik: "Surat Rekomendasi",
+	praPasporKhs: "KHS",
+	praPasporKrs: "KRS",
+	praPasporTranskrip: "Transkrip Nilai",
+	praPasporIjazah: "Ijazah",
+	praPasporGapYear: "Surat Gap Year",
+	passportReady: "Paspor",
+	interviewReady: "Interview User",
+	mouReady: "MOU Kampus & Hotel",
+	loaConfirmed: "Letter of Acceptance (LoA)",
+	contractReady: "Kontrak Magang",
+	suhanReady: "Suhan (Taiwan)",
+	mcuReady: "Medical Check Up (MCU) Full",
+	visaReady: "Visa",
+	ticketReady: "Keberangkatan (Tiket)",
+	asesmenReady: "Asesmen & Pengarahan",
+	dokumentasiReady: "Dokumentasi Keberangkatan",
+	agenReady: "Mitra Penempatan",
+};
+
+/**
+ * Progres Magang untuk daftar dan dashboard: butir yang sama dengan syarat
+ * ACC (siap berangkat), sehingga 100% berarti siap di-ACC.
+ */
+export function getInternshipProgress(
+	internship: Record<string, unknown> | null | undefined,
+	isGapYear = false,
+	destinationCountry?: string | null,
+): {
+	items: Array<{ name: string; done: boolean }>;
+	completed: number;
+	total: number;
+	isDone: boolean;
+} {
+	const d = internship ?? {};
+	const done = (key: string) => {
+		if (key === "praPasporSkma")
+			return Boolean(d.praPasporSkma || d.praPasporLos);
+		if (key === "mouReady") return Boolean(d.mouReady ?? d.moaReady);
+		if (key === "asesmenReady") return Boolean(d.asesmenReady ?? d.pdtReady);
+		return Boolean(d[key]);
+	};
+	const keys = [
+		...PRA_PASPOR_ACC_KEYS,
+		...(isGapYear ? ["praPasporGapYear"] : []),
+		...(isTaiwanDestination(destinationCountry)
+			? INTERNSHIP_MAIN_KEYS
+			: INTERNSHIP_MAIN_KEYS.filter((k) => k !== "suhanReady")),
+	];
+	const items = keys.map((key) => ({
+		name: INTERNSHIP_ITEM_NAMES[key] ?? key,
+		done: done(key),
+	}));
+	const completed = items.filter((i) => i.done).length;
+	return {
+		items,
+		completed,
+		total: items.length,
+		isDone: completed === items.length,
 	};
 }
 
@@ -819,6 +894,8 @@ export interface AgencyPaymentInternshipLike {
 	agenPelunasanPaid?: boolean | null;
 	agenPelunasanDate?: string | Date | null;
 	agenPelunasanNominal?: number | null;
+	agenDpVerifiedAt?: string | Date | null;
+	agenPelunasanVerifiedAt?: string | Date | null;
 }
 
 export interface AgencyPaymentTermSummary {
@@ -831,6 +908,9 @@ export interface AgencyPaymentTermSummary {
 	reminderText: string | null;
 	nominal: number | null;
 	paidDate: string | Date | null;
+	/** Sudah diverifikasi Finance (diisi Magang, diverifikasi Finance) */
+	verified: boolean;
+	verifiedAt: string | Date | null;
 }
 
 /**
@@ -865,6 +945,8 @@ export function getAgencyPaymentTermsSummary(
 					? i.agenDpNominal
 					: null,
 			paidDate: i.agenDpDate ?? null,
+			verified: Boolean(i.agenDpVerifiedAt),
+			verifiedAt: i.agenDpVerifiedAt ?? null,
 		},
 		{
 			key: "pelunasan",
@@ -879,6 +961,8 @@ export function getAgencyPaymentTermsSummary(
 					? i.agenPelunasanNominal
 					: null,
 			paidDate: i.agenPelunasanDate ?? null,
+			verified: Boolean(i.agenPelunasanVerifiedAt),
+			verifiedAt: i.agenPelunasanVerifiedAt ?? null,
 		},
 	];
 }
@@ -920,13 +1004,19 @@ export function getMagangDashboardChecklist(
 	};
 }
 
-/** Satu sumber status Dashboard Magang (KPI, filter, pill, export). */
+/**
+ * Satu sumber status Dashboard Magang (KPI, filter, pill, export). Dihitung
+ * dari syarat ACC (siap berangkat), bukan dari ringkasan 6 tahap, sehingga
+ * AMAN berarti mahasiswa siap di-ACC.
+ */
 export function getMagangDashboardStatus(
 	internship: Record<string, unknown> | null | undefined,
 	destinationCountry?: string | null,
+	isGapYear = false,
 ): PanelStatusType {
-	const { completed, total } = getMagangDashboardChecklist(
+	const { completed, total } = getInternshipProgress(
 		internship,
+		isGapYear,
 		destinationCountry,
 	);
 	return calculateProgressStatus(completed, total, Boolean(internship?.isAcc));

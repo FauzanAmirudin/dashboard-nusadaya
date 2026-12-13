@@ -37,6 +37,7 @@ import {
 import { recordFileAudit } from "../../lib/audit.service";
 import { CRM_WAITING_MESSAGE } from "../../lib/crm-content";
 import { withCrmRow } from "../../lib/crm-store";
+import { canManageInternship } from "../../lib/internship-rules";
 import { hasRole } from "../../lib/permissions";
 import {
 	checkPmbItemOnUpload,
@@ -150,6 +151,18 @@ export const documentsRoutes = new Elysia()
 				return {
 					success: false,
 					message: "Dokumen PMB hanya dapat diunggah oleh tim PMB",
+				};
+			}
+
+			// Berkas Magang dan pasca-magang hanya diunggah tim Magang
+			if (
+				(panel === "magang" || panel === "post-internship") &&
+				!canManageInternship(user)
+			) {
+				set.status = 403;
+				return {
+					success: false,
+					message: "Dokumen Magang hanya dapat diunggah oleh tim Magang",
 				};
 			}
 
@@ -608,6 +621,17 @@ export const documentsRoutes = new Elysia()
 			return {
 				success: false,
 				message: "Dokumen PMB hanya dapat dihapus oleh tim PMB",
+			};
+		}
+
+		if (
+			(panel === "magang" || panel === "post-internship") &&
+			!canManageInternship(user)
+		) {
+			set.status = 403;
+			return {
+				success: false,
+				message: "Dokumen Magang hanya dapat dihapus oleh tim Magang",
 			};
 		}
 

@@ -34,6 +34,7 @@ import {
 	weeklyEvents,
 } from "../../db/schema";
 import { computeCrmChecklist } from "../../lib/crm-checklist";
+import { getInternshipChecks } from "../../lib/internship-rules";
 import { requireRole } from "../../middleware/rbac";
 
 function calculatePanelStatus(
@@ -329,31 +330,17 @@ export const statusRoutes = new Elysia().get(
 		// 6. PA — tidak lagi jadi panel ACC tersendiri; sudah melebur ke butir
 		// "Pendampingan Akademik (PA)" di dalam progres Akademik di atas.
 
-		// 7. Magang
-		const magangItems = [
-			{ prop: internship?.passportReady, name: "Paspor" },
-			{ prop: internship?.interviewReady, name: "Interview User" },
-			{
-				prop: internship?.mouReady || internship?.moaReady,
-				name: "MOU Kampus & Hotel",
-			},
-			{
-				prop: internship?.loaConfirmed || internship?.loaReady,
-				name: "Letter of Acceptance (LoA)",
-			},
-			{ prop: internship?.contractReady, name: "Kontrak Magang" },
-			{ prop: internship?.suhanReady, name: "Suhan Taiwan" },
-			{ prop: internship?.mcuReady, name: "Medical Check Up (MCU) Full" },
-			{ prop: internship?.visaReady, name: "Visa" },
-			{ prop: internship?.ticketReady, name: "Keberangkatan (Tiket)" },
-			{
-				prop: internship?.asesmenReady || internship?.pdtReady,
-				name: "Asesmen & Pengarahan",
-			},
-			{ prop: internship?.dokumentasiReady, name: "Dokumentasi Keberangkatan" },
-			{ prop: internship?.agenReady, name: "Mitra Penempatan" },
-		];
-		const magangCompleted = magangItems.filter((i) => i.prop).length;
+		// 7. Magang: definisi sama dengan syarat ACC (lib/internship-rules)
+		const magangChecks = getInternshipChecks(
+			internship,
+			Boolean(pmb?.isGapYear),
+			studentRecord.destinationCountry,
+		);
+		const magangItems = magangChecks.items.map((i) => ({
+			prop: i.done,
+			name: i.name,
+		}));
+		const magangCompleted = magangChecks.completed;
 		magangItems
 			.filter((i) => !i.prop)
 			.forEach((i) =>

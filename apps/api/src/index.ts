@@ -38,7 +38,6 @@ import { dosenRouter } from "./routes/dosen";
 import { financeRouter } from "./routes/finance";
 import { formRegisterRoutes } from "./routes/form-register";
 import { healthRoutes } from "./routes/health";
-import { magangRouter } from "./routes/magang";
 import { mahasiswaRouter } from "./routes/mahasiswa";
 import { paRouter } from "./routes/pa";
 import { realtimeRoutes } from "./routes/realtime";
@@ -195,7 +194,6 @@ const app = new Elysia()
 	.use(dosenRouter)
 	.use(paRouter)
 	.use(akademikPaRouter)
-	.use(magangRouter)
 	.use(financeRouter)
 	.use(settingsRoutes)
 	.use(vocationalRouter)

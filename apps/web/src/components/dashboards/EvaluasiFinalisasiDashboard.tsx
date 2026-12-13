@@ -87,7 +87,10 @@ import {
 	calculateYearFromCohort,
 } from "@/lib/cohort-generator";
 import { api } from "@/lib/eden";
-import { calculateCrmChecklist } from "@/utils/panel-logic";
+import {
+	calculateCrmChecklist,
+	getInternshipProgress,
+} from "@/utils/panel-logic";
 import {
 	calculateOverallStatus,
 	calculateProgressStatus,
@@ -272,41 +275,13 @@ const getFinanceChecklist = (fin: any, destCountry?: string | null) => {
 	};
 };
 
-const getInternshipChecklist = (
-	internship: Record<string, unknown> | null | undefined,
-) => {
-	const items = [
-		{ name: "Paspor Siap", done: Boolean(internship?.passportReady) },
-		{
-			name: "MOU & LoA",
-			done: Boolean(
-				(internship?.mouReady ?? internship?.moaReady) ||
-					internship?.loaConfirmed,
-			),
-		},
-		{
-			name: "Kontrak & Suhan",
-			done: Boolean(internship?.contractReady || internship?.suhanReady),
-		},
-		{ name: "MCU Full", done: Boolean(internship?.mcuReady) },
-		{ name: "Visa Disetujui", done: Boolean(internship?.visaReady) },
-		{
-			name: "Tiket & Asesmen",
-			done: Boolean(
-				internship?.ticketReady ||
-					internship?.asesmenReady ||
-					internship?.pdtReady,
-			),
-		},
-	];
-	const completed = items.filter((i) => i.done).length;
-	return {
-		items,
-		completed,
-		total: items.length,
-		isDone: completed === items.length,
-	};
-};
+// Satu sumber progres Magang (syarat ACC siap berangkat), sama dengan Panel Magang
+const getInternshipChecklist = (s: any) =>
+	getInternshipProgress(
+		s?.internship,
+		Boolean(s?.pmb?.isGapYear),
+		s?.student?.destinationCountry ?? s?.destinationCountry,
+	);
 
 const getPaChecklist = (pa: any) => {
 	const items = [
@@ -349,7 +324,7 @@ const getStudentAccDetails = (s: any) => {
 	const finCl = getFinanceChecklist(s.finance, s.student?.destinationCountry);
 	const acadCl = getAcademicChecklist(s);
 	const paCl = getPaChecklist(s.pa);
-	const internCl = getInternshipChecklist(s.internship);
+	const internCl = getInternshipChecklist(s);
 
 	const isDosenAcc =
 		s.courseGrades &&

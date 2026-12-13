@@ -74,6 +74,7 @@ import {
 	cacheSet,
 } from "../../lib/cache";
 import { normalizeEmergencyContacts } from "../../lib/emergency-contacts";
+import { redactInternshipFor } from "../../lib/internship-rules";
 import { autoIssueStudentNim } from "../../lib/nim-helper";
 import { hashPassword } from "../../lib/password.service";
 import { getUserRoles, getValidUserId, hasRole } from "../../lib/permissions";
@@ -752,6 +753,7 @@ export const coreRoutes = new Elysia()
 							},
 							pmb: {
 								id: pmbData.id,
+								isGapYear: pmbData.isGapYear,
 								status: pmbData.status,
 								isAcc: pmbData.isAcc,
 								formReceived: pmbData.formReceived,
@@ -904,6 +906,9 @@ export const coreRoutes = new Elysia()
 								praPasporSuratIzinOrtu: internshipData.praPasporSuratIzinOrtu,
 								praPasporSl21: internshipData.praPasporSl21,
 								praPasporSkma: internshipData.praPasporSkma,
+								praPasporLos: internshipData.praPasporLos,
+								dokumentasiReady: internshipData.dokumentasiReady,
+								agenReady: internshipData.agenReady,
 								praPasporRekomendasiDisdik:
 									internshipData.praPasporRekomendasiDisdik,
 								praPasporKhs: internshipData.praPasporKhs,
@@ -914,7 +919,6 @@ export const coreRoutes = new Elysia()
 								praPasporPddikti: internshipData.praPasporPddikti,
 								praPasporCv: internshipData.praPasporCv,
 								passportReady: internshipData.passportReady,
-								passportNo: internshipData.passportNo,
 								interviewReady: internshipData.interviewReady,
 								interviewDate: internshipData.interviewDate,
 								interviewResult: internshipData.interviewResult,
@@ -2221,9 +2225,20 @@ export const coreRoutes = new Elysia()
 			return { success: false, message: "Student not found" };
 		}
 
+		// Data pribadi Magang (ahli waris, paspor) hanya untuk tim Magang dan
+		// mahasiswa itu sendiri (akses mahasiswa sudah dibatasi ke datanya)
+		const viewer = (context as any).user;
+		const isStudentViewer = getUserRoles(viewer).every(
+			(role) => role === "mahasiswa",
+		);
+		const internship =
+			responseData.internship && !isStudentViewer
+				? redactInternshipFor(responseData.internship, viewer)
+				: responseData.internship;
+
 		return {
 			success: true,
-			data: responseData,
+			data: { ...responseData, internship },
 		};
 	})
 	.get("/:id/health", async (context: any) => {

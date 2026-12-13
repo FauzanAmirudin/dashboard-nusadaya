@@ -31,6 +31,7 @@ import { cacheInvalidatePattern } from "../lib/cache";
 import { isCalendarDate } from "../lib/crm-content";
 import { newlyBelowMinimum, pembiasaanGroups } from "../lib/crm-pembiasaan";
 import { withCrmRow } from "../lib/crm-store";
+import { reconcileInternshipAcc } from "../lib/magang-prerequisites";
 import { hasRole } from "../lib/permissions";
 import { notifyAfterMutation } from "../lib/realtime";
 import { GradeCalculationService } from "../modules/academic/grade-calculation.service";
@@ -3325,6 +3326,8 @@ async function revokePracticeApprovalIfDropped(
 				.set({ practiceAttendance: false, updatedAt: new Date() })
 				.where(eq(crmData.studentId, studentId)),
 	);
+	// ACC CRM bisa ikut dicabut di atas; ACC Magang bergantung padanya
+	await reconcileInternshipAcc(studentId);
 }
 
 async function writeAttendanceAggregate(

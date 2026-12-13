@@ -44,9 +44,12 @@ const RESULT_LABEL: Record<InterviewResult, string> = {
 export function InterviewList({
 	studentId,
 	canEdit,
+	blockedReason = null,
 }: {
 	studentId: number;
 	canEdit: boolean;
+	/** Alasan wawancara baru belum boleh dicatat (prasyarat Magang belum lengkap) */
+	blockedReason?: string | null;
 }) {
 	const [items, setItems] = useState<Interview[]>([]);
 	const [isLoading, setIsLoading] = useState(true);
@@ -247,13 +250,18 @@ export function InterviewList({
 					))}
 				</ol>
 			)}
+			{canEdit && blockedReason && (
+				<p role="status" className="text-xs text-amber-800">
+					{blockedReason}
+				</p>
+			)}
 			{canEdit && (
 				<Button
 					type="button"
 					variant="outline"
 					size="sm"
 					onClick={handleAdd}
-					disabled={isAdding}
+					disabled={isAdding || Boolean(blockedReason)}
 					className="h-9 gap-1.5 border-blue-200 text-sm font-semibold text-[#0517B0] hover:bg-blue-50"
 				>
 					{isAdding ? (

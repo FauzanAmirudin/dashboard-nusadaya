@@ -159,6 +159,7 @@ export function MagangDashboard({
 				getMagangDashboardStatus(
 					s.internship,
 					s.student?.destinationCountry,
+					Boolean(s.pmb?.isGapYear),
 				) === status,
 		).length;
 	const totalStudents = cohortData.length;
@@ -184,6 +185,7 @@ export function MagangDashboard({
 			const status = getMagangDashboardStatus(
 				s.internship,
 				s.student?.destinationCountry,
+				Boolean(s.pmb?.isGapYear),
 			);
 			let matchStatus = true;
 			if (selectedStatus === "acc") matchStatus = status === "ACC";
@@ -441,6 +443,7 @@ export function MagangDashboard({
 										getMagangDashboardStatus(
 											s.internship,
 											s.student?.destinationCountry,
+											Boolean(s.pmb?.isGapYear),
 										)
 									];
 								const waUrl = formatWhatsAppUrl(s.student?.phone);
@@ -619,6 +622,7 @@ export function MagangDashboard({
 								getMagangDashboardStatus(
 									s.internship,
 									s.student?.destinationCountry,
+									Boolean(s.pmb?.isGapYear),
 								)
 							];
 						const waUrl = formatWhatsAppUrl(s.student?.phone);

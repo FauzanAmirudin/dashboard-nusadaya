@@ -41,6 +41,7 @@ interface TabDokumenProps {
 	setNotes: (val: string) => void;
 	handleSaveNotes: () => Promise<void> | void;
 	isSaving: boolean;
+	interviewBlockedReason?: string | null;
 }
 
 export function TabDokumen({
@@ -49,6 +50,7 @@ export function TabDokumen({
 	destinationCountry,
 	canEdit,
 	loadingItem = null,
+	interviewBlockedReason = null,
 	handleToggleField,
 	handleLocalChange,
 	handleBlurField,
@@ -257,7 +259,11 @@ export function TabDokumen({
 					"interviewReady",
 					"Wawancara User (Interview)",
 					"Wawancara dengan hotel atau agent, bisa lebih dari satu kali. Centang bila sudah lolos.",
-					<InterviewList studentId={studentId} canEdit={canEdit} />,
+					<InterviewList
+						studentId={studentId}
+						canEdit={canEdit}
+						blockedReason={interviewBlockedReason}
+					/>,
 					upload("interview"),
 				)}
 			</ChecklistGroup>

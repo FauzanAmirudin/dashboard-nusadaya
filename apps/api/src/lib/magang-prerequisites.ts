@@ -1,6 +1,16 @@
 import { eq } from "drizzle-orm";
 import { db } from "../db";
-import { academicData, crmData, financeData, pmbData } from "../db/schema";
+import {
+	academicData,
+	crmData,
+	financeData,
+	internshipData,
+	pmbData,
+	students,
+} from "../db/schema";
+import { recordGraduationStatusAudit } from "./audit.service";
+import { getInternshipChecks, internshipStatusFor } from "./internship-rules";
+import { notifyChange } from "./realtime";
 
 /**
  * Prasyarat mahasiswa diproses Panel Magang:
@@ -94,4 +104,81 @@ export async function getMagangPrerequisites(
 		}),
 	]);
 	return computeMagangPrerequisites({ pmb, crm, academic, finance });
+}
+
+/**
+ * ACC Magang (siap berangkat) hanya berlaku selama prasyarat dan checklist
+ * keberangkatan tetap terpenuhi. Dipanggil setelah data panel lain berubah
+ * (ACC PMB/CRM/Akademik dibatalkan, pembayaran dikoreksi); bila salah satu
+ * gugur, ACC dicabut dan dicatat. Aman dipanggil berulang.
+ */
+export async function reconcileInternshipAcc(
+	studentId: number,
+	context: { user?: unknown; request?: Request } = {},
+): Promise<boolean> {
+	const current = await db.query.internshipData.findFirst({
+		where: eq(internshipData.studentId, studentId),
+		columns: { isAcc: true },
+	});
+	if (!current?.isAcc) return false;
+
+	const prereq = await getMagangPrerequisites(studentId);
+	const [student, pmb] = await Promise.all([
+		db.query.students.findFirst({
+			where: eq(students.id, studentId),
+			columns: { destinationCountry: true },
+		}),
+		db.query.pmbData.findFirst({
+			where: eq(pmbData.studentId, studentId),
+			columns: { isGapYear: true },
+		}),
+	]);
+
+	const revoked = await db.transaction(async (tx) => {
+		const [row] = await tx
+			.select()
+			.from(internshipData)
+			.where(eq(internshipData.studentId, studentId))
+			.for("update");
+		if (!row?.isAcc) return null;
+		const checks = getInternshipChecks(
+			row,
+			Boolean(pmb?.isGapYear),
+			student?.destinationCountry,
+		);
+		if (prereq.ok && checks.isAllCompleted) return null;
+		const status = internshipStatusFor(false, checks.completed, checks.total);
+		await tx
+			.update(internshipData)
+			.set({ isAcc: false, accAt: null, accBy: null, status })
+			.where(eq(internshipData.studentId, studentId));
+		return { before: row.status, status, checks };
+	});
+	if (!revoked) return false;
+
+	const reasons = [
+		...prereq.missing,
+		...(revoked.checks.isAllCompleted
+			? []
+			: [
+					`checklist keberangkatan ${revoked.checks.completed}/${revoked.checks.total}`,
+				]),
+	];
+	await recordGraduationStatusAudit({
+		...(context.user
+			? { user: context.user as never }
+			: { userId: null, actorName: "Sistem", actorRole: "system" }),
+		studentId,
+		panel: "magang",
+		action: "INTERNSHIP_ACC_REVOKED",
+		entity: "internship_data",
+		entityId: studentId,
+		targetLabel: "Persetujuan (ACC) Panel Magang",
+		beforeData: { isAcc: true, status: revoked.before ?? null },
+		afterData: { isAcc: false, status: revoked.status, missing: reasons },
+		summary: `ACC Magang dicabut otomatis: syarat tidak terpenuhi lagi (${reasons.join(", ")})`,
+		request: context.request,
+	});
+	notifyChange("internship", studentId);
+	return true;
 }

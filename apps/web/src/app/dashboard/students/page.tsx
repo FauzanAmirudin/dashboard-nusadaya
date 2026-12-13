@@ -72,7 +72,10 @@ import {
 } from "@/lib/cohort-generator";
 import { API_URL, api } from "@/lib/eden";
 import { useAuthStore } from "@/store";
-import { calculateCrmChecklist } from "@/utils/panel-logic";
+import {
+	calculateCrmChecklist,
+	getInternshipProgress,
+} from "@/utils/panel-logic";
 import {
 	calculateOverallStatus,
 	calculateProgressStatus,
@@ -321,29 +324,13 @@ const getFinanceChecklist = (fin: any) => {
 	};
 };
 
-const getInternshipChecklist = (internship: any) => {
-	const items = [
-		{ name: "Paspor Siap", done: Boolean(internship?.passportReady) },
-		{ name: "Visa Disetujui", done: Boolean(internship?.visaReady) },
-		{ name: "Medical Check Up (MCU)", done: Boolean(internship?.mcuReady) },
-		{ name: "Tiket Keberangkatan", done: Boolean(internship?.ticketReady) },
-		{
-			name: "Letter of Acceptance (LoA)",
-			done: Boolean(internship?.loaConfirmed),
-		},
-		{
-			name: "Kontrak Kerja Industri",
-			done: Boolean(internship?.contractReady),
-		},
-	];
-	const completed = items.filter((i) => i.done).length;
-	return {
-		items,
-		completed,
-		total: items.length,
-		isDone: completed === items.length,
-	};
-};
+// Satu sumber progres Magang (syarat ACC siap berangkat), sama dengan Panel Magang
+const getInternshipChecklist = (s: any) =>
+	getInternshipProgress(
+		s?.internship,
+		Boolean(s?.pmb?.isGapYear),
+		s?.student?.destinationCountry ?? s?.destinationCountry,
+	);
 
 const getPaChecklist = (pa: any) => {
 	const items = [
@@ -372,7 +359,7 @@ const getStudentAccDetails = (s: StudentData) => {
 	const finCl = getFinanceChecklist(s.finance);
 	const acadCl = getAcademicChecklist(s);
 	const paCl = getPaChecklist(s.pa);
-	const internCl = getInternshipChecklist(s.internship);
+	const internCl = getInternshipChecklist(s);
 
 	const isDosenAcc =
 		s.courseGrades &&
@@ -642,9 +629,8 @@ function DivisionStudentsView({
 					subtitle:
 						"Menampilkan semua mahasiswa terdaftar dan progres kelengkapan dokumen keberangkatan magang.",
 					context: "magang",
-					progressLabel: "Progress Magang (6)",
-					getChecklist: (s: StudentData) =>
-						getInternshipChecklist(s.internship),
+					progressLabel: "Progress Magang",
+					getChecklist: (s: StudentData) => getInternshipChecklist(s),
 					getStatus: (s: StudentData) =>
 						s.internship?.status || "PERLU_PERHATIAN",
 					getIsAcc: (s: StudentData) => Boolean(s.internship?.isAcc),
