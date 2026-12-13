@@ -299,8 +299,9 @@ describe("Segmen 25 Poin 3 — Modul Audit Trail (Nilai, Berkas, Status Kelulusa
 					"Content-Type": "application/json",
 				},
 				body: JSON.stringify({
-					evaluatorDecision: "layak_berangkat",
-					evaluatorNotes: "Memenuhi seluruh syarat kelulusan",
+					// "layak_berangkat" butuh ACC semua panel (diuji di crm_tahap5)
+					evaluatorDecision: "lanjut_interview",
+					evaluatorNotes: "Memenuhi syarat tahap interview",
 				}),
 			}),
 		);

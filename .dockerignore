@@ -59,3 +59,6 @@ backups/*
 !backups/.gitkeep
 uploads/*
 !uploads/.gitkeep
+
+# Keluaran uji E2E
+.e2e

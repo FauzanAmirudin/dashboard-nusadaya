@@ -226,6 +226,11 @@ describe("Backup End-to-End Semua Panel & Tab Per Mahasiswa", () => {
 		expect(createRes.status).toBe(200);
 		expect(createJson.success).toBe(true);
 		testStudentId = createJson.data.id;
+		// Berkas CRM baru bisa diunggah setelah DP diverifikasi
+		await db
+			.update(students)
+			.set({ studentStatus: "aktif" })
+			.where(eq(students.id, testStudentId!));
 
 		// Tambah penerima fee sharing untuk menguji bukti transfer fee sharing
 		const [rec] = await db

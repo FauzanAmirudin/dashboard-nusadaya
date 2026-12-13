@@ -236,3 +236,5 @@ update-version.md
 *.pdf
 .vscode/
 **/.vscode/
+# Keluaran uji E2E (scripts/e2e)
+.e2e/
