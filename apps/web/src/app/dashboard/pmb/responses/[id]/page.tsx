@@ -1007,7 +1007,7 @@ export default function ResponseDetailPage() {
 						data.friendContacts.length > 0 ? (
 							<>
 								<div className="hidden sm:block border rounded-lg overflow-hidden">
-									<table className="w-full text-sm">
+									<table className="table-zebra w-full text-sm">
 										<thead className="bg-slate-50 border-b text-xs font-semibold text-slate-600">
 											<tr>
 												<th className="py-2.5 px-4 text-left">No</th>

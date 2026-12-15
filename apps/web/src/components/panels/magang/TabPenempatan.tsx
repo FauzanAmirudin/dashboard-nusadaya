@@ -298,6 +298,7 @@ export function TabPenempatan({
 							documentKey="mitra_agen"
 							canEdit={canEdit}
 							onUploadSuccess={fetchInternshipData}
+							onUpdate={fetchInternshipData}
 						/>
 					}
 				/>
@@ -326,6 +327,7 @@ export function TabPenempatan({
 							documentKey="dokumen_tambahan_mitra"
 							canEdit={canEdit}
 							onUploadSuccess={fetchInternshipData}
+							onUpdate={fetchInternshipData}
 						/>
 					</div>
 				</CollapsibleContent>

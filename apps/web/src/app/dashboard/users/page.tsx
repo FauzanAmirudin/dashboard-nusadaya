@@ -1,20 +1,6 @@
 "use client";
 
-import {
-	Check,
-	CheckSquare,
-	Edit,
-	Info,
-	Loader2,
-	Plus,
-	RotateCcw,
-	Search,
-	Shield,
-	Square,
-	Trash2,
-	Upload,
-	UserCog,
-} from "lucide-react";
+import { Check, Loader2, Plus, RotateCcw, Search, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AvatarPersonFallback } from "@/components/ui/AvatarPersonFallback";
@@ -29,9 +15,7 @@ import {
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Avatar, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
 	Dialog,
 	DialogContent,
@@ -75,7 +59,11 @@ type UserData = {
 	phone: string | null;
 	profilePhotoUrl: string | null;
 	createdAt: string | Date;
+	nim?: string | null; // hanya akun mahasiswa
 };
+
+/** Akun mahasiswa: hanya username, email, WA, dan password yang boleh diubah. */
+const STUDENT_ROLE = "mahasiswa";
 
 const ROLE_LABELS: Record<string, string> = {
 	superadmin: "Super Admin",
@@ -95,6 +83,7 @@ export default function UsersManagementPage() {
 	const [loading, setLoading] = useState(true);
 	const [searchQuery, setSearchQuery] = useState("");
 	const [selectedRole, setSelectedRole] = useState("all");
+	const [view, setView] = useState<"staf" | "mahasiswa">("staf");
 
 	// Dialog States
 	const [isAddOpen, setIsAddOpen] = useState(false);
@@ -152,13 +141,20 @@ export default function UsersManagementPage() {
 	}, [hasHydrated]);
 
 	const filteredUsers = users.filter((u) => {
+		const isStudent = u.role === STUDENT_ROLE;
+		if (isStudent !== (view === "mahasiswa")) return false;
+		const q = searchQuery.toLowerCase();
 		const matchesSearch =
-			u.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-			u.username.toLowerCase().includes(searchQuery.toLowerCase());
+			u.fullName.toLowerCase().includes(q) ||
+			u.username.toLowerCase().includes(q) ||
+			(u.nim ?? "").toLowerCase().includes(q);
 		const uRoles = u.roles && u.roles.length > 0 ? u.roles : [u.role];
-		const matchesRole = selectedRole === "all" || uRoles.includes(selectedRole);
+		const matchesRole =
+			isStudent || selectedRole === "all" || uRoles.includes(selectedRole);
 		return matchesSearch && matchesRole;
 	});
+	const studentCount = users.filter((u) => u.role === STUDENT_ROLE).length;
+	const isStudentEdit = isEditOpen && editingUser?.role === STUDENT_ROLE;
 
 	const isSuperadmin = hasRole(user, "superadmin");
 	const isAkademik = hasRole(user, "akademik");
@@ -429,17 +425,60 @@ export default function UsersManagementPage() {
 		});
 	};
 
+	const rolesOf = (u: UserData) =>
+		u.roles && u.roles.length > 0 ? u.roles : [u.role];
+	const roleText = (u: UserData) =>
+		rolesOf(u)
+			.map((r) => ROLE_LABELS[r] || r)
+			.join(", ");
+	const hasFilter = searchQuery.trim() !== "" || selectedRole !== "all";
+	const canDelete = (u: UserData) =>
+		u.id !== user?.id && u.role !== STUDENT_ROLE;
+	/** Keterangan di bawah nama; NIM tidak ditulis dua kali bila sama dengan username. */
+	const subtitle = (u: UserData) => {
+		if (view === "mahasiswa") {
+			if (!u.nim) return `@${u.username}`;
+			return u.nim === u.username
+				? `NIM ${u.nim}`
+				: `@${u.username} · NIM ${u.nim}`;
+		}
+		return `@${u.username}`;
+	};
+	/** Tombol Ubah/Hapus; dipakai di kolom Aksi (sm ke atas) dan di bawah nama (HP). */
+	const renderActions = (u: UserData) => (
+		<>
+			<Button
+				variant="outline"
+				className="h-11 cursor-pointer px-4 sm:h-8"
+				onClick={() => openEditDialog(u)}
+			>
+				Ubah
+			</Button>
+			{canDelete(u) && (
+				<Button
+					variant="outline"
+					className="h-11 cursor-pointer px-4 text-rose-600 hover:text-rose-700 sm:h-8"
+					onClick={() => {
+						setUserToDelete(u.id);
+						setDeleteConfirmOpen(true);
+					}}
+				>
+					Hapus
+				</Button>
+			)}
+		</>
+	);
+	const inputClass = "h-11 sm:h-9";
+
 	return (
-		<div className="space-y-6 max-w-7xl mx-auto pb-12">
-			{/* Header */}
-			<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-				<div>
-					<h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-						<UserCog className="w-7 h-7 text-indigo-600" />
+		<div className="space-y-6 pb-12">
+			<header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+				<div className="min-w-0">
+					<h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
 						Pengelolaan Pengguna
 					</h1>
-					<p className="text-slate-500 mt-1">
-						Kelola data dan hak akses staf atau sistem akademik.
+					<p className="mt-1 text-sm text-slate-500">
+						Kelola akun staf dan hak aksesnya.
 					</p>
 				</div>
 				<Button
@@ -447,189 +486,185 @@ export default function UsersManagementPage() {
 						resetForm();
 						setIsAddOpen(true);
 					}}
-					className="bg-indigo-600 hover:bg-indigo-700"
+					className="h-11 w-full cursor-pointer bg-[#0517B0] px-4 text-white hover:bg-[#0517B0]/90 sm:h-9 sm:w-auto"
 				>
-					<Plus className="w-4 h-4 mr-2" />
-					Tambah Pengguna
+					<Plus aria-hidden className="size-4" />
+					Tambah pengguna
 				</Button>
-			</div>
+			</header>
 
-			<Card className="shadow-sm border-slate-200/60">
-				<CardHeader className="border-b border-slate-100 bg-slate-50/50 pb-4">
-					<div className="flex flex-col sm:flex-row gap-4 items-center justify-between">
-						<CardTitle className="text-lg text-slate-700">
-							Daftar Pengguna
-						</CardTitle>
-						<div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-							<div className="relative w-full sm:w-64">
-								<Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-								<Input
-									placeholder="Cari nama/username..."
-									className="pl-9 bg-white h-9 text-xs"
-									value={searchQuery}
-									onChange={(e) => setSearchQuery(e.target.value)}
-								/>
-							</div>
-							<Select
-								value={selectedRole}
-								onValueChange={(val) => setSelectedRole(val || "all")}
-							>
-								<SelectTrigger className="w-[180px] bg-white h-9 text-xs">
-									<SelectValue placeholder="Semua Peran">
-										{selectedRole === "all"
-											? "Semua Peran"
-											: ROLE_LABELS[selectedRole] || selectedRole}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="all">Semua Peran</SelectItem>
-									{allowedRoles.map((r) => (
-										<SelectItem key={r} value={r}>
-											{ROLE_LABELS[r]}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-							{(searchQuery.trim() !== "" || selectedRole !== "all") && (
-								<Button
-									variant="outline"
-									size="sm"
-									onClick={() => {
-										setSearchQuery("");
-										setSelectedRole("all");
-									}}
-									className="h-9 px-3 text-xs border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100 gap-1.5 font-medium transition-colors"
+			<section
+				aria-label="Daftar pengguna"
+				className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+			>
+				<div className="flex flex-col gap-2 border-b border-slate-100 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:p-6">
+					{studentCount > 0 && (
+						<fieldset className="m-0 flex min-w-0 gap-1 rounded-lg border-0 bg-slate-100 p-1">
+							<legend className="sr-only">Jenis akun</legend>
+							{(
+								[
+									["staf", "Staf"],
+									["mahasiswa", "Mahasiswa"],
+								] as const
+							).map(([key, label]) => (
+								<button
+									key={key}
+									type="button"
+									aria-pressed={view === key}
+									onClick={() => setView(key)}
+									className={cn(
+										"min-h-11 flex-1 cursor-pointer rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 sm:min-h-8 sm:flex-none",
+										view === key
+											? "bg-white text-slate-900 shadow-xs"
+											: "text-slate-600 hover:text-slate-900",
+									)}
 								>
-									<RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-									Reset
-								</Button>
-							)}
-						</div>
+									{label}
+								</button>
+							))}
+						</fieldset>
+					)}
+					<div className="relative w-full sm:w-72">
+						<Search
+							aria-hidden
+							className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400"
+						/>
+						<Input
+							aria-label={
+								view === "mahasiswa"
+									? "Cari nama, username, atau NIM"
+									: "Cari nama atau username"
+							}
+							placeholder={
+								view === "mahasiswa"
+									? "Cari nama, username, atau NIM"
+									: "Cari nama atau username"
+							}
+							className={cn(inputClass, "pl-9 text-sm")}
+							value={searchQuery}
+							onChange={(e) => setSearchQuery(e.target.value)}
+						/>
 					</div>
-				</CardHeader>
-				<CardContent className="p-0">
-					<div className="overflow-x-auto">
-						<Table>
-							<TableHeader className="bg-slate-50">
-								<TableRow>
-									<TableHead className="w-[80px] text-center">Profil</TableHead>
-									<TableHead>Nama & Kontak</TableHead>
-									<TableHead>Username</TableHead>
-									<TableHead>Peran</TableHead>
-									<TableHead className="text-right">Aksi</TableHead>
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{loading ? (
-									<TableRow>
-										<TableCell colSpan={5} className="text-center py-12">
-											<Loader2 className="w-6 h-6 animate-spin mx-auto text-indigo-500 mb-2" />
-											<p className="text-sm text-slate-500">Memuat data...</p>
-										</TableCell>
-									</TableRow>
-								) : filteredUsers.length === 0 ? (
-									<TableRow>
-										<TableCell colSpan={5} className="text-center py-12">
-											<div className="bg-slate-50 w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-3">
-												<Search className="w-6 h-6 text-slate-400" />
-											</div>
-											<p className="text-sm font-medium text-slate-600">
-												Tidak ada pengguna ditemukan
-											</p>
-										</TableCell>
-									</TableRow>
-								) : (
-									filteredUsers.map((u) => (
-										<TableRow key={u.id} className="hover:bg-slate-50/50">
-											<TableCell className="text-center align-middle">
-												<Avatar className="h-10 w-10 mx-auto border border-slate-200">
-													<AvatarImage src={u.profilePhotoUrl || undefined} />
-													<AvatarPersonFallback />
-												</Avatar>
-											</TableCell>
-											<TableCell>
-												<p className="font-medium text-slate-900">
-													{u.fullName}
-												</p>
-												<div className="flex flex-col text-xs text-slate-500 mt-1 gap-0.5">
-													{u.email && <span>{u.email}</span>}
-													{u.phone && <span>{u.phone}</span>}
-												</div>
-											</TableCell>
-											<TableCell>
-												<span className="text-slate-600 bg-slate-100 px-2 py-1 rounded-md text-sm font-mono">
-													@{u.username}
-												</span>
-											</TableCell>
-											<TableCell>
-												<div className="flex flex-wrap items-center gap-1.5 max-w-[280px]">
-													{(() => {
-														const uRoles =
-															u.roles && u.roles.length > 0
-																? u.roles
-																: [u.role];
-														return uRoles.map((r) => (
-															<Badge
-																key={r}
-																variant="outline"
-																className={cn(
-																	"text-[11px] font-semibold px-2.5 py-0.5 rounded-full tracking-wide shadow-2xs",
-																	r === "superadmin"
-																		? "bg-purple-50 text-purple-700 border-purple-200"
-																		: r === "pmb"
-																			? "bg-emerald-50 text-emerald-700 border-emerald-200"
-																			: r === "finance"
-																				? "bg-amber-50 text-amber-700 border-amber-200"
-																				: r === "akademik"
-																					? "bg-blue-50 text-blue-700 border-blue-200"
-																					: r === "dosen"
-																						? "bg-indigo-50 text-indigo-700 border-indigo-200"
-																						: r === "pa"
-																							? "bg-teal-50 text-teal-700 border-teal-200"
-																							: r === "magang"
-																								? "bg-cyan-50 text-cyan-700 border-cyan-200"
-																								: "bg-slate-50 text-slate-700 border-slate-200",
-																)}
-															>
-																{ROLE_LABELS[r] || r}
-															</Badge>
-														));
-													})()}
-												</div>
-											</TableCell>
-											<TableCell className="text-right">
-												<div className="flex items-center justify-end gap-2">
-													<Button
-														variant="outline"
-														size="sm"
-														className="h-8 border-indigo-200 text-indigo-600 hover:bg-indigo-50 hover:text-indigo-700"
-														onClick={() => openEditDialog(u)}
-													>
-														<Edit className="w-4 h-4" />
-													</Button>
-													{u.id !== user?.id && (
-														<Button
-															variant="outline"
-															size="sm"
-															className="h-8 border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-															onClick={() => {
-																setUserToDelete(u.id);
-																setDeleteConfirmOpen(true);
-															}}
-														>
-															<Trash2 className="w-4 h-4" />
-														</Button>
-													)}
-												</div>
-											</TableCell>
-										</TableRow>
-									))
+					{view === "staf" && (
+						<Select
+							value={selectedRole}
+							onValueChange={(val) => setSelectedRole(val || "all")}
+						>
+							<SelectTrigger
+								aria-label="Filter peran"
+								className={cn(
+									inputClass,
+									"w-full text-sm sm:w-auto sm:min-w-44",
 								)}
-							</TableBody>
-						</Table>
-					</div>
-				</CardContent>
-			</Card>
+							>
+								<SelectValue placeholder="Semua peran">
+									{selectedRole === "all"
+										? "Semua peran"
+										: ROLE_LABELS[selectedRole] || selectedRole}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent className="w-auto min-w-(--anchor-width)">
+								<SelectItem value="all">Semua peran</SelectItem>
+								{allowedRoles.map((r) => (
+									<SelectItem key={r} value={r}>
+										{ROLE_LABELS[r]}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					)}
+					{hasFilter && (
+						<Button
+							variant="outline"
+							onClick={() => {
+								setSearchQuery("");
+								setSelectedRole("all");
+							}}
+							className="h-11 cursor-pointer px-4 text-sm sm:h-9"
+						>
+							<RotateCcw aria-hidden className="size-4" />
+							Reset
+						</Button>
+					)}
+					{!loading && (
+						<p className="text-sm text-slate-500 sm:ml-auto">
+							{filteredUsers.length} pengguna
+						</p>
+					)}
+				</div>
+
+				{loading ? (
+					<p className="flex items-center justify-center gap-2 px-4 py-12 text-sm text-slate-500">
+						<Loader2 aria-hidden className="size-4 animate-spin" />
+						Memuat pengguna…
+					</p>
+				) : filteredUsers.length === 0 ? (
+					<p className="px-4 py-12 text-center text-sm text-slate-500">
+						Tidak ada pengguna yang cocok dengan pencarian.
+					</p>
+				) : (
+					<Table>
+						<TableHeader className="hidden bg-slate-50 md:table-header-group">
+							<TableRow>
+								<TableHead className="px-4 sm:px-6">Nama</TableHead>
+								<TableHead className="hidden lg:table-cell">Kontak</TableHead>
+								{view === "staf" && <TableHead>Peran</TableHead>}
+								<TableHead className="w-px px-4 text-right sm:px-6">
+									<span className="sr-only">Aksi</span>
+								</TableHead>
+							</TableRow>
+						</TableHeader>
+						<TableBody>
+							{filteredUsers.map((u) => (
+								<TableRow key={u.id}>
+									<TableCell className="max-w-0 px-4 py-3 whitespace-normal sm:px-6 md:max-w-none">
+										<p
+											className="truncate font-medium text-slate-900"
+											title={u.fullName}
+										>
+											{u.fullName}
+										</p>
+										<p className="mt-0.5 truncate text-sm text-slate-500">
+											{subtitle(u)}
+											{view === "staf" && (
+												<span className="md:hidden"> · {roleText(u)}</span>
+											)}
+										</p>
+										<div
+											className={cn(
+												"mt-3 grid gap-2 sm:hidden",
+												canDelete(u) ? "grid-cols-2" : "grid-cols-1",
+											)}
+										>
+											{renderActions(u)}
+										</div>
+									</TableCell>
+									<TableCell className="hidden py-3 whitespace-normal text-sm text-slate-600 lg:table-cell">
+										{u.email || u.phone ? (
+											<>
+												{u.email && <p>{u.email}</p>}
+												{u.phone && <p className="text-slate-500">{u.phone}</p>}
+											</>
+										) : (
+											<span className="text-slate-400">—</span>
+										)}
+									</TableCell>
+									{view === "staf" && (
+										<TableCell className="hidden py-3 whitespace-normal text-sm text-slate-700 md:table-cell">
+											{roleText(u)}
+										</TableCell>
+									)}
+									<TableCell className="hidden w-px px-4 py-3 sm:table-cell sm:px-6">
+										<div className="flex items-center justify-end gap-2">
+											{renderActions(u)}
+										</div>
+									</TableCell>
+								</TableRow>
+							))}
+						</TableBody>
+					</Table>
+				)}
+			</section>
 
 			{/* Form Tambah/Edit Pengguna */}
 			<Dialog
@@ -643,20 +678,23 @@ export default function UsersManagementPage() {
 					}
 				}}
 			>
-				<DialogContent className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-[800px] max-h-[90vh] overflow-y-auto">
+				<DialogContent className="max-h-[90vh] w-full overflow-y-auto sm:max-w-2xl">
 					<DialogHeader>
-						<DialogTitle>
-							{isAddOpen ? "Tambah Pengguna Baru" : "Edit Pengguna"}
+						<DialogTitle className="text-lg font-semibold text-slate-900">
+							{isAddOpen
+								? "Tambah pengguna"
+								: isStudentEdit
+									? "Ubah akun mahasiswa"
+									: "Ubah pengguna"}
 						</DialogTitle>
 					</DialogHeader>
 
 					<form
 						onSubmit={isAddOpen ? handleAddSubmit : handleEditSubmit}
-						className="space-y-6 mt-4"
+						className="mt-2 space-y-6"
 					>
-						{/* Photo Upload Section */}
-						<div className="flex flex-col items-center gap-3 p-4 border border-slate-200 border-dashed rounded-xl bg-slate-50/50">
-							<Avatar className="w-20 h-20 border-2 border-white shadow-sm">
+						<div className="flex items-center gap-4">
+							<Avatar className="size-14 border border-slate-200">
 								<AvatarImage src={formData.profilePhotoUrl || undefined} />
 								<AvatarPersonFallback />
 							</Avatar>
@@ -670,38 +708,49 @@ export default function UsersManagementPage() {
 							<Button
 								type="button"
 								variant="outline"
-								size="sm"
 								onClick={() => fileInputRef.current?.click()}
 								disabled={uploadingPhoto}
-								className="h-8"
+								className="h-11 cursor-pointer px-4 sm:h-9"
 							>
 								{uploadingPhoto ? (
-									<Loader2 className="w-4 h-4 mr-2 animate-spin" />
+									<Loader2 aria-hidden className="size-4 animate-spin" />
 								) : (
-									<Upload className="w-4 h-4 mr-2" />
+									<Upload aria-hidden className="size-4" />
 								)}
-								Upload Foto
+								Unggah foto
 							</Button>
 						</div>
 
-						<div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-							<div className="space-y-2">
-								<Label>Nama Lengkap *</Label>
+						<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+							<div className="space-y-1.5">
+								<Label htmlFor="user-fullname">Nama lengkap *</Label>
 								<Input
+									id="user-fullname"
 									required
-									className="border-2 border-slate-200"
+									readOnly={isStudentEdit}
+									aria-describedby={
+										isStudentEdit ? "user-fullname-hint" : undefined
+									}
+									className={inputClass}
 									placeholder="Cth: Dr. Budi Santoso"
 									value={formData.fullName}
 									onChange={(e) =>
 										setFormData({ ...formData, fullName: e.target.value })
 									}
 								/>
+								{isStudentEdit && (
+									<p id="user-fullname-hint" className="text-sm text-slate-500">
+										Nama mengikuti data mahasiswa.
+										{editingUser?.nim && ` NIM ${editingUser.nim}.`}
+									</p>
+								)}
 							</div>
-							<div className="space-y-2">
-								<Label>Username *</Label>
+							<div className="space-y-1.5">
+								<Label htmlFor="user-username">Username *</Label>
 								<Input
+									id="user-username"
 									required
-									className="border-2 border-slate-200"
+									className={inputClass}
 									placeholder="Cth: budi123"
 									value={formData.username}
 									onChange={(e) =>
@@ -717,11 +766,12 @@ export default function UsersManagementPage() {
 									}
 								/>
 							</div>
-							<div className="space-y-2">
-								<Label>Email</Label>
+							<div className="space-y-1.5">
+								<Label htmlFor="user-email">Email</Label>
 								<Input
+									id="user-email"
 									type="email"
-									className="border-2 border-slate-200"
+									className={inputClass}
 									placeholder="budi@example.com"
 									value={formData.email}
 									onChange={(e) =>
@@ -729,11 +779,12 @@ export default function UsersManagementPage() {
 									}
 								/>
 							</div>
-							<div className="space-y-2">
-								<Label>No WhatsApp</Label>
+							<div className="space-y-1.5">
+								<Label htmlFor="user-phone">No WhatsApp</Label>
 								<Input
+									id="user-phone"
 									placeholder="081234567890"
-									className="border-2 border-slate-200"
+									className={inputClass}
 									value={formData.phone}
 									onKeyDown={preventNonPhoneKey}
 									onChange={(e) =>
@@ -745,113 +796,131 @@ export default function UsersManagementPage() {
 								/>
 							</div>
 
-							<div className="space-y-3 md:col-span-2 p-4 bg-slate-50/80 rounded-xl border border-slate-200">
-								<div className="flex items-center justify-between">
-									<Label className="font-semibold text-slate-800 text-sm flex items-center gap-1.5">
-										<Shield className="w-4 h-4 text-indigo-600" />
-										Hak Akses & Peran (Multi-Role) *
-									</Label>
-									<span className="text-xs text-slate-500 font-medium">
-										{formData.roles.length} peran dipilih
-									</span>
-								</div>
-								<p className="text-xs text-slate-500">
-									Pilih satu atau beberapa peran untuk akun ini. Pengguna akan
-									dapat mengakses seluruh menu sesuai kombinasi peran yang
-									dipilih.
-								</p>
+							{!isStudentEdit && (
+								<fieldset className="m-0 min-w-0 space-y-3 border-0 p-0 md:col-span-2">
+									<div className="flex items-baseline justify-between gap-4">
+										<legend className="text-sm font-medium text-slate-900">
+											Peran *
+										</legend>
+										<span className="text-sm text-slate-500">
+											{formData.roles.length} dipilih
+										</span>
+									</div>
+									<p className="text-sm text-slate-500">
+										Pilih satu atau beberapa peran. Menu yang tampil mengikuti
+										gabungan peran ini.
+									</p>
 
-								<div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
-									{allowedRoles.map((r) => {
-										const isChecked =
-											formData.roles.includes(r) ||
-											(formData.roles.length === 0 && formData.role === r);
-										return (
-											<button
-												type="button"
-												key={r}
-												onClick={() => toggleRole(r)}
-												className={cn(
-													"flex items-center justify-between p-2.5 rounded-lg border text-left text-xs font-medium transition-all duration-150",
-													isChecked
-														? "bg-indigo-50/80 border-indigo-500 text-indigo-900 shadow-2xs"
-														: "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300",
-												)}
-											>
-												<div className="flex items-center gap-2 truncate">
-													<div
+									<div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+										{allowedRoles.map((r) => {
+											const isChecked =
+												formData.roles.includes(r) ||
+												(formData.roles.length === 0 && formData.role === r);
+											return (
+												<button
+													type="button"
+													key={r}
+													aria-pressed={isChecked}
+													onClick={() => toggleRole(r)}
+													className={cn(
+														"flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-slate-400 sm:min-h-10",
+														isChecked
+															? "border-slate-900 text-slate-900"
+															: "border-slate-200 text-slate-700 hover:bg-slate-50",
+													)}
+												>
+													<span
+														aria-hidden
 														className={cn(
-															"w-4 h-4 rounded flex items-center justify-center text-white text-[10px] shrink-0 transition-colors",
+															"flex size-4 shrink-0 items-center justify-center rounded",
 															isChecked
-																? "bg-indigo-600"
+																? "bg-slate-900 text-white"
 																: "border border-slate-300 bg-white",
 														)}
 													>
 														{isChecked && (
-															<Check className="w-3 h-3 stroke-[3]" />
+															<Check className="size-3 stroke-[3]" />
 														)}
-													</div>
+													</span>
 													<span className="truncate">
 														{ROLE_LABELS[r] || r}
 													</span>
-												</div>
-											</button>
-										);
-									})}
-								</div>
-
-								{/* Primary role selector if more than 1 role is selected */}
-								{formData.roles.length > 1 && (
-									<div className="pt-2 border-t border-slate-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-										<div className="flex items-center gap-1.5 text-xs text-slate-600">
-											<Info className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-											<span>Peran Utama (Tampilan Default):</span>
-										</div>
-										<Select
-											value={formData.role || formData.roles[0] || ""}
-											onValueChange={(val) =>
-												setFormData({ ...formData, role: val || "" })
-											}
-										>
-											<SelectTrigger className="w-full sm:w-48 h-8 text-xs bg-white border-slate-300">
-												<SelectValue placeholder="Pilih Peran Utama" />
-											</SelectTrigger>
-											<SelectContent>
-												{formData.roles.map((r) => (
-													<SelectItem key={r} value={r} className="text-xs">
-														{ROLE_LABELS[r] || r}
-													</SelectItem>
-												))}
-											</SelectContent>
-										</Select>
+												</button>
+											);
+										})}
 									</div>
-								)}
-							</div>
 
-							<div className="space-y-2 md:col-span-2">
-								<Label className="flex flex-col items-start text-left gap-1">
-									<span>Password {isAddOpen && " *"}</span>
-									{isEditOpen && (
-										<span className="text-xs text-slate-400 font-normal">
-											(Kosongkan jika tidak diubah)
-										</span>
+									{formData.roles.length > 1 && (
+										<div className="flex flex-col gap-1.5 pt-1 sm:flex-row sm:items-center sm:justify-between">
+											<Label htmlFor="user-primary-role">
+												Peran utama (tampilan awal)
+											</Label>
+											<Select
+												value={formData.role || formData.roles[0] || ""}
+												onValueChange={(val) =>
+													setFormData({ ...formData, role: val || "" })
+												}
+											>
+												<SelectTrigger
+													id="user-primary-role"
+													className={cn(
+														inputClass,
+														"w-full text-sm sm:w-auto sm:min-w-52",
+													)}
+												>
+													<SelectValue placeholder="Pilih peran utama">
+														{(() => {
+															const v = formData.role || formData.roles[0];
+															return v
+																? ROLE_LABELS[v] || v
+																: "Pilih peran utama";
+														})()}
+													</SelectValue>
+												</SelectTrigger>
+												<SelectContent className="w-auto min-w-(--anchor-width)">
+													{formData.roles.map((r) => (
+														<SelectItem key={r} value={r}>
+															{ROLE_LABELS[r] || r}
+														</SelectItem>
+													))}
+												</SelectContent>
+											</Select>
+										</div>
 									)}
+								</fieldset>
+							)}
+
+							<div className="space-y-1.5 md:col-span-2">
+								<Label htmlFor="user-password">
+									Password{isAddOpen && " *"}
 								</Label>
 								<Input
+									id="user-password"
 									type="password"
-									className="border-2 border-slate-200"
+									className={inputClass}
 									required={isAddOpen}
+									aria-describedby={
+										isEditOpen ? "user-password-hint" : undefined
+									}
 									value={formData.password}
 									onChange={(e) =>
 										setFormData({ ...formData, password: e.target.value })
 									}
 								/>
+								{isEditOpen && (
+									<p id="user-password-hint" className="text-sm text-slate-500">
+										Kosongkan jika tidak diubah.
+									</p>
+								)}
 							</div>
-							<div className="space-y-2 md:col-span-2">
-								<Label>Konfirmasi Password</Label>
+							<div className="space-y-1.5 md:col-span-2">
+								<Label htmlFor="user-confirm-password">
+									Konfirmasi password
+								</Label>
 								<Input
+									id="user-confirm-password"
 									type="password"
-									className="border-2 border-slate-200"
+									className={inputClass}
 									required={isAddOpen || formData.password.length > 0}
 									value={formData.confirmPassword}
 									onChange={(e) =>
@@ -864,10 +933,11 @@ export default function UsersManagementPage() {
 							</div>
 						</div>
 
-						<div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+						<div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-4 sm:flex sm:justify-end">
 							<Button
 								type="button"
-								variant="ghost"
+								variant="outline"
+								className="h-11 cursor-pointer sm:h-9"
 								onClick={() => {
 									setIsAddOpen(false);
 									setIsEditOpen(false);
@@ -878,10 +948,10 @@ export default function UsersManagementPage() {
 							<Button
 								type="submit"
 								disabled={isSubmitting}
-								className="bg-indigo-600 hover:bg-indigo-700"
+								className="h-11 cursor-pointer bg-[#0517B0] px-5 text-white hover:bg-[#0517B0]/90 sm:h-9"
 							>
 								{isSubmitting && (
-									<Loader2 className="w-4 h-4 mr-2 animate-spin" />
+									<Loader2 aria-hidden className="size-4 animate-spin" />
 								)}
 								Simpan
 							</Button>

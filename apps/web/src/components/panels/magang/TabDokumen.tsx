@@ -149,6 +149,7 @@ export function TabDokumen({
 			documentKey={documentKey}
 			canEdit={canEdit}
 			onUploadSuccess={fetchInternshipData}
+			onUpdate={fetchInternshipData}
 		/>
 	);
 

@@ -1,38 +1,12 @@
 "use client";
 
-import {
-	Calendar,
-	Camera,
-	Check,
-	Eye,
-	EyeOff,
-	KeyRound,
-	Loader2,
-	Lock,
-	Mail,
-	Phone,
-	Save,
-	Shield,
-	ShieldAlert,
-	ShieldCheck,
-	Trash2,
-	User,
-	UserCheck,
-} from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AvatarPersonFallback } from "@/components/ui/AvatarPersonFallback";
 import { Avatar, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardFooter,
-	CardHeader,
-	CardTitle,
-} from "@/components/ui/card";
 import {
 	Dialog,
 	DialogContent,
@@ -58,57 +32,6 @@ const ROLE_LABELS: Record<string, string> = {
 	dosen: "Dosen Pengajar",
 	evaluator: "Tim Evaluasi",
 	magang: "Tim Magang",
-};
-
-const ROLE_STYLES: Record<
-	string,
-	{ bg: string; text: string; border: string }
-> = {
-	superadmin: {
-		bg: "bg-purple-50",
-		text: "text-purple-700",
-		border: "border-purple-200",
-	},
-	pmb: {
-		bg: "bg-blue-50",
-		text: "text-blue-700",
-		border: "border-blue-200",
-	},
-	akademik: {
-		bg: "bg-emerald-50",
-		text: "text-emerald-700",
-		border: "border-emerald-200",
-	},
-	finance: {
-		bg: "bg-amber-50",
-		text: "text-amber-700",
-		border: "border-amber-200",
-	},
-	crm: {
-		bg: "bg-rose-50",
-		text: "text-rose-700",
-		border: "border-rose-200",
-	},
-	pa: {
-		bg: "bg-teal-50",
-		text: "text-teal-700",
-		border: "border-teal-200",
-	},
-	dosen: {
-		bg: "bg-indigo-50",
-		text: "text-indigo-700",
-		border: "border-indigo-200",
-	},
-	evaluator: {
-		bg: "bg-cyan-50",
-		text: "text-cyan-700",
-		border: "border-cyan-200",
-	},
-	magang: {
-		bg: "bg-orange-50",
-		text: "text-orange-700",
-		border: "border-orange-200",
-	},
 };
 
 export default function ProfilePage() {
@@ -331,8 +254,8 @@ export default function ProfilePage() {
 			toast.error("Password baru wajib diisi.");
 			return;
 		}
-		if (passwordForm.newPassword.length < 6) {
-			toast.error("Password baru minimal 6 karakter.");
+		if (passwordForm.newPassword.length < 8) {
+			toast.error("Password baru minimal 8 karakter.");
 			return;
 		}
 		if (passwordForm.newPassword !== passwordForm.confirmNewPassword) {
@@ -385,567 +308,444 @@ export default function ProfilePage() {
 		);
 	}
 
+	const fieldClass = "h-11 text-sm sm:h-10";
+	const labelClass = "text-sm font-medium text-slate-700";
+	const primaryClass =
+		"h-11 w-full cursor-pointer bg-[#0517B0] px-5 text-white hover:bg-[#0517B0]/90 sm:h-10 sm:w-auto";
+	const eyeButtonClass =
+		"absolute inset-y-0 right-0 flex w-11 cursor-pointer items-center justify-center rounded-r-md text-slate-400 outline-none hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-slate-400";
+	const roleText = userRoles.map((r) => ROLE_LABELS[r] || r).join(", ");
+
 	return (
-		<div className="space-y-6 pb-12 max-w-6xl mx-auto">
-			{/* Page Header */}
-			<div className="flex flex-col gap-1 border-b border-slate-200 pb-5">
-				<div className="flex items-center gap-2">
-					<div className="w-9 h-9 rounded-xl bg-blue-50 text-[#0517B0] flex items-center justify-center font-bold">
-						<UserCheck className="w-5 h-5" />
-					</div>
-					<h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-						Profil Saya
-					</h1>
-				</div>
-				<p className="text-xs sm:text-sm text-slate-500">
-					Kelola informasi data diri, foto profil, peran akun, dan konfigurasi
-					keamanan kata sandi Anda.
+		<div className="space-y-6 pb-12">
+			<header>
+				<h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
+					Profil Saya
+				</h1>
+				<p className="mt-1 text-sm text-slate-500">
+					Data diri dan kata sandi akun Anda.
 				</p>
-			</div>
+			</header>
 
-			<div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-				{/* Left Column: Profile Card & Overview */}
-				<div className="lg:col-span-4 space-y-6">
-					<Card className="border-slate-200/80 shadow-sm overflow-hidden bg-white">
-						<div className="h-24 bg-gradient-to-r from-[#0517B0] via-blue-700 to-indigo-700 relative" />
-						<CardContent className="pt-0 relative px-6 pb-6 text-center">
-							{/* Avatar Container with Upload overlay */}
-							<div className="relative -mt-12 mb-4 inline-block group">
-								<Avatar className="w-24 h-24 border-4 border-white shadow-md bg-slate-100 ring-2 ring-slate-100">
-									<AvatarImage
-										src={
-											profileForm.profilePhotoUrl
-												? `${API_URL}${profileForm.profilePhotoUrl}`
-												: ""
-										}
-										alt={profileForm.fullName}
-										className="object-cover"
-									/>
-									<AvatarPersonFallback />
-								</Avatar>
-
-								{/* Quick Change Avatar Button */}
-								<button
-									type="button"
-									onClick={() => fileInputRef.current?.click()}
-									disabled={uploadingPhoto}
-									className="absolute bottom-0 right-0 p-2 bg-slate-900/85 hover:bg-slate-900 text-white rounded-full shadow-lg transition-transform transform group-hover:scale-105"
-									title="Ubah Foto Profil"
-								>
-									{uploadingPhoto ? (
-										<Loader2 className="w-4 h-4 animate-spin text-white" />
-									) : (
-										<Camera className="w-4 h-4" />
-									)}
-								</button>
-								<input
-									type="file"
-									ref={fileInputRef}
-									onChange={handlePhotoUpload}
-									accept="image/*"
-									className="hidden"
-								/>
-							</div>
-
-							<h2 className="text-lg font-bold text-slate-900 leading-tight">
-								{profileForm.fullName || "Pengguna"}
-							</h2>
-							<p className="text-xs font-semibold text-slate-500 mt-0.5">
-								@{profileForm.username || "username"}
+			{/* Ringkasan akun & foto profil */}
+			<section
+				aria-label="Ringkasan akun"
+				className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6"
+			>
+				<div className="flex min-w-0 items-start gap-3 sm:items-center sm:gap-4">
+					<Avatar className="size-12 shrink-0 border border-slate-200 bg-slate-100 sm:size-16">
+						<AvatarImage
+							src={
+								profileForm.profilePhotoUrl
+									? `${API_URL}${profileForm.profilePhotoUrl}`
+									: ""
+							}
+							alt={profileForm.fullName}
+							className="object-cover"
+						/>
+						<AvatarPersonFallback />
+					</Avatar>
+					<div className="min-w-0">
+						<h2 className="text-lg font-semibold break-words text-slate-900 sm:truncate">
+							{profileForm.fullName || "Pengguna"}
+						</h2>
+						<p className="mt-0.5 text-sm text-slate-500">
+							@{profileForm.username || "username"}
+							{roleText && (
+								<>
+									<span className="hidden sm:inline"> · </span>
+									<span className="block sm:inline">{roleText}</span>
+								</>
+							)}
+						</p>
+						{profileForm.createdAt && (
+							<p className="mt-0.5 hidden text-sm text-slate-400 sm:block">
+								Terdaftar sejak {profileForm.createdAt}
 							</p>
+						)}
+					</div>
+				</div>
 
-							{/* Role Badges */}
-							<div className="flex flex-wrap items-center justify-center gap-1.5 mt-3.5">
-								{userRoles.map((r) => {
-									const style = ROLE_STYLES[r] || {
-										bg: "bg-slate-50",
-										text: "text-slate-700",
-										border: "border-slate-200",
-									};
-									return (
-										<Badge
-											key={r}
-											variant="outline"
-											className={cn(
-												"text-[11px] font-semibold px-2.5 py-0.5 capitalize shadow-none",
-												style.bg,
-												style.text,
-												style.border,
-											)}
-										>
-											{ROLE_LABELS[r] || r}
-										</Badge>
-									);
-								})}
-							</div>
+				<div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
+					<input
+						type="file"
+						ref={fileInputRef}
+						onChange={handlePhotoUpload}
+						accept="image/*"
+						className="hidden"
+					/>
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => fileInputRef.current?.click()}
+						disabled={uploadingPhoto}
+						className={cn(
+							"h-11 cursor-pointer px-4 sm:h-9",
+							!profileForm.profilePhotoUrl && "col-span-2",
+						)}
+					>
+						{uploadingPhoto && (
+							<Loader2 aria-hidden className="size-4 animate-spin" />
+						)}
+						Ganti foto
+					</Button>
+					{profileForm.profilePhotoUrl && (
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => {
+								setProfileForm((prev) => ({
+									...prev,
+									profilePhotoUrl: "",
+								}));
+								toast.info(
+									"Foto profil dihapus. Klik 'Simpan Perubahan' untuk menerapkan.",
+								);
+							}}
+							className="h-11 cursor-pointer px-4 text-rose-600 hover:text-rose-700 sm:h-9"
+						>
+							Hapus foto
+						</Button>
+					)}
+				</div>
+			</section>
 
-							{profileForm.profilePhotoUrl && (
-								<div className="mt-4 pt-3 border-t border-slate-100 flex justify-center">
-									<Button
-										type="button"
-										variant="ghost"
-										size="sm"
-										onClick={() => {
+			<Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+				<div className="overflow-x-auto border-b border-slate-200 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+					<TabsList variant="line" className="h-auto w-max gap-6 p-0">
+						<TabsTrigger
+							value="info"
+							className="h-11 flex-none rounded-none px-0 text-slate-500 hover:text-slate-900 after:bg-slate-900 data-active:text-slate-900 group-data-horizontal/tabs:after:bottom-0"
+						>
+							Data pribadi
+						</TabsTrigger>
+						<TabsTrigger
+							value="security"
+							className="h-11 flex-none rounded-none px-0 text-slate-500 hover:text-slate-900 after:bg-slate-900 data-active:text-slate-900 group-data-horizontal/tabs:after:bottom-0"
+						>
+							Kata sandi
+						</TabsTrigger>
+					</TabsList>
+				</div>
+
+				{/* TAB 1: DATA PRIBADI */}
+				<TabsContent value="info" className="mt-4 focus-visible:outline-none">
+					<section className="rounded-xl border border-slate-200 bg-white">
+						<form onSubmit={handleSaveProfile}>
+							<div className="grid grid-cols-1 gap-4 p-4 sm:p-6 md:grid-cols-2">
+								<div className="space-y-1.5">
+									<Label htmlFor="profile-fullname" className={labelClass}>
+										Nama lengkap *
+									</Label>
+									<Input
+										id="profile-fullname"
+										value={profileForm.fullName}
+										onChange={(e) =>
 											setProfileForm((prev) => ({
 												...prev,
-												profilePhotoUrl: "",
-											}));
-											toast.info(
-												"Foto profil dihapus. Klik 'Simpan Perubahan' untuk menerapkan.",
-											);
-										}}
-										className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 h-8 gap-1.5 font-medium"
+												fullName: e.target.value,
+											}))
+										}
+										placeholder="Nama lengkap Anda"
+										className={fieldClass}
+										required
+									/>
+								</div>
+
+								<div className="space-y-1.5">
+									<Label htmlFor="profile-username" className={labelClass}>
+										Username *
+									</Label>
+									<div className="relative">
+										<span
+											aria-hidden
+											className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-slate-400"
+										>
+											@
+										</span>
+										<Input
+											id="profile-username"
+											value={profileForm.username}
+											onChange={(e) =>
+												setProfileForm((prev) => ({
+													...prev,
+													username: e.target.value
+														.toLowerCase()
+														.replace(/[^a-z0-9_.-]/g, ""),
+												}))
+											}
+											placeholder="username_anda"
+											className={cn(fieldClass, "pl-6.5")}
+											required
+										/>
+									</div>
+								</div>
+
+								<div className="space-y-1.5">
+									<Label htmlFor="profile-email" className={labelClass}>
+										Email
+									</Label>
+									<Input
+										id="profile-email"
+										type="email"
+										value={profileForm.email}
+										onChange={(e) =>
+											setProfileForm((prev) => ({
+												...prev,
+												email: e.target.value,
+											}))
+										}
+										placeholder="nama@nusadaya.ac.id"
+										className={fieldClass}
+									/>
+								</div>
+
+								<div className="space-y-1.5">
+									<Label htmlFor="profile-phone" className={labelClass}>
+										No WhatsApp
+									</Label>
+									<Input
+										id="profile-phone"
+										type="tel"
+										value={profileForm.phone}
+										onChange={(e) =>
+											setProfileForm((prev) => ({
+												...prev,
+												phone: e.target.value.replace(/[^0-9+]/g, ""),
+											}))
+										}
+										placeholder="08123456789"
+										className={fieldClass}
+									/>
+								</div>
+							</div>
+
+							<div className="flex border-t border-slate-100 p-4 sm:justify-end sm:px-6">
+								<Button
+									type="submit"
+									disabled={isSavingProfile}
+									className={primaryClass}
+								>
+									{isSavingProfile && (
+										<Loader2 aria-hidden className="size-4 animate-spin" />
+									)}
+									{isSavingProfile ? "Menyimpan…" : "Simpan perubahan"}
+								</Button>
+							</div>
+						</form>
+					</section>
+				</TabsContent>
+
+				{/* TAB 2: KATA SANDI */}
+				<TabsContent
+					value="security"
+					className="mt-4 focus-visible:outline-none"
+				>
+					<section className="rounded-xl border border-slate-200 bg-white">
+						<form onSubmit={handleChangePassword}>
+							<div className="max-w-xl space-y-4 p-4 sm:p-6">
+								<p className="text-sm text-slate-500">
+									Gunakan kata sandi yang unik, minimal 8 karakter.
+								</p>
+
+								<div className="space-y-1.5">
+									<div className="flex items-center justify-between gap-4">
+										<Label
+											htmlFor="profile-current-password"
+											className={labelClass}
+										>
+											Kata sandi saat ini *
+										</Label>
+										<Link
+											href={`/lupa-sandi?akun=${encodeURIComponent(profileForm.username)}`}
+											className="-my-3 inline-flex min-h-11 items-center text-sm font-medium text-slate-600 underline decoration-slate-300 underline-offset-4 hover:text-slate-900 hover:decoration-slate-900"
+										>
+											Lupa kata sandi?
+										</Link>
+									</div>
+									<div className="relative">
+										<Input
+											id="profile-current-password"
+											type={showCurrentPassword ? "text" : "password"}
+											value={passwordForm.currentPassword}
+											onChange={(e) =>
+												setPasswordForm((prev) => ({
+													...prev,
+													currentPassword: e.target.value,
+												}))
+											}
+											placeholder="Kata sandi saat ini"
+											className={cn(fieldClass, "pr-11")}
+											required
+										/>
+										<button
+											type="button"
+											aria-label={
+												showCurrentPassword
+													? "Sembunyikan kata sandi"
+													: "Tampilkan kata sandi"
+											}
+											onClick={() => setShowCurrentPassword((prev) => !prev)}
+											className={eyeButtonClass}
+										>
+											{showCurrentPassword ? (
+												<EyeOff aria-hidden className="size-4" />
+											) : (
+												<Eye aria-hidden className="size-4" />
+											)}
+										</button>
+									</div>
+								</div>
+
+								<div className="space-y-1.5">
+									<Label htmlFor="profile-new-password" className={labelClass}>
+										Kata sandi baru *
+									</Label>
+									<div className="relative">
+										<Input
+											id="profile-new-password"
+											type={showNewPassword ? "text" : "password"}
+											value={passwordForm.newPassword}
+											onChange={(e) =>
+												setPasswordForm((prev) => ({
+													...prev,
+													newPassword: e.target.value,
+												}))
+											}
+											placeholder="Minimal 8 karakter"
+											className={cn(fieldClass, "pr-11")}
+											required
+										/>
+										<button
+											type="button"
+											aria-label={
+												showNewPassword
+													? "Sembunyikan kata sandi"
+													: "Tampilkan kata sandi"
+											}
+											onClick={() => setShowNewPassword((prev) => !prev)}
+											className={eyeButtonClass}
+										>
+											{showNewPassword ? (
+												<EyeOff aria-hidden className="size-4" />
+											) : (
+												<Eye aria-hidden className="size-4" />
+											)}
+										</button>
+									</div>
+									{passwordForm.newPassword &&
+										passwordForm.newPassword.length < 8 && (
+											<p className="text-sm text-rose-600">
+												Kata sandi terlalu pendek, minimal 8 karakter.
+											</p>
+										)}
+								</div>
+
+								<div className="space-y-1.5">
+									<Label
+										htmlFor="profile-confirm-password"
+										className={labelClass}
 									>
-										<Trash2 className="w-3.5 h-3.5" />
-										Hapus Foto
+										Ulangi kata sandi baru *
+									</Label>
+									<div className="relative">
+										<Input
+											id="profile-confirm-password"
+											type={showConfirmPassword ? "text" : "password"}
+											value={passwordForm.confirmNewPassword}
+											onChange={(e) =>
+												setPasswordForm((prev) => ({
+													...prev,
+													confirmNewPassword: e.target.value,
+												}))
+											}
+											placeholder="Ketik ulang kata sandi baru"
+											className={cn(fieldClass, "pr-11")}
+											required
+										/>
+										<button
+											type="button"
+											aria-label={
+												showConfirmPassword
+													? "Sembunyikan kata sandi"
+													: "Tampilkan kata sandi"
+											}
+											onClick={() => setShowConfirmPassword((prev) => !prev)}
+											className={eyeButtonClass}
+										>
+											{showConfirmPassword ? (
+												<EyeOff aria-hidden className="size-4" />
+											) : (
+												<Eye aria-hidden className="size-4" />
+											)}
+										</button>
+									</div>
+									{passwordForm.confirmNewPassword &&
+										passwordForm.newPassword !==
+											passwordForm.confirmNewPassword && (
+											<p className="text-sm text-rose-600">
+												Kata sandi tidak cocok.
+											</p>
+										)}
+								</div>
+								<div className="flex pt-2 sm:justify-end">
+									<Button
+										type="submit"
+										disabled={
+											isSavingPassword ||
+											!passwordForm.currentPassword ||
+											!passwordForm.newPassword ||
+											passwordForm.newPassword !==
+												passwordForm.confirmNewPassword ||
+											passwordForm.newPassword.length < 8
+										}
+										className={primaryClass}
+									>
+										{isSavingPassword && (
+											<Loader2 aria-hidden className="size-4 animate-spin" />
+										)}
+										{isSavingPassword ? "Memperbarui…" : "Perbarui kata sandi"}
 									</Button>
 								</div>
-							)}
-						</CardContent>
-					</Card>
-
-					{/* Metadata Info Card */}
-					<Card className="border-slate-200/80 shadow-sm bg-white">
-						<CardHeader className="pb-3 pt-5 px-5">
-							<CardTitle className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-								Detail Informasi Akun
-							</CardTitle>
-						</CardHeader>
-						<CardContent className="px-5 pb-5 space-y-3.5 text-xs">
-							<div className="flex items-center justify-between py-1.5 border-b border-slate-100">
-								<span className="text-slate-500 flex items-center gap-1.5">
-									<Shield className="w-3.5 h-3.5 text-slate-400" />
-									ID Akun
-								</span>
-								<span className="font-mono font-bold text-slate-800">
-									#{user?.id ?? "-"}
-								</span>
 							</div>
-
-							<div className="flex items-center justify-between py-1.5 border-b border-slate-100">
-								<span className="text-slate-500 flex items-center gap-1.5">
-									<Calendar className="w-3.5 h-3.5 text-slate-400" />
-									Terdaftar Sejak
-								</span>
-								<span className="font-medium text-slate-800">
-									{profileForm.createdAt}
-								</span>
-							</div>
-
-							<div className="flex items-center justify-between py-1.5">
-								<span className="text-slate-500 flex items-center gap-1.5">
-									<ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-									Status Akun
-								</span>
-								<Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px] font-semibold">
-									Aktif
-								</Badge>
-							</div>
-						</CardContent>
-					</Card>
-				</div>
-
-				{/* Right Column: Settings Tabs (Profile & Password) */}
-				<div className="lg:col-span-8">
-					<Tabs
-						value={activeTab}
-						onValueChange={setActiveTab}
-						className="w-full"
-					>
-						<TabsList className="grid grid-cols-2 bg-slate-100 p-1 rounded-xl mb-5 h-11">
-							<TabsTrigger
-								value="info"
-								className="text-xs sm:text-sm font-bold gap-2 data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-sm rounded-lg"
-							>
-								<User className="w-4 h-4" />
-								Data Pribadi
-							</TabsTrigger>
-							<TabsTrigger
-								value="security"
-								className="text-xs sm:text-sm font-bold gap-2 data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-sm rounded-lg"
-							>
-								<KeyRound className="w-4 h-4" />
-								Keamanan & Kata Sandi
-							</TabsTrigger>
-						</TabsList>
-
-						{/* TAB 1: DATA PRIBADI */}
-						<TabsContent
-							value="info"
-							className="mt-0 focus-visible:outline-none"
-						>
-							<Card className="border-slate-200/80 shadow-sm bg-white">
-								<CardHeader className="border-b border-slate-100 pb-4">
-									<CardTitle className="text-base font-bold text-slate-900">
-										Edit Informasi Pribadi
-									</CardTitle>
-									<CardDescription className="text-xs text-slate-500">
-										Perbarui nama lengkap, username, email, dan nomor telepon
-										kontak Anda.
-									</CardDescription>
-								</CardHeader>
-
-								<form onSubmit={handleSaveProfile}>
-									<CardContent className="space-y-4 pt-6">
-										<div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-											{/* Full Name */}
-											<div className="space-y-1.5">
-												<Label className="text-xs font-semibold text-slate-700">
-													Nama Lengkap <span className="text-red-500">*</span>
-												</Label>
-												<div className="relative">
-													<User className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-													<Input
-														value={profileForm.fullName}
-														onChange={(e) =>
-															setProfileForm((prev) => ({
-																...prev,
-																fullName: e.target.value,
-															}))
-														}
-														placeholder="Nama Lengkap Anda"
-														className="pl-9 h-10 text-xs sm:text-sm bg-slate-50/50 focus:bg-white"
-														required
-													/>
-												</div>
-											</div>
-
-											{/* Username */}
-											<div className="space-y-1.5">
-												<Label className="text-xs font-semibold text-slate-700">
-													Username <span className="text-red-500">*</span>
-												</Label>
-												<div className="relative">
-													<span className="absolute left-3 top-2.5 text-xs font-bold text-slate-400">
-														@
-													</span>
-													<Input
-														value={profileForm.username}
-														onChange={(e) =>
-															setProfileForm((prev) => ({
-																...prev,
-																username: e.target.value
-																	.toLowerCase()
-																	.replace(/[^a-z0-9_.-]/g, ""),
-															}))
-														}
-														placeholder="username_anda"
-														className="pl-8 h-10 text-xs sm:text-sm font-mono bg-slate-50/50 focus:bg-white"
-														required
-													/>
-												</div>
-											</div>
-
-											{/* Email */}
-											<div className="space-y-1.5">
-												<Label className="text-xs font-semibold text-slate-700">
-													Alamat Email
-												</Label>
-												<div className="relative">
-													<Mail className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-													<Input
-														type="email"
-														value={profileForm.email}
-														onChange={(e) =>
-															setProfileForm((prev) => ({
-																...prev,
-																email: e.target.value,
-															}))
-														}
-														placeholder="nama@nusadaya.ac.id"
-														className="pl-9 h-10 text-xs sm:text-sm bg-slate-50/50 focus:bg-white"
-													/>
-												</div>
-											</div>
-
-											{/* Phone */}
-											<div className="space-y-1.5">
-												<Label className="text-xs font-semibold text-slate-700">
-													Nomor WhatsApp / Telepon
-												</Label>
-												<div className="relative">
-													<Phone className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-													<Input
-														type="tel"
-														value={profileForm.phone}
-														onChange={(e) =>
-															setProfileForm((prev) => ({
-																...prev,
-																phone: e.target.value.replace(/[^0-9+]/g, ""),
-															}))
-														}
-														placeholder="08123456789"
-														className="pl-9 h-10 text-xs sm:text-sm bg-slate-50/50 focus:bg-white"
-													/>
-												</div>
-											</div>
-										</div>
-
-										{/* Roles Information (Read-only) */}
-										<div className="pt-3 border-t border-slate-100">
-											<Label className="text-xs font-semibold text-slate-700 mb-2 block">
-												Peran & Hak Akses Akun
-											</Label>
-											<div className="p-3 bg-slate-50 rounded-lg border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-												<div className="flex flex-wrap items-center gap-1.5">
-													{userRoles.map((r) => (
-														<Badge
-															key={r}
-															variant="secondary"
-															className="text-xs font-semibold bg-white border border-slate-200 text-slate-800 capitalize shadow-none"
-														>
-															{ROLE_LABELS[r] || r}
-														</Badge>
-													))}
-												</div>
-												<span className="text-[11px] text-slate-400 font-medium">
-													Dikonfigurasi oleh Super Admin
-												</span>
-											</div>
-										</div>
-									</CardContent>
-
-									<CardFooter className="border-t border-slate-100 bg-slate-50/50 px-6 py-4 flex justify-end">
-										<Button
-											type="submit"
-											disabled={isSavingProfile}
-											className="bg-[#0517B0] hover:bg-blue-800 text-white font-bold text-xs sm:text-sm gap-2 h-10 px-5 shadow-sm"
-										>
-											{isSavingProfile ? (
-												<>
-													<Loader2 className="w-4 h-4 animate-spin" />
-													Menyimpan...
-												</>
-											) : (
-												<>
-													<Save className="w-4 h-4" />
-													Simpan Perubahan
-												</>
-											)}
-										</Button>
-									</CardFooter>
-								</form>
-							</Card>
-						</TabsContent>
-
-						{/* TAB 2: KEAMANAN & GANTI PASSWORD */}
-						<TabsContent
-							value="security"
-							className="mt-0 focus-visible:outline-none"
-						>
-							<Card className="border-slate-200/80 shadow-sm bg-white">
-								<CardHeader className="border-b border-slate-100 pb-4">
-									<CardTitle className="text-base font-bold text-slate-900">
-										Ubah Kata Sandi
-									</CardTitle>
-									<CardDescription className="text-xs text-slate-500">
-										Pastikan kata sandi baru Anda unik, kuat, dan minimal
-										terdiri dari 6 karakter.
-									</CardDescription>
-								</CardHeader>
-
-								<form onSubmit={handleChangePassword}>
-									<CardContent className="space-y-4 pt-6 max-w-xl">
-										{/* Current Password */}
-										<div className="space-y-1.5">
-											<Label className="text-xs font-semibold text-slate-700">
-												Kata Sandi Saat Ini{" "}
-												<span className="text-red-500">*</span>
-											</Label>
-											<div className="relative">
-												<Lock className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-												<Input
-													type={showCurrentPassword ? "text" : "password"}
-													value={passwordForm.currentPassword}
-													onChange={(e) =>
-														setPasswordForm((prev) => ({
-															...prev,
-															currentPassword: e.target.value,
-														}))
-													}
-													placeholder="Masukkan password saat ini"
-													className="pl-9 pr-10 h-10 text-xs sm:text-sm bg-slate-50/50 focus:bg-white"
-													required
-												/>
-												<button
-													type="button"
-													onClick={() =>
-														setShowCurrentPassword((prev) => !prev)
-													}
-													className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 focus:outline-none"
-												>
-													{showCurrentPassword ? (
-														<EyeOff className="w-4 h-4" />
-													) : (
-														<Eye className="w-4 h-4" />
-													)}
-												</button>
-											</div>
-										</div>
-
-										{/* New Password */}
-										<div className="space-y-1.5">
-											<Label className="text-xs font-semibold text-slate-700">
-												Kata Sandi Baru <span className="text-red-500">*</span>
-											</Label>
-											<div className="relative">
-												<KeyRound className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-												<Input
-													type={showNewPassword ? "text" : "password"}
-													value={passwordForm.newPassword}
-													onChange={(e) =>
-														setPasswordForm((prev) => ({
-															...prev,
-															newPassword: e.target.value,
-														}))
-													}
-													placeholder="Minimal 6 karakter"
-													className="pl-9 pr-10 h-10 text-xs sm:text-sm bg-slate-50/50 focus:bg-white"
-													required
-												/>
-												<button
-													type="button"
-													onClick={() => setShowNewPassword((prev) => !prev)}
-													className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 focus:outline-none"
-												>
-													{showNewPassword ? (
-														<EyeOff className="w-4 h-4" />
-													) : (
-														<Eye className="w-4 h-4" />
-													)}
-												</button>
-											</div>
-											{passwordForm.newPassword &&
-												passwordForm.newPassword.length < 6 && (
-													<p className="text-[11px] text-amber-600 font-medium">
-														Password terlalu pendek (minimal 6 karakter)
-													</p>
-												)}
-										</div>
-
-										{/* Confirm New Password */}
-										<div className="space-y-1.5">
-											<Label className="text-xs font-semibold text-slate-700">
-												Konfirmasi Kata Sandi Baru{" "}
-												<span className="text-red-500">*</span>
-											</Label>
-											<div className="relative">
-												<KeyRound className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-												<Input
-													type={showConfirmPassword ? "text" : "password"}
-													value={passwordForm.confirmNewPassword}
-													onChange={(e) =>
-														setPasswordForm((prev) => ({
-															...prev,
-															confirmNewPassword: e.target.value,
-														}))
-													}
-													placeholder="Ketik ulang password baru"
-													className="pl-9 pr-10 h-10 text-xs sm:text-sm bg-slate-50/50 focus:bg-white"
-													required
-												/>
-												<button
-													type="button"
-													onClick={() =>
-														setShowConfirmPassword((prev) => !prev)
-													}
-													className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 focus:outline-none"
-												>
-													{showConfirmPassword ? (
-														<EyeOff className="w-4 h-4" />
-													) : (
-														<Eye className="w-4 h-4" />
-													)}
-												</button>
-											</div>
-											{passwordForm.confirmNewPassword &&
-												passwordForm.newPassword !==
-													passwordForm.confirmNewPassword && (
-													<p className="text-[11px] text-rose-600 font-medium">
-														Konfirmasi password tidak cocok
-													</p>
-												)}
-											{passwordForm.confirmNewPassword &&
-												passwordForm.newPassword ===
-													passwordForm.confirmNewPassword &&
-												passwordForm.newPassword.length >= 6 && (
-													<p className="text-[11px] text-emerald-600 font-medium flex items-center gap-1">
-														<Check className="w-3.5 h-3.5" />
-														Password cocok
-													</p>
-												)}
-										</div>
-									</CardContent>
-
-									<CardFooter className="border-t border-slate-100 bg-slate-50/50 px-6 py-4 flex justify-end">
-										<Button
-											type="submit"
-											disabled={
-												isSavingPassword ||
-												!passwordForm.currentPassword ||
-												!passwordForm.newPassword ||
-												passwordForm.newPassword !==
-													passwordForm.confirmNewPassword ||
-												passwordForm.newPassword.length < 6
-											}
-											className="bg-[#0517B0] hover:bg-blue-800 text-white font-bold text-xs sm:text-sm gap-2 h-10 px-5 shadow-sm"
-										>
-											{isSavingPassword ? (
-												<>
-													<Loader2 className="w-4 h-4 animate-spin" />
-													Memperbarui...
-												</>
-											) : (
-												<>
-													<KeyRound className="w-4 h-4" />
-													Perbarui Kata Sandi
-												</>
-											)}
-										</Button>
-									</CardFooter>
-								</form>
-							</Card>
-						</TabsContent>
-					</Tabs>
-				</div>
-			</div>
+						</form>
+					</section>
+				</TabsContent>
+			</Tabs>
 
 			{/* Modal Konfirmasi Kata Sandi untuk Perubahan Email (T7.2) */}
 			<Dialog
 				open={isEmailChangeModalOpen}
 				onOpenChange={setIsEmailChangeModalOpen}
 			>
-				<DialogContent className="max-w-md bg-white p-6 rounded-2xl shadow-xl">
+				<DialogContent className="max-w-md">
 					<DialogHeader>
-						<DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-							<ShieldAlert className="w-5 h-5 text-amber-500" />
-							Konfirmasi Perubahan Email
+						<DialogTitle className="text-lg font-semibold text-slate-900">
+							Konfirmasi perubahan email
 						</DialogTitle>
-						<DialogDescription className="text-xs text-slate-500">
-							Mengubah alamat email memengaruhi pengiriman kode OTP verifikasi
-							(2FA). Demi keamanan akun Anda, silakan masukkan kata sandi saat
-							ini.
+						<DialogDescription className="text-sm text-slate-500">
+							Email dipakai untuk kode OTP saat login. Masukkan kata sandi saat
+							ini untuk melanjutkan.
 						</DialogDescription>
 					</DialogHeader>
-					<div className="space-y-3 py-2">
-						<div className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-xs text-slate-600 space-y-1">
-							<div>
-								Email Baru:{" "}
-								<strong className="text-slate-900 font-mono">
-									{profileForm.email.trim() || "(Dikosongkan)"}
-								</strong>
-							</div>
-						</div>
+					<div className="space-y-4 py-2">
+						<p className="text-sm text-slate-600">
+							Email baru:{" "}
+							<span className="font-medium break-all text-slate-900">
+								{profileForm.email.trim() || "(dikosongkan)"}
+							</span>
+						</p>
 						<div className="space-y-1.5">
-							<Label className="text-xs font-semibold text-slate-700">
-								Kata Sandi Saat Ini <span className="text-red-500">*</span>
+							<Label htmlFor="profile-email-verify" className={labelClass}>
+								Kata sandi saat ini *
 							</Label>
 							<Input
+								id="profile-email-verify"
 								type="password"
 								value={emailVerifyPassword}
 								onChange={(e) => setEmailVerifyPassword(e.target.value)}
-								placeholder="Masukkan kata sandi saat ini..."
-								className="h-10 text-xs bg-slate-50 focus:bg-white"
+								placeholder="Kata sandi saat ini"
+								className={fieldClass}
 								autoFocus
 								onKeyDown={(e) => {
 									if (e.key === "Enter" && emailVerifyPassword) {
@@ -955,27 +755,25 @@ export default function ProfilePage() {
 							/>
 						</div>
 					</div>
-					<DialogFooter className="mt-4 gap-2">
+					<DialogFooter className="grid grid-cols-2 gap-2 sm:flex">
 						<Button
 							type="button"
 							variant="outline"
-							size="sm"
 							onClick={() => setIsEmailChangeModalOpen(false)}
-							className="text-xs"
+							className="h-11 cursor-pointer sm:h-9"
 						>
 							Batal
 						</Button>
 						<Button
 							type="button"
-							size="sm"
 							disabled={!emailVerifyPassword || isSavingProfile}
 							onClick={() => executeProfileUpdate(emailVerifyPassword)}
-							className="text-xs bg-[#0517B0] hover:bg-blue-800 text-white font-bold"
+							className="h-11 cursor-pointer bg-[#0517B0] text-white hover:bg-[#0517B0]/90 sm:h-9"
 						>
-							{isSavingProfile ? (
-								<Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
-							) : null}
-							Verifikasi & Terapkan
+							{isSavingProfile && (
+								<Loader2 aria-hidden className="size-4 animate-spin" />
+							)}
+							Verifikasi & terapkan
 						</Button>
 					</DialogFooter>
 				</DialogContent>

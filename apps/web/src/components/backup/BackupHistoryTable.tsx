@@ -157,7 +157,7 @@ export function BackupHistoryTable() {
 			</div>
 
 			<div className="overflow-x-auto flex-1">
-				<table className="w-full text-left text-sm whitespace-nowrap">
+				<table className="table-zebra w-full text-left text-sm whitespace-nowrap">
 					<thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
 						<tr>
 							<th className="px-6 py-4">Waktu</th>

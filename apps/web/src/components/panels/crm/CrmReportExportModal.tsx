@@ -141,7 +141,7 @@ export function CrmReportExportModal({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="w-[96vw] sm:max-w-4xl max-h-[94vh] flex flex-col p-0 gap-0 overflow-hidden rounded-2xl border-slate-200 shadow-2xl bg-white z-[60]">
+			<DialogContent className="w-[96vw] sm:max-w-4xl max-h-[94vh] flex flex-col p-0 gap-0 overflow-hidden rounded-2xl border-slate-200 bg-white z-[60]">
 				{/* Modal Header */}
 				<DialogHeader className="p-4 sm:p-5 pb-3 border-b border-slate-200 shrink-0 bg-white pr-14 flex flex-row items-center justify-between">
 					<div className="min-w-0 pr-4">

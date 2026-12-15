@@ -24,12 +24,7 @@ export interface PanelHeaderProps {
 	className?: string;
 }
 
-/**
- * Premium Neumorphic (Soft UI) Panel Header Component
- *
- * Implements Doppelrand double-bezel shell with tactile lighting
- * and concentric rounded squircles.
- */
+/** Kepala panel divisi: ikon, judul, status, aksi, dan isi tambahan di bawahnya. */
 export function PanelHeader({
 	icon,
 	title,
@@ -43,35 +38,16 @@ export function PanelHeader({
 	return (
 		<div
 			className={cn(
-				"relative rounded-2xl p-[3px] transition-all duration-500 mb-6 select-none",
+				"mb-6 rounded-xl border border-slate-200 bg-white",
 				className,
 			)}
-			style={{
-				background:
-					"linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(226, 232, 240, 0.7) 100%)",
-				boxShadow:
-					"8px 8px 20px rgba(163, 177, 198, 0.45), -8px -8px 20px rgba(255, 255, 255, 0.95), 0 1px 3px rgba(0, 0, 0, 0.03)",
-			}}
 		>
-			<div
-				className="rounded-[calc(1rem-2px)] p-4 sm:p-5 relative overflow-hidden"
-				style={{
-					backgroundColor: "#f4f7fb",
-					boxShadow: "inset 0 1px 1px rgba(255, 255, 255, 0.95)",
-				}}
-			>
+			<div className="p-4 sm:p-5">
 				<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
 					{/* Left: Inset Icon & Title/Subtitle */}
 					<div className="flex items-center gap-3.5 min-w-0">
 						{/* Neumorphic Inset (Concave) Icon Box */}
-						<div
-							className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl shrink-0 flex items-center justify-center text-[#0517B0]"
-							style={{
-								backgroundColor: "#f0f4f9",
-								boxShadow:
-									"inset 3px 3px 6px rgba(163, 177, 198, 0.45), inset -3px -3px 6px rgba(255, 255, 255, 0.95)",
-							}}
-						>
+						<div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl shrink-0 flex items-center justify-center bg-[#0517B0]/5 text-[#0517B0]">
 							{icon}
 						</div>
 

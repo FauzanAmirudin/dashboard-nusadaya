@@ -510,7 +510,9 @@ export function buildAkademikChecklist(acadState: any): Array<{
 				label: `[Taiwan] ${doc.label}`,
 				desc:
 					"Syarat wajib dokumen kohort Taiwan" +
-					(forceDisabled ? " (Terkunci)" : ""),
+					(forceDisabled
+						? ` (Terkunci: centang ${doc.id === "taiwanLoaChecked" ? "Letter of Offer (LoL)" : "Letter of Acceptance (LoA)"} dulu)`
+						: ""),
 				checked: Boolean(acadState?.[doc.id]),
 				documentKey: doc.key,
 				forceDisabled,
@@ -531,6 +533,17 @@ export function getGpaGrade(
 	if (gpa >= 2.7) return "C+";
 	if (gpa >= 2.0) return "C";
 	return "D";
+}
+
+/** AKD-173: IPK di bawah batas ini memicu peringatan akademik (skala x100). Bukan pemicu DO. */
+export const GPA_WARNING_BELOW = 200;
+
+export function hasLowGpa(gpaScaled: number | null | undefined): boolean {
+	return (
+		typeof gpaScaled === "number" &&
+		gpaScaled > 0 &&
+		gpaScaled < GPA_WARNING_BELOW
+	);
 }
 
 export function getAkademikStatus(
@@ -1027,4 +1040,88 @@ export function canMakeFinalDecision(
 	];
 
 	return coreAccs.every(Boolean);
+}
+
+// ==========================================
+// DASHBOARD AKADEMIK: RINGKASAN PER ANGKATAN
+// ==========================================
+
+/** Kunci grup untuk mahasiswa yang belum punya angkatan. */
+export const NO_COHORT_KEY = "tanpa";
+
+export interface CohortStudentMetrics {
+	status: PanelStatusType;
+	completed: number;
+	total: number;
+	attendanceOk: boolean;
+}
+
+export interface CohortGroup {
+	/** Nomor angkatan sebagai string, atau NO_COHORT_KEY. */
+	cohort: string;
+	total: number;
+	perhatian: number;
+	proses: number;
+	aman: number;
+	acc: number;
+	attendanceOk: number;
+	/** Rata-rata progres checklist (0–100), dibulatkan. */
+	avgProgressPct: number;
+}
+
+/**
+ * Kelompokkan mahasiswa per angkatan (terbaru dulu, "tanpa angkatan" di akhir).
+ * Metrik per mahasiswa dihitung pemanggil lewat `metricsOf` agar fungsi ini
+ * tidak bergantung pada bentuk data panel tertentu.
+ */
+export function groupByCohort<T extends { student?: { cohort?: unknown } }>(
+	data: T[],
+	metricsOf: (row: T) => CohortStudentMetrics,
+): CohortGroup[] {
+	const map = new Map<string, { group: CohortGroup; pctSum: number }>();
+	for (const row of data) {
+		const raw = row.student?.cohort;
+		const key =
+			raw === null || raw === undefined || String(raw).trim() === ""
+				? NO_COHORT_KEY
+				: String(raw);
+		let entry = map.get(key);
+		if (!entry) {
+			entry = {
+				group: {
+					cohort: key,
+					total: 0,
+					perhatian: 0,
+					proses: 0,
+					aman: 0,
+					acc: 0,
+					attendanceOk: 0,
+					avgProgressPct: 0,
+				},
+				pctSum: 0,
+			};
+			map.set(key, entry);
+		}
+		const m = metricsOf(row);
+		const g = entry.group;
+		g.total += 1;
+		if (m.status === "BUTUH_PERHATIAN") g.perhatian += 1;
+		else if (m.status === "PROSES") g.proses += 1;
+		else if (m.status === "AMAN") g.aman += 1;
+		else if (m.status === "ACC") g.acc += 1;
+		if (m.attendanceOk) g.attendanceOk += 1;
+		entry.pctSum += m.total > 0 ? (m.completed / m.total) * 100 : 0;
+	}
+	const groups = Array.from(map.values()).map(({ group, pctSum }) => ({
+		...group,
+		avgProgressPct: Math.round(pctSum / group.total),
+	}));
+	return groups.sort((a, b) => {
+		if (a.cohort === NO_COHORT_KEY) return 1;
+		if (b.cohort === NO_COHORT_KEY) return -1;
+		const numA = Number(a.cohort);
+		const numB = Number(b.cohort);
+		if (!Number.isNaN(numA) && !Number.isNaN(numB)) return numB - numA;
+		return b.cohort.localeCompare(a.cohort);
+	});
 }

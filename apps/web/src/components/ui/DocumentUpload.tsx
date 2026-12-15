@@ -1,13 +1,7 @@
 "use client";
 
-import {
-	Eye,
-	FileText,
-	Loader2,
-	Paperclip,
-	Trash2,
-	UploadCloud,
-} from "lucide-react";
+import { Loader2, Paperclip, Trash2, UploadCloud } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -20,10 +14,12 @@ import {
 	AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { DocumentReject } from "@/components/ui/DocumentReject";
 import { API_URL } from "@/lib/eden";
 import { useAuthStore } from "@/store";
 import { openDocumentReview } from "@/utils/document-review";
 import { formatDeviceDateTime } from "@/utils/format";
+import { openMahasiswaPreview } from "@/utils/mahasiswa-preview";
 
 interface DocumentUploadProps {
 	studentId: number;
@@ -46,6 +42,7 @@ interface DocumentUploadProps {
 	onDocumentsLoaded?: (documents: any[]) => void;
 	hideLabel?: boolean;
 	viewUrlBase?: string;
+	/** Tidak dipakai lagi: semua kartu berkas memakai satu tampilan. */
 	layout?: "horizontal" | "stacked";
 }
 
@@ -62,9 +59,26 @@ export function DocumentUpload({
 	onDocumentsLoaded,
 	hideLabel = false,
 	viewUrlBase,
-	layout = "horizontal",
 }: DocumentUploadProps) {
 	const { token } = useAuthStore();
+	// Pas foto diunggah sebagai gambar (JPG/PNG), berkas lain PDF.
+	const isFoto =
+		documentKey === "pas_foto" || documentKey.startsWith("pas_foto_");
+	// Di portal mahasiswa, pratinjau memakai halaman portal sendiri (bukan halaman dashboard staf).
+	const inPortalMahasiswa = usePathname()?.startsWith("/mahasiswa") ?? false;
+	const previewDoc = (doc: {
+		id?: number | string;
+		fileUrl: string;
+		fileName?: string | null;
+	}) =>
+		inPortalMahasiswa
+			? openMahasiswaPreview(doc.fileUrl, doc.fileName)
+			: openDocumentReview(
+					studentId,
+					doc.fileUrl,
+					doc.fileName,
+					doc.id || "review",
+				);
 	const [isUploading, setIsUploading] = useState(false);
 	const [isLoading, setIsLoading] = useState(true);
 	const [documents, setDocuments] = useState<any[]>([]);
@@ -137,10 +151,22 @@ export function DocumentUpload({
 	const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
 		if (!canEdit) return;
 		const file = e.target.files?.[0];
+		// Kosongkan nilai input agar file yang sama bisa dipilih ulang
+		e.target.value = "";
 		if (!file) return;
 
-		if (file.type !== "application/pdf") {
-			toast.error("Hanya file PDF yang diperbolehkan");
+		// Safari (Mac/iOS) kadang mengirim MIME kosong; terima juga berdasar ekstensi (AKD-023)
+		const name = file.name.toLowerCase();
+		const valid = isFoto
+			? /\.(jpe?g|png)$/.test(name) &&
+				(!file.type || ["image/jpeg", "image/png"].includes(file.type))
+			: file.type === "application/pdf" || name.endsWith(".pdf");
+		if (!valid) {
+			toast.error(
+				isFoto
+					? "Pas foto harus berformat JPG, JPEG, atau PNG. Format lain ditolak."
+					: "Hanya file PDF yang diperbolehkan. Format lain ditolak.",
+			);
 			return;
 		}
 
@@ -220,184 +246,96 @@ export function DocumentUpload({
 	};
 
 	if (isLoading) {
-		return <Loader2 className="w-4 h-4 animate-spin text-slate-400" />;
+		return <Loader2 className="w-4 h-4 animate-spin text-slate-500" />;
 	}
 
 	return (
 		<div className="w-full mt-2 space-y-3">
-			{documents.map((doc, index) =>
-				layout === "stacked" ? (
-					<div
-						key={doc.id}
-						className="flex flex-col bg-white p-3.5 rounded-xl border border-slate-200 w-full space-y-2.5 transition-all shadow-2xs hover:border-slate-300"
-					>
-						{/* Baris 1: Ikon + Nama File lengkap tanpa terpotong */}
-						<div className="flex items-start gap-2.5 w-full">
-							<div className="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center border border-blue-100 shrink-0 mt-0.5 shadow-2xs">
-								<FileText className="w-4 h-4 text-[#0517B0]" />
-							</div>
-							<div className="min-w-0 flex-1">
-								<p
-									className="text-xs font-bold text-slate-800 break-words leading-snug line-clamp-2"
-									title={doc.fileName}
-								>
-									{doc.fileName}
-								</p>
-								<span className="text-[10px] text-slate-400 mt-1 block font-medium">
-									Diunggah{" "}
-									{doc.uploadedAt ? formatDeviceDateTime(doc.uploadedAt) : "-"}
-									{index === 0 && (
-										<span className="ml-1.5 text-emerald-600 font-bold">
-											(Terbaru)
-										</span>
-									)}
-								</span>
-							</div>
-						</div>
+			{documents.map((doc, index) => (
+				<div
+					key={doc.id}
+					className="flex w-full flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4"
+				>
+					<div className="min-w-0">
+						<p
+							className="line-clamp-2 text-sm font-semibold leading-snug text-slate-900 [overflow-wrap:anywhere]"
+							title={doc.fileName}
+						>
+							{doc.fileName}
+						</p>
+						<p className="mt-0.5 text-xs text-slate-500">
+							Diunggah{" "}
+							{doc.uploadedAt ? formatDeviceDateTime(doc.uploadedAt) : "-"}
+							{index === 0 && " · Terbaru"}
+						</p>
+					</div>
 
-						{/* Baris 2: Tombol Review & Hapus di bawah nama file */}
-						<div className="flex items-center gap-2 pt-2 border-t border-slate-100 w-full">
+					<DocumentReject
+						doc={doc}
+						panel={panel}
+						studentId={studentId}
+						onRejected={() => {
+							fetchDocuments();
+							onUpdate?.();
+						}}
+						actions={
 							<Button
 								type="button"
 								variant="outline"
 								size="sm"
-								className="flex-1 h-7.5 text-xs font-semibold text-[#0517B0] border-[#0517B0]/25 bg-blue-50/40 hover:bg-blue-100/60 gap-1.5 cursor-pointer shadow-2xs"
-								title="Review Dokumen"
-								onClick={() =>
-									openDocumentReview(
-										studentId,
-										doc.fileUrl,
-										doc.fileName,
-										doc.id || "review",
-									)
-								}
+								className="h-11 cursor-pointer px-4 text-xs font-semibold sm:h-8"
+								title="Lihat dokumen"
+								onClick={() => previewDoc(doc)}
 							>
-								<Eye className="w-3.5 h-3.5" />
-								<span>Review Berkas</span>
+								Lihat
 							</Button>
-
-							{canEdit && canDelete && (
-								<AlertDialog>
-									<AlertDialogTrigger
-										render={
-											<Button
-												variant="ghost"
-												size="sm"
-												className="h-7.5 px-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 cursor-pointer"
-												title="Hapus Dokumen"
-											>
-												<Trash2 className="w-3.5 h-3.5" />
-											</Button>
-										}
-									/>
-									<AlertDialogContent className="bg-white border-slate-200 text-slate-800 rounded-2xl">
-										<AlertDialogTitle>Hapus Dokumen</AlertDialogTitle>
-										<AlertDialogDescription className="text-slate-500 text-xs">
-											Apakah Anda yakin ingin menghapus berkas{" "}
-											<b>{doc.fileName}</b>? Tindakan ini tidak dapat
-											dibatalkan.
-										</AlertDialogDescription>
-										<div className="flex justify-end gap-3 mt-4">
-											<AlertDialogCancel className="bg-transparent border-slate-200 hover:bg-slate-50 text-slate-600 h-8 text-xs">
-												Batal
-											</AlertDialogCancel>
-											<AlertDialogAction
-												onClick={() => handleDelete(doc.id)}
-												className="bg-rose-600 hover:bg-rose-700 text-white h-8 text-xs font-bold"
-											>
-												Ya, Hapus
-											</AlertDialogAction>
-										</div>
-									</AlertDialogContent>
-								</AlertDialog>
-							)}
-						</div>
-					</div>
-				) : (
-					<div
-						key={doc.id}
-						className="flex items-center justify-between bg-slate-50 p-2.5 rounded-md border border-slate-200 w-full"
-					>
-						<div className="flex items-center gap-3 overflow-hidden">
-							<div className="w-8 h-8 rounded bg-white flex items-center justify-center border border-slate-200 shrink-0">
-								<FileText className="w-4 h-4 text-[#0517B0]" />
-							</div>
-							<div className="min-w-0 flex flex-col items-start">
-								<p className="text-sm font-medium text-slate-700 truncate max-w-[150px] sm:max-w-[200px]">
-									{doc.fileName}
-								</p>
-								<span className="text-[10px] text-slate-400">
-									Diunggah{" "}
-									{doc.uploadedAt ? formatDeviceDateTime(doc.uploadedAt) : "-"}
-									{index === 0 && (
-										<span className="ml-2 text-emerald-600 font-medium">
-											(Terbaru)
-										</span>
-									)}
-								</span>
-							</div>
-						</div>
-						<div className="flex items-center gap-1.5 ml-4 shrink-0">
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								className="h-8 text-xs font-medium text-[#0517B0] border-[#0517B0]/20 hover:bg-[#0517B0]/10 gap-1.5 cursor-pointer"
-								title="Review Dokumen"
-								onClick={() =>
-									openDocumentReview(
-										studentId,
-										doc.fileUrl,
-										doc.fileName,
-										doc.id || "review",
-									)
-								}
-							>
-								<Eye className="w-3.5 h-3.5" />
-								<span className="hidden sm:inline">Review</span>
-							</Button>
-							{canEdit && canDelete && (
-								<AlertDialog>
-									<AlertDialogTrigger
-										render={
-											<Button
-												variant="ghost"
-												size="sm"
-												className="h-8 w-8 p-0 text-slate-500 hover:text-rose-600 hover:bg-rose-50"
-												title="Hapus Dokumen"
-											>
-												<Trash2 className="w-4 h-4" />
-											</Button>
-										}
-									/>
-									<AlertDialogContent className="bg-white border-slate-200 text-slate-800">
-										<AlertDialogTitle>Hapus Dokumen</AlertDialogTitle>
-										<AlertDialogDescription className="text-slate-500">
-											Apakah Anda yakin ingin menghapus dokumen ini? Tindakan
-											ini tidak dapat dibatalkan dan file akan dihapus dari
-											server.
-										</AlertDialogDescription>
-										<div className="flex justify-end gap-3 mt-4">
-											<AlertDialogCancel className="bg-transparent border-slate-200 hover:bg-slate-50 text-slate-600">
-												Batal
-											</AlertDialogCancel>
-											<AlertDialogAction
-												onClick={() => handleDelete(doc.id)}
-												className="bg-rose-600 hover:bg-rose-700 text-white"
-											>
-												Ya, Hapus
-											</AlertDialogAction>
-										</div>
-									</AlertDialogContent>
-								</AlertDialog>
-							)}
-						</div>
-					</div>
-				),
-			)}
+						}
+						trailing={
+							<>
+								{canEdit && canDelete && (
+									<AlertDialog>
+										<AlertDialogTrigger
+											render={
+												<Button
+													variant="ghost"
+													size="sm"
+													className="h-11 w-11 p-0 text-slate-500 hover:text-st-bermasalah-solid hover:bg-st-bermasalah cursor-pointer sm:h-8 sm:w-8"
+													title="Hapus Dokumen"
+													aria-label="Hapus dokumen"
+												>
+													<Trash2 className="w-3.5 h-3.5" />
+												</Button>
+											}
+										/>
+										<AlertDialogContent className="bg-white border-slate-200 text-slate-800 rounded-2xl">
+											<AlertDialogTitle>Hapus Dokumen</AlertDialogTitle>
+											<AlertDialogDescription className="text-slate-500 text-xs">
+												Apakah Anda yakin ingin menghapus berkas{" "}
+												<b>{doc.fileName}</b>? Tindakan ini tidak dapat
+												dibatalkan.
+											</AlertDialogDescription>
+											<div className="flex justify-end gap-3 mt-4">
+												<AlertDialogCancel className="bg-transparent border-slate-200 hover:bg-slate-50 text-slate-600 h-8 text-xs">
+													Batal
+												</AlertDialogCancel>
+												<AlertDialogAction
+													onClick={() => handleDelete(doc.id)}
+													className="bg-st-bermasalah-solid hover:bg-st-bermasalah-solid/90 text-white h-8 text-xs font-bold"
+												>
+													Ya, Hapus
+												</AlertDialogAction>
+											</div>
+										</AlertDialogContent>
+									</AlertDialog>
+								)}
+							</>
+						}
+					/>
+				</div>
+			))}
 
 			{documents.length === 0 && !canEdit && (
-				<div className="flex items-center justify-center p-3 rounded-lg border border-dashed border-slate-200 bg-slate-50/50 text-slate-400 text-xs font-medium">
+				<div className="flex items-center justify-center p-3 rounded-lg border border-dashed border-slate-200 bg-slate-50/50 text-slate-500 text-xs font-medium">
 					Belum ada dokumen yang diunggah
 				</div>
 			)}
@@ -408,7 +346,11 @@ export function DocumentUpload({
 						<label
 							htmlFor={`file-upload-${documentKey}`}
 							className="flex items-center justify-center gap-2 w-full h-10 rounded border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-500 cursor-pointer transition-colors"
-							title="Upload PDF (Maks 5MB)"
+							title={
+								isFoto
+									? "Unggah foto JPG/PNG (Maks 5MB)"
+									: "Upload PDF (Maks 5MB)"
+							}
 						>
 							{isUploading ? (
 								<>
@@ -421,7 +363,9 @@ export function DocumentUpload({
 									<span className="text-xs font-medium">
 										{documents.length > 0
 											? "Unggah File Tambahan (Versi Baru)"
-											: "Unggah Berkas PDF"}
+											: isFoto
+												? "Unggah Foto (JPG/PNG)"
+												: "Unggah Berkas PDF"}
 									</span>
 								</>
 							)}
@@ -438,8 +382,12 @@ export function DocumentUpload({
 					<input
 						id={`file-upload-${documentKey}`}
 						type="file"
-						accept="application/pdf"
-						className="hidden"
+						accept={
+							isFoto
+								? ".jpg,.jpeg,.png,image/jpeg,image/png"
+								: ".pdf,application/pdf"
+						}
+						className="sr-only"
 						onChange={handleUpload}
 						disabled={isUploading || !canEdit}
 					/>

@@ -75,7 +75,7 @@ export function useStudentsList(params: UseStudentsListParams = {}) {
 		all = false,
 		includeWaiting = false,
 		enabled = true,
-		refetchInterval = 15000,
+		refetchInterval = process.env.NODE_ENV === "development" ? false : 15000,
 	} = params;
 
 	const cleanCohort = cohort && cohort !== "all" ? cohort : undefined;
@@ -116,7 +116,13 @@ export function useStudentsList(params: UseStudentsListParams = {}) {
 			});
 
 			if (res.error) {
-				console.error("[useStudentsList] API Error:", res.error);
+				// 401 (sesi habis) sudah dialihkan ke /login oleh eden.ts
+				if ((res.error.status as number) !== 401) {
+					const v = res.error.value as any;
+					console.error(
+						`[useStudentsList] API Error ${res.error.status}: ${v?.error || v?.message || JSON.stringify(v)}`,
+					);
+				}
 				throw new Error("Gagal mengambil data mahasiswa");
 			}
 
@@ -149,6 +155,7 @@ export function useStudentsList(params: UseStudentsListParams = {}) {
 		staleTime: 10 * 1000, // 10 seconds fresh data window
 		gcTime: 5 * 60 * 1000, // 5 minutes garbage collection
 		refetchInterval,
+		refetchIntervalInBackground: false,
 		refetchOnWindowFocus: true,
 		retry: 2,
 		retryDelay: 1000,

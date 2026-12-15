@@ -110,7 +110,8 @@ export function useFinanceProjections(
 		},
 		enabled,
 		staleTime: 0,
-		refetchInterval: 10 * 1000,
+		refetchInterval: process.env.NODE_ENV === "development" ? false : 10 * 1000,
+		refetchIntervalInBackground: false,
 		refetchOnWindowFocus: true,
 	});
 }

@@ -44,6 +44,8 @@ import { getUserRoles, hasRole, useAuthStore } from "@/store";
 
 interface SidebarSubItem {
 	label: string;
+	// Label khusus untuk akun yang hanya berperan dosen (G8/G10, AKD-103)
+	dosenLabel?: string;
 	href: string;
 	roles: string[];
 	icon?: React.ElementType;
@@ -108,6 +110,11 @@ const SIDEBAR_ITEMS: SidebarItem[] = [
 				roles: ["superadmin", "pmb"],
 				badge: "pmbPendingForms",
 			},
+			{
+				label: "Master Contoh Pas Foto",
+				href: "/dashboard/pmb/master-pas-foto",
+				roles: ["superadmin", "pmb"],
+			},
 		],
 	},
 	{
@@ -171,13 +178,20 @@ const SIDEBAR_ITEMS: SidebarItem[] = [
 				icon: BookOpen,
 			},
 			{
+				label: "Status Mahasiswa",
+				href: "/dashboard/akademik/status-mahasiswa",
+				roles: ["superadmin", "akademik"],
+				icon: UserCheck,
+			},
+			{
 				label: "Penjadwalan & Info",
 				href: "/dashboard/penjadwalan",
 				roles: ["superadmin", "akademik"],
 				icon: CalendarDays,
 			},
 			{
-				label: "Manajemen Mata Kuliah",
+				label: "Kelas Perkuliahan",
+				dosenLabel: "Daftar Mata Kuliah",
 				href: "/dashboard/mata-kuliah",
 				roles: ["superadmin", "akademik", "dosen"],
 				icon: BookOpen,
@@ -189,13 +203,19 @@ const SIDEBAR_ITEMS: SidebarItem[] = [
 				icon: CheckSquare,
 			},
 			{
-				label: "Presensi",
+				label: "Presensi Mengajar",
 				href: "/dashboard/mata-kuliah/rekap-dosen",
 				roles: ["dosen"],
 				icon: UserCheck,
 			},
 			{
-				label: "Absensi Dosen",
+				label: "Cek Presensi Kuliah",
+				href: "/dashboard/mata-kuliah/cek-presensi",
+				roles: ["dosen", "akademik", "superadmin"],
+				icon: ClipboardCheck,
+			},
+			{
+				label: "Rekap Presensi Dosen",
 				href: "/dashboard/akademik/absensi-dosen",
 				roles: ["superadmin", "akademik", "finance"],
 				icon: UserCheck,
@@ -307,9 +327,17 @@ export function Sidebar({ collapsed, mobileOpen, onClose }: SidebarProps) {
 				}
 			} else {
 				if (item.subItems) {
-					const allowed = item.subItems.filter((sub) =>
-						sub.roles.some((r) => userRoles.includes(r)),
-					);
+					const isDosenOnly =
+						userRoles.includes("dosen") &&
+						!userRoles.includes("akademik") &&
+						!userRoles.includes("superadmin");
+					const allowed = item.subItems
+						.filter((sub) => sub.roles.some((r) => userRoles.includes(r)))
+						.map((sub) =>
+							isDosenOnly && sub.dosenLabel
+								? { ...sub, label: sub.dosenLabel }
+								: sub,
+						);
 					if (allowed.length > 0) {
 						visibleItems.push({
 							...item,

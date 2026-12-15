@@ -42,12 +42,7 @@ export interface AccPanelStatusCardProps {
 	className?: string;
 }
 
-/**
- * Premium Neumorphic (Soft UI) ACC Panel Status Card
- *
- * Provides a high-end tactile container for division approval workflows
- * with double-bezel geometry, smooth ambient glow, and micro-interactions.
- */
+/** Kartu status ACC divisi: belum lengkap, siap ACC, atau sudah disetujui. */
 export function AccPanelStatusCard({
 	isAcc,
 	accByUser,
@@ -76,41 +71,24 @@ export function AccPanelStatusCard({
 	return (
 		<div
 			className={cn(
-				"relative rounded-2xl p-[3px] transition-all duration-500 select-none mt-6",
+				"mt-6 rounded-xl border border-slate-200 bg-white",
 				className,
 			)}
-			style={{
-				background:
-					"linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(226, 232, 240, 0.7) 100%)",
-				boxShadow:
-					"8px 8px 20px rgba(163, 177, 198, 0.45), -8px -8px 20px rgba(255, 255, 255, 0.95), 0 1px 3px rgba(0, 0, 0, 0.03)",
-			}}
 		>
-			<div
-				className="rounded-[calc(1rem-2px)] p-4 sm:p-5 relative overflow-hidden"
-				style={{
-					backgroundColor: "#f4f7fb",
-					boxShadow: "inset 0 1px 1px rgba(255, 255, 255, 0.95)",
-				}}
-			>
+			<div className="p-4 sm:p-5">
 				<div className="flex flex-col sm:flex-row items-center justify-between gap-4">
 					{/* Left: Icon & Description */}
 					<div className="flex items-start gap-4 min-w-0 flex-1">
 						{/* Inset Icon Box */}
 						<div
 							className={cn(
-								"w-12 h-12 rounded-xl shrink-0 flex items-center justify-center transition-all duration-500",
+								"w-12 h-12 rounded-xl shrink-0 flex items-center justify-center bg-slate-50",
 								isAcc
 									? "text-emerald-600"
 									: isReadyForAcc
 										? "text-[#0517B0]"
 										: "text-amber-600",
 							)}
-							style={{
-								backgroundColor: "#f0f4f9",
-								boxShadow:
-									"inset 3px 3px 6px rgba(163, 177, 198, 0.45), inset -3px -3px 6px rgba(255, 255, 255, 0.95)",
-							}}
 						>
 							{isAcc ? (
 								<CheckCircle className="w-6 h-6 text-emerald-600" />

@@ -59,7 +59,7 @@ const ADDITIONAL_DOCS = [
 		key: "ijazah",
 		propKey: "docIjazah",
 		label: "Ijazah Pendidikan Terakhir",
-		desc: "Scan legalisir Ijazah SMA/SMK/Diploma/S1 asli",
+		desc: "Scan legalisir Ijazah SMA/MA/SMK/Paket C asli",
 		isOptional: false,
 	},
 	{
@@ -119,6 +119,25 @@ const ADDITIONAL_DOCS = [
 		isOptional: true,
 	},
 ];
+
+const PAS_FOTO_SUB = [
+	{
+		key: "pas_foto_merah",
+		field: "pasFotoMerah",
+		label: "Setengah badan, latar merah",
+	},
+	{
+		key: "pas_foto_putih",
+		field: "pasFotoPutih",
+		label: "Setengah badan, latar putih",
+	},
+	{ key: "pas_foto_badan", field: "pasFotoBadan", label: "Seluruh badan" },
+	{
+		key: "pas_foto_senyum",
+		field: "pasFotoSenyum",
+		label: "Tersenyum, gigi terlihat",
+	},
+] as const;
 
 export function TabChecklist({
 	studentId,
@@ -200,8 +219,8 @@ export function TabChecklist({
 		{
 			id: "pasFoto",
 			documentKey: "pas_foto",
-			label: "Pas Foto (Standar Visa / Formal)",
-			desc: "Pas foto formal terbaru calon mahasiswa (standar paspor/visa)",
+			label: "Pas Foto (4 jenis)",
+			desc: "Wajib 4 jenis: setengah badan latar merah, setengah badan latar putih, seluruh badan, tersenyum (gigi terlihat). Dicentang otomatis saat keempatnya terunggah.",
 			checked: localChecks.pasFoto,
 		},
 	];
@@ -326,6 +345,7 @@ export function TabChecklist({
 		checked: boolean;
 		documentKey: string;
 		action?: React.ReactNode;
+		noUpload?: boolean;
 	}) => (
 		<li
 			key={row.key}
@@ -363,16 +383,47 @@ export function TabChecklist({
 						{row.action}
 					</div>
 				</div>
-				<div className="min-w-0 pl-8 md:pl-0">
+				{!row.noUpload && (
+					<div className="min-w-0 pl-8 md:pl-0">
+						<DocumentUpload
+							studentId={studentId}
+							panel="pmb"
+							documentKey={row.documentKey}
+							onUploadSuccess={() => {
+								fetchDocuments();
+								if (!row.checked) {
+									handleCheckboxChange(row.propKey, true);
+								}
+							}}
+							onUpdate={onUpdate}
+							canEdit={canEdit}
+						/>
+					</div>
+				)}
+			</div>
+		</li>
+	);
+
+	// Sub-baris pas foto: 4 jenis, status mengikuti flag dari server.
+	const pasFotoSubRow = (p: (typeof PAS_FOTO_SUB)[number]) => (
+		<li key={p.key} className="bg-white px-4 py-3 sm:px-6">
+			<div className="grid gap-2 pl-8 md:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)] md:items-start md:gap-6">
+				<p className="text-sm text-slate-800">
+					{p.label}
+					<span
+						className={`ml-2 text-xs ${pmbData?.[p.field] ? "text-emerald-700" : "text-slate-500"}`}
+					>
+						{pmbData?.[p.field] ? "Sudah ada" : "Belum ada"}
+					</span>
+				</p>
+				<div className="min-w-0">
 					<DocumentUpload
 						studentId={studentId}
 						panel="pmb"
-						documentKey={row.documentKey}
+						documentKey={p.key}
 						onUploadSuccess={() => {
 							fetchDocuments();
-							if (!row.checked) {
-								handleCheckboxChange(row.propKey, true);
-							}
+							onUpdate();
 						}}
 						canEdit={canEdit}
 					/>
@@ -413,7 +464,7 @@ export function TabChecklist({
 			<section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
 				{groupHeader("Berkas Utama", completedMainCount, mainChecklist.length)}
 				<ul className="divide-y divide-slate-100">
-					{mainChecklist.map((item) =>
+					{mainChecklist.flatMap((item) => [
 						renderRow({
 							key: item.id,
 							checkboxId: item.id,
@@ -434,8 +485,10 @@ export function TabChecklist({
 										Cetak formulir untuk tanda tangan orang tua →
 									</a>
 								) : undefined,
+							noUpload: item.id === "pasFoto",
 						}),
-					)}
+						...(item.id === "pasFoto" ? PAS_FOTO_SUB.map(pasFotoSubRow) : []),
+					])}
 				</ul>
 			</section>
 

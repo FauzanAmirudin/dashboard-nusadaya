@@ -20,7 +20,7 @@ describe("Verifikasi Tampilan Modal Bukti Absen (SelfieDetailModal)", () => {
 	it("Badge status dan label ringkas serta rapi", () => {
 		expect(content).toContain("Dalam Radius");
 		expect(content).toContain("Luar Radius");
-		expect(content).toContain("Auto Approved");
+		expect(content).toContain("Disetujui otomatis");
 		expect(content).toContain("Disetujui");
 		expect(content).toContain("Ditolak");
 	});

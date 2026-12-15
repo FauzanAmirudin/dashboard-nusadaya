@@ -10,7 +10,7 @@ import {
 	ShieldCheck,
 	UserCheck,
 } from "lucide-react";
-import React from "react";
+import { KopSurat } from "@/components/common/KopSurat";
 
 export interface StudentProgressReportSheetProps {
 	student: any;
@@ -129,7 +129,7 @@ export function StudentProgressReportSheet({
 	}
 
 	return (
-		<div className="printable-report w-full space-y-6 print:space-y-0 text-slate-900 leading-normal select-text">
+		<div className="font-dokumen printable-report w-full space-y-6 print:space-y-0 text-slate-900 leading-normal select-text">
 			{/* Aturan Cetak Scoped A4 Portrait & Paginasi Bersih */}
 			<style
 				dangerouslySetInnerHTML={{
@@ -200,45 +200,7 @@ export function StudentProgressReportSheet({
 				}}
 			>
 				<div className="space-y-3">
-					{/* ─── KOP SURAT RESMI NUSADAYA ACADEMY ─── */}
-					<div className="flex items-center justify-between pb-1.5 border-b-0">
-						<div className="flex items-center gap-3.5 sm:gap-4">
-							<img
-								src="/logonusadaya.png"
-								alt="Logo Nusadaya Academy"
-								className="h-15 w-auto object-contain shrink-0"
-							/>
-							<div>
-								<h2 className="text-lg sm:text-xl font-black uppercase text-slate-950 font-serif leading-none tracking-tight">
-									NUSADAYA ACADEMY
-								</h2>
-								<p className="text-[10.5px] font-bold text-slate-800 tracking-wide mt-1">
-									Lembaga Pendidikan & Pelatihan Kerja Perhotelan & Kapal Pesiar
-								</p>
-								<p className="text-[9.5px] text-slate-600 mt-0.5 leading-snug">
-									Kampus Utama: Jl. Raya Dalung No. 88, Kuta Utara, Badung, Bali
-									| Telp: (0361) 900-8888
-								</p>
-								<p className="text-[9px] text-slate-500 leading-snug">
-									Website: nusadayaacademy.sch.id | Email:
-									crm@nusadayaacademy.sch.id
-								</p>
-							</div>
-						</div>
-
-						<div className="text-right hidden sm:block shrink-0">
-							<span className="inline-block border border-slate-700 bg-slate-50 text-slate-900 text-[9px] font-bold px-2 py-0.5 rounded">
-								✓ DOKUMEN RESMI WALI CRM
-							</span>
-							<p className="text-[9px] text-slate-500 font-mono mt-1">
-								Form: CRM-WALI/REV-02
-							</p>
-						</div>
-					</div>
-
-					{/* Double-Line Separator Garis Kop Formal */}
-					<div className="border-b-[2px] border-black mt-0.5 mb-[1.5px]" />
-					<div className="border-b-[0.75px] border-black mb-2.5" />
+					<KopSurat />
 
 					{/* ─── JUDUL DOKUMEN & IDENTIFIKASI RESMI ─── */}
 					<div className="text-center space-y-0.5 mb-2.5">
@@ -410,27 +372,6 @@ export function StudentProgressReportSheet({
 									}`}
 								>
 									{piketRate >= 80 ? "✓ Tertib" : "Perlu Pembinaan"}
-								</span>
-							</div>
-
-							<div className="p-1.5 rounded border border-slate-200 bg-slate-50/70">
-								<p className="text-[9px] uppercase font-bold text-slate-500">
-									4. Baris Pagi Harian
-								</p>
-								<p className="text-sm font-black text-slate-900 mt-0.5">
-									{barisRate}%
-								</p>
-								<p className="text-[8.5px] text-slate-500">
-									{barisPresent} Hadir | {barisLate} Terlambat
-								</p>
-								<span
-									className={`inline-block mt-0.5 text-[8px] font-bold px-1.5 py-0.2 rounded border ${
-										barisRate >= 85
-											? "bg-emerald-50 text-emerald-700 border-emerald-200"
-											: "bg-amber-50 text-amber-700 border-amber-200"
-									}`}
-								>
-									{barisRate >= 85 ? "✓ Disiplin" : "Perlu Pembinaan"}
 								</span>
 							</div>
 						</div>

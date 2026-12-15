@@ -134,6 +134,7 @@ export function TabPraPaspor({
 								documentKey={item.docKey}
 								canEdit={canEdit}
 								onUploadSuccess={fetchInternshipData}
+								onUpdate={fetchInternshipData}
 							/>
 						}
 					/>

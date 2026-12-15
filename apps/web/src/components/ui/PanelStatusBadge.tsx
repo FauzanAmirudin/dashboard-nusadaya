@@ -1,7 +1,7 @@
 "use client";
 
-import { ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { KATEGORI_IKON } from "@/components/ui/StatusBadge";
 import { cn } from "@/lib/utils";
 import {
 	calculateProgressStatus,
@@ -9,6 +9,7 @@ import {
 	PANEL_STATUS_CONFIG,
 	type PanelStatusType,
 } from "@/utils/status";
+import { statusKategori } from "@/utils/status-kategori";
 
 export interface PanelStatusBadgeProps {
 	status?: PanelStatusType | string | null;
@@ -49,18 +50,13 @@ export function PanelStatusBadge({
 		lg: "text-sm px-3 py-1 gap-2 font-bold",
 	};
 
-	const dotSizes = {
-		sm: "w-1.5 h-1.5",
-		md: "w-2 h-2",
-		lg: "w-2.5 h-2.5",
-	};
-
 	const iconSizes = {
 		sm: "w-3 h-3",
 		md: "w-3.5 h-3.5",
 		lg: "w-4 h-4",
 	};
 
+	const Ikon = KATEGORI_IKON[statusKategori("kesiapan", normalized)];
 	const label = useShortLabel ? config.shortLabel : config.label;
 
 	return (
@@ -75,19 +71,8 @@ export function PanelStatusBadge({
 				className,
 			)}
 		>
-			{showIcon && normalized === "ACC" && (
-				<ShieldCheck
-					className={cn("shrink-0 text-emerald-700", iconSizes[size])}
-				/>
-			)}
-			{showIcon && normalized !== "ACC" && (
-				<span
-					className={cn(
-						"rounded-full shrink-0 animate-pulse",
-						config.dot,
-						dotSizes[size],
-					)}
-				/>
+			{showIcon && (
+				<Ikon className={cn("shrink-0", iconSizes[size])} aria-hidden />
 			)}
 			<span>{label}</span>
 		</Badge>

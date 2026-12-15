@@ -305,7 +305,7 @@ export function VocationalBudgetTab() {
 							</Button>
 						</div>
 						<div className="border border-slate-200 rounded-md overflow-hidden min-w-[600px]">
-							<table className="w-full text-sm text-left">
+							<table className="table-zebra w-full text-sm text-left">
 								<thead className="bg-slate-50 text-xs text-slate-500 uppercase font-semibold border-b border-slate-200">
 									<tr>
 										<th className="px-4 py-2">Nama Bahan</th>
@@ -446,7 +446,7 @@ export function VocationalBudgetTab() {
 							Belum ada riwayat pengajuan anggaran.
 						</p>
 					) : (
-						<table className="w-full text-sm text-left border-collapse min-w-[800px]">
+						<table className="table-zebra w-full text-sm text-left border-collapse min-w-[800px]">
 							<thead className="bg-slate-100 text-xs text-slate-600 font-bold uppercase border-y border-slate-200">
 								<tr>
 									<th className="px-4 py-3">Tanggal & Kelas</th>
@@ -676,7 +676,7 @@ export function VocationalBudgetTab() {
 						Daftar Inventaris Sisa Bahan
 					</h4>
 					<div className="overflow-x-auto border border-slate-200 rounded-md">
-						<table className="w-full text-sm text-left">
+						<table className="table-zebra w-full text-sm text-left">
 							<thead className="bg-slate-100 text-xs text-slate-600 font-bold uppercase border-b border-slate-200">
 								<tr>
 									<th className="px-4 py-3">Tanggal & Kelas</th>

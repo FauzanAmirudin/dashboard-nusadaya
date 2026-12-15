@@ -875,7 +875,7 @@ export function AnggaranPraktikDashboard() {
 										</TableRow>
 									</TableHeader>
 									<TableBody>
-										{paginatedRequests.map((r, idx) => {
+										{paginatedRequests.map((r) => {
 											const dosenFullName =
 												r.dosen?.fullName ||
 												r.dosen?.username ||
@@ -889,9 +889,7 @@ export function AnggaranPraktikDashboard() {
 											return (
 												<TableRow
 													key={r.id}
-													className={`border-b border-slate-100 hover:bg-blue-50/30 transition-colors ${
-														idx % 2 === 1 ? "bg-slate-50/40" : "bg-white"
-													}`}
+													className="border-b border-slate-100 transition-colors"
 												>
 													{/* Dosen */}
 													<TableCell className="py-3.5 px-4">
@@ -1102,7 +1100,7 @@ export function AnggaranPraktikDashboard() {
 										</TableRow>
 									</TableHeader>
 									<TableBody>
-										{paginatedReports.map((rep, idx) => {
+										{paginatedReports.map((rep) => {
 											const dosenFullName =
 												rep.dosen?.fullName ||
 												rep.dosen?.username ||
@@ -1113,9 +1111,7 @@ export function AnggaranPraktikDashboard() {
 											return (
 												<TableRow
 													key={rep.id}
-													className={`border-b border-slate-100 hover:bg-blue-50/30 transition-colors ${
-														idx % 2 === 1 ? "bg-slate-50/40" : "bg-white"
-													}`}
+													className="border-b border-slate-100 transition-colors"
 												>
 													{/* Dosen */}
 													<TableCell className="py-3.5 px-4">

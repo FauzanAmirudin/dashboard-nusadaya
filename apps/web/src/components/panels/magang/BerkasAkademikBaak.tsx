@@ -149,6 +149,7 @@ export function BerkasAkademikBaak({
 									documentKey={it.docKey}
 									canEdit={canEdit}
 									onUploadSuccess={fetchInternshipData}
+									onUpdate={fetchInternshipData}
 								/>
 							</div>
 						</li>

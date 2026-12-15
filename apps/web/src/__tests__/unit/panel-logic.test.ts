@@ -22,6 +22,7 @@ import {
 	getMagangDashboardStatus,
 	getMagangPrerequisites,
 	getPenempatanLabel,
+	hasLowGpa,
 	isTaiwanDestination,
 	updateCrmField,
 } from "../../utils/panel-logic";
@@ -573,6 +574,15 @@ describe("Tahap 3 — Panel Business Logic", () => {
 					(i) => i.id === "taiwanSuhhanChecked",
 				);
 				expect(suhhanItem?.forceDisabled).toBe(true);
+			});
+		});
+
+		describe("AKD-173 — hasLowGpa()", () => {
+			it("peringatan hanya bila IPK ada dan di bawah 2,00", () => {
+				expect(hasLowGpa(199)).toBe(true);
+				expect(hasLowGpa(200)).toBe(false);
+				expect(hasLowGpa(0)).toBe(false); // belum ada IPK
+				expect(hasLowGpa(null)).toBe(false);
 			});
 		});
 

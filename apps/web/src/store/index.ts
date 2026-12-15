@@ -10,6 +10,7 @@ export type User = {
 	email?: string | null;
 	phone?: string | null;
 	profilePhotoUrl?: string | null;
+	mustChangePassword?: boolean;
 } | null;
 
 export function getUserRoles(user: User): string[] {
