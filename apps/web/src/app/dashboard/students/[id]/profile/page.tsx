@@ -1572,7 +1572,7 @@ export default function StudentProfilePage() {
 								</h4>
 								{friendContacts.length > 0 ? (
 									<div className="border border-slate-200/80 rounded-xl overflow-hidden">
-										<table className="w-full text-xs">
+										<table className="table-zebra w-full text-xs">
 											<thead className="bg-slate-50 border-b border-slate-200/80 text-[11px] font-semibold text-slate-600">
 												<tr>
 													<th className="py-2.5 px-4 text-left">No</th>

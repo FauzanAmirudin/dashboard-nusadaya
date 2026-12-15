@@ -313,6 +313,25 @@ export default function StudentsPage() {
 														Lihat
 													</Button>
 												)}
+												{(s.student as { studentStatus?: string })
+													.studentStatus === "mengundurkan_diri" &&
+													["superadmin", "akademik"].includes(
+														useAuthStore.getState().user?.role ?? "",
+													) && (
+														<Button
+															variant="outline"
+															size="sm"
+															onClick={(e) => {
+																e.stopPropagation();
+																router.push(
+																	`/dashboard/students/${s.student.id}/surat-mundur`,
+																);
+															}}
+															className="h-8 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-slate-100 px-2.5 cursor-pointer"
+														>
+															Surat Mundur
+														</Button>
+													)}
 												<Button
 													variant="outline"
 													size="sm"

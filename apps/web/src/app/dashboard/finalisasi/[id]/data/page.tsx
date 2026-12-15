@@ -3,6 +3,7 @@
 import { ArrowLeft, Printer } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { KopSurat } from "@/components/common/KopSurat";
 import { api } from "@/lib/eden";
 
 export default function DataFinalisasiPrintPage() {
@@ -116,19 +117,8 @@ export default function DataFinalisasiPrintPage() {
 
 			{/* A4 Paper Container */}
 			<div className="max-w-4xl mx-auto shadow-lg print:shadow-none print:max-w-full">
-				<div id="pdf-content" className="bg-white p-12">
-					{/* Header */}
-					<div className="border-b-2 border-black pb-6 mb-8 text-center flex flex-col items-center justify-center">
-						<h1 className="text-3xl font-bold uppercase tracking-wider">
-							Nusadaya Academy
-						</h1>
-						<p className="text-lg mt-1">
-							Lembaga Pelatihan Kerja Perhotelan & Kapal Pesiar
-						</p>
-						<p className="text-sm">
-							Jl. Contoh Alamat No. 123, Kota, Provinsi, 12345
-						</p>
-					</div>
+				<div id="pdf-content" className="font-dokumen bg-white p-12">
+					<KopSurat className="mb-8" />
 
 					{/* Title */}
 					<div className="text-center mb-10">
@@ -153,7 +143,7 @@ export default function DataFinalisasiPrintPage() {
 								A. Profil Kandidat
 							</h3>
 							<div className="pl-4">
-								<table className="w-full">
+								<table className="table-zebra w-full">
 									<tbody>
 										<tr>
 											<td className="w-48 py-2 font-semibold">Nama Lengkap</td>
@@ -196,7 +186,7 @@ export default function DataFinalisasiPrintPage() {
 								B. Status Kelengkapan Divisi
 							</h3>
 							<div className="pl-4">
-								<table className="w-full text-sm sm:text-base border-collapse">
+								<table className="table-zebra w-full text-sm sm:text-base border-collapse">
 									<thead>
 										<tr className="border-b-2 border-black">
 											<th className="text-left py-2 font-semibold w-1/2">
@@ -301,7 +291,7 @@ export default function DataFinalisasiPrintPage() {
 								C. Rekap Persetujuan Akhir
 							</h3>
 							<div className="pl-4">
-								<table className="w-full">
+								<table className="table-zebra w-full">
 									<tbody>
 										<tr>
 											<td className="w-64 py-2 font-semibold">

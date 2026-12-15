@@ -2,13 +2,9 @@
 
 import {
 	BookOpen,
-	CalendarDays,
-	CheckCircle2,
 	CheckSquare,
 	ChevronRight,
-	Clock,
 	GraduationCap,
-	Layers,
 	Loader2,
 	RotateCcw,
 	Search,
@@ -27,8 +23,8 @@ import {
 	CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { NeumorphicStatCard } from "@/components/ui/NeumorphicStatCard";
 import { PeminatanBadge } from "@/components/ui/PeminatanBadge";
+import { StatItem } from "@/components/ui/StatItem";
 import {
 	Select,
 	SelectContent,
@@ -163,9 +159,9 @@ export function DosenDashboard({ user }: DosenDashboardProps) {
 								<h1 className="text-2xl font-bold text-slate-900">
 									Dashboard Dosen Pengajar
 								</h1>
-								<Badge className="bg-blue-50 text-[#0517B0] border-blue-200 text-xs">
+								<span className="inline-flex items-center gap-1 text-xs font-medium text-slate-600">
 									Dosen
-								</Badge>
+								</span>
 							</div>
 							<p className="text-slate-500 text-xs sm:text-sm mt-0.5">
 								Selamat datang, {user?.fullName || user?.username}! Kelola
@@ -193,7 +189,7 @@ export function DosenDashboard({ user }: DosenDashboardProps) {
 							className="border-purple-200 text-purple-700 hover:bg-purple-50 text-xs gap-1.5 h-9 font-bold"
 						>
 							<Users className="w-3.5 h-3.5" />
-							Presensi
+							Presensi Mengajar
 						</Button>
 					</Link>
 					<Link href="/dashboard/mata-kuliah/rekap">
@@ -211,24 +207,9 @@ export function DosenDashboard({ user }: DosenDashboardProps) {
 
 			{/* KPI Summary Cards */}
 			<div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-				<NeumorphicStatCard
-					label="Mata Kuliah Diampu"
-					value={courses.length}
-					icon={<BookOpen className="h-5 w-5" />}
-					color="blue"
-				/>
-				<NeumorphicStatCard
-					label="Kelas Teori"
-					value={`${totalTeori} Kelas`}
-					icon={<Layers className="h-5 w-5" />}
-					color="indigo"
-				/>
-				<NeumorphicStatCard
-					label="Kelas Praktik"
-					value={`${totalPraktik} Kelas`}
-					icon={<CheckCircle2 className="h-5 w-5" />}
-					color="green"
-				/>
+				<StatItem label="Mata Kuliah Diampu" value={courses.length} />
+				<StatItem label="Kelas Teori" value={`${totalTeori} Kelas`} />
+				<StatItem label="Kelas Praktik" value={`${totalPraktik} Kelas`} />
 			</div>
 
 			{/* Course List Section */}
@@ -412,12 +393,9 @@ export function DosenDashboard({ user }: DosenDashboardProps) {
 													{course.name}
 												</h3>
 												<div className="flex flex-wrap items-center gap-2 mt-2.5">
-													<Badge
-														variant="outline"
-														className="text-xs font-bold text-slate-700 bg-slate-50 border-slate-200 px-2 py-0.5"
-													>
+													<span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700">
 														Angkatan {course.cohort}
-													</Badge>
+													</span>
 													{course.peminatan && (
 														<PeminatanBadge
 															subProgram={course.peminatan}

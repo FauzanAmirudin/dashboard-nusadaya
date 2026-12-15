@@ -2,17 +2,11 @@
 
 import {
 	BookOpen,
-	Calendar,
-	CheckSquare,
-	Edit,
-	GraduationCap,
 	Loader2,
+	MoreHorizontal,
 	Plus,
 	RotateCcw,
 	Search,
-	Settings,
-	Trash2,
-	Users2,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
@@ -27,7 +21,6 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -36,6 +29,12 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PeminatanBadge } from "@/components/ui/PeminatanBadge";
@@ -65,6 +64,7 @@ type CourseData = {
 	code: string;
 	name: string;
 	sks?: number;
+	meetingCount?: number;
 	rombel?: string;
 	dosenId: number;
 	dosen: { id: number; fullName: string };
@@ -73,6 +73,19 @@ type CourseData = {
 	peminatan: string | null;
 	cohort: number;
 	type: "teori" | "praktik";
+	termId?: number | null;
+	masterCourseId?: number | null;
+};
+
+// Daftar induk MK (Kurikulum & Master MK) — sumber kode/nama/SKS kelas
+type MasterCourse = {
+	id: number;
+	code: string;
+	name: string;
+	sks: number;
+	type: "teori" | "praktik";
+	meetingCount: number;
+	isActive: boolean;
 };
 
 type DosenData = {
@@ -84,6 +97,7 @@ export default function MataKuliahPage() {
 	const { user, hasHydrated } = useAuthStore();
 	const [courses, setCourses] = useState<CourseData[]>([]);
 	const [dosenList, setDosenList] = useState<DosenData[]>([]);
+	const [masterCourses, setMasterCourses] = useState<MasterCourse[]>([]);
 	const [isLoading, setIsLoading] = useState(true);
 
 	// Filters
@@ -114,6 +128,8 @@ export default function MataKuliahPage() {
 		peminatan: "",
 		cohort: "",
 		type: "teori",
+		meetingCount: "16",
+		masterCourseId: "",
 	};
 	const [formData, setFormData] = useState(initialForm);
 
@@ -197,6 +213,17 @@ export default function MataKuliahPage() {
 		}
 	};
 
+	const fetchMasterCourses = async () => {
+		try {
+			const { data } = await (api as any)["master-courses"].get();
+			if (data?.success && Array.isArray(data.data)) {
+				setMasterCourses(data.data as MasterCourse[]);
+			}
+		} catch (err) {
+			console.error("Gagal memuat daftar induk mata kuliah:", err);
+		}
+	};
+
 	const fetchRegisteredCohorts = async () => {
 		try {
 			const res = await (api as any).students.cohorts.get();
@@ -246,6 +273,7 @@ export default function MataKuliahPage() {
 			fetchRegisteredCohorts();
 			if (user.role !== "dosen") {
 				fetchDosen();
+				fetchMasterCourses();
 			}
 		}
 
@@ -347,28 +375,68 @@ export default function MataKuliahPage() {
 		) as string[];
 	}, [courses]);
 
+	const editingCourse = editingId
+		? courses.find((c) => c.id === editingId)
+		: undefined;
+	// Kelas yang terhubung ke daftar induk: kode/nama/SKS/jenis mengikuti induk
+	const isLinkedToMaster = editingId
+		? Boolean(editingCourse?.masterCourseId)
+		: true;
+	const selectedMaster = masterCourses.find(
+		(m) => m.id.toString() === formData.masterCourseId,
+	);
+
+	// Kode boleh dipakai lagi di periode/angkatan/rombel lain (AKD-046).
+	// Saat tambah, periode aktif ditentukan server, jadi cek dobel diserahkan ke server.
 	const duplicateCourseCode = useMemo(() => {
+		if (!editingId) return null;
 		const clean = formData.code.trim().toUpperCase();
 		if (!clean) return null;
 		return courses.find(
-			(c) => c.code.trim().toUpperCase() === clean && c.id !== editingId,
+			(c) =>
+				c.id !== editingId &&
+				c.code.trim().toUpperCase() === clean &&
+				c.cohort === parseInt(formData.cohort, 10) &&
+				(c.rombel || "Kelas A") === (formData.rombel || "Kelas A").trim() &&
+				(c.termId ?? null) === (editingCourse?.termId ?? null),
 		);
-	}, [formData.code, courses, editingId]);
+	}, [
+		formData.code,
+		formData.cohort,
+		formData.rombel,
+		courses,
+		editingId,
+		editingCourse,
+	]);
+
+	const pickMaster = (id: string) => {
+		const m = masterCourses.find((x) => x.id.toString() === id);
+		if (!m) return;
+		setFormData((prev) => ({
+			...prev,
+			masterCourseId: id,
+			code: m.code,
+			name: m.name,
+			sks: String(m.sks),
+			type: m.type,
+			meetingCount: String(m.meetingCount ?? 16),
+		}));
+	};
 
 	const handleSave = async (e: React.FormEvent) => {
 		e.preventDefault();
+		if (!editingId && !formData.masterCourseId) {
+			toast.error("Pilih mata kuliah dari daftar induk");
+			return;
+		}
 		if (!formData.code || !formData.name || !formData.cohort) {
 			toast.error("Mohon lengkapi data yang wajib diisi");
 			return;
 		}
 
-		const cleanCode = formData.code.trim().toUpperCase();
-		const existingDuplicate = courses.find(
-			(c) => c.code.trim().toUpperCase() === cleanCode && c.id !== editingId,
-		);
-		if (existingDuplicate) {
+		if (duplicateCourseCode) {
 			toast.error(
-				`Kode mata kuliah '${cleanCode}' sudah digunakan oleh mata kuliah '${existingDuplicate.name}'. Kode mata kuliah harus unik (hanya satu per mata kuliah).`,
+				`Kode '${formData.code.trim().toUpperCase()}' sudah dipakai '${duplicateCourseCode.name}' untuk angkatan dan rombel yang sama di periode ini.`,
 			);
 			return;
 		}
@@ -417,7 +485,7 @@ export default function MataKuliahPage() {
 					return;
 				}
 				if (data?.success) {
-					toast.success("Mata kuliah berhasil diperbarui");
+					toast.success("Kelas berhasil diperbarui");
 					setIsEditOpen(false);
 					fetchCourses();
 					broadcastCourseChange();
@@ -433,18 +501,21 @@ export default function MataKuliahPage() {
 					peminatan: formData.peminatan || undefined,
 					cohort: parseInt(formData.cohort, 10),
 					type: formData.type as "teori" | "praktik",
+					// AKD-044: jumlah pertemuan termasuk UTS (tengah) & UAS (akhir)
+					meetingCount: parseInt(formData.meetingCount, 10) || 16,
+					masterCourseId: Number(formData.masterCourseId),
 				});
 				if (error) {
 					const msg =
 						typeof error.value === "object" && (error.value as any)?.message
 							? (error.value as any).message
-							: "Gagal menambahkan mata kuliah";
+							: "Gagal membuka kelas";
 					toast.error(msg);
 					setIsSaving(false);
 					return;
 				}
 				if (data?.success) {
-					toast.success("Mata kuliah berhasil ditambahkan");
+					toast.success("Kelas berhasil dibuka");
 					setIsAddOpen(false);
 					setFormData(initialForm);
 					fetchCourses();
@@ -498,6 +569,10 @@ export default function MataKuliahPage() {
 			peminatan: course.peminatan || "",
 			cohort: course.cohort ? course.cohort.toString() : "",
 			type: course.type || "teori",
+			meetingCount: String(course.meetingCount ?? 16),
+			masterCourseId: course.masterCourseId
+				? String(course.masterCourseId)
+				: "",
 		});
 		setIsCustomRombel(
 			!(DEFAULT_ROMBEL_OPTIONS as readonly string[]).includes(rombelVal),
@@ -577,90 +652,75 @@ export default function MataKuliahPage() {
 	if (!hasHydrated) return null;
 
 	return (
-		<div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
-			{/* Page Header */}
-			<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
-				<div className="flex items-center gap-3">
-					<div className="p-2.5 bg-blue-50 text-[#0517B0] rounded-lg border border-blue-100">
-						<BookOpen className="w-6 h-6" />
-					</div>
-					<div>
-						<div className="flex items-center gap-2">
-							<h1 className="text-2xl font-bold text-slate-900">
-								{user?.role === "dosen"
-									? "Mata Kuliah Yang Diampu"
-									: "Manajemen Mata Kuliah"}
-							</h1>
-							<Badge className="bg-blue-50 text-[#0517B0] border-blue-200 text-xs">
-								{user?.role === "dosen" ? "Dosen" : "Akademik"}
-							</Badge>
-						</div>
-						<p className="text-slate-500 text-xs sm:text-sm mt-0.5">
-							{user?.role === "dosen"
-								? `Daftar mata kuliah yang Anda ampu (${user.fullName || user.username}) beserta akses 16 pertemuan, presensi, dan rekap penilaian.`
-								: "Kelola master mata kuliah, penugasan dosen pengampu, angkatan, dan jadwal perkuliahan."}
+		<div className="mx-auto max-w-7xl space-y-6 sm:p-6">
+			{/* Judul + 1 tombol utama */}
+			<header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+				<div className="min-w-0">
+					<h1 className="text-xl font-semibold text-slate-900 sm:text-2xl">
+						{user?.role === "dosen"
+							? "Mata kuliah yang diampu"
+							: "Kelas perkuliahan"}
+					</h1>
+					{user?.role !== "dosen" && (
+						<p className="mt-0.5 text-sm text-slate-500">
+							Mata kuliah baru dibuat di Kurikulum & Master MK.
 						</p>
-					</div>
-				</div>
-
-				<div className="flex items-center gap-2.5 flex-wrap">
-					{(user?.role === "superadmin" || user?.role === "akademik") && (
-						<>
-							<Link href="/dashboard/akademik/kurikulum">
-								<Button
-									variant="outline"
-									size="sm"
-									className="border-slate-300 text-slate-700 text-xs font-semibold h-9 gap-1.5"
-								>
-									<BookOpen className="w-3.5 h-3.5 text-indigo-600" />
-									Kurikulum & Master MK
-								</Button>
-							</Link>
-							<Link href="/dashboard/akademik/periode">
-								<Button
-									variant="outline"
-									size="sm"
-									className="border-slate-300 text-slate-700 text-xs font-semibold h-9 gap-1.5"
-								>
-									<Calendar className="w-3.5 h-3.5 text-indigo-600" />
-									Periode Akademik
-								</Button>
-							</Link>
-							<Button
-								size="sm"
-								onClick={() => {
-									setEditingId(null);
-									setFormData({
-										...initialForm,
-										cohort: availableCohorts[0]
-											? availableCohorts[0].toString()
-											: "16",
-									});
-									setIsCustomRombel(false);
-									setIsAddOpen(true);
-								}}
-								className="bg-[#0517B0] hover:bg-blue-800 text-white font-bold text-xs gap-1.5 h-9 shadow-xs"
-							>
-								<Plus className="w-3.5 h-3.5" />
-								Tambah Mata Kuliah
-							</Button>
-						</>
 					)}
 				</div>
-			</div>
+
+				{(user?.role === "superadmin" || user?.role === "akademik") && (
+					<div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+						<Link href="/dashboard/akademik/kurikulum" className="sm:order-1">
+							<Button
+								variant="outline"
+								className="h-11 w-full border-slate-300 text-sm font-semibold text-slate-700 sm:w-auto"
+							>
+								Kurikulum & Master MK
+							</Button>
+						</Link>
+						<Link href="/dashboard/akademik/periode" className="sm:order-2">
+							<Button
+								variant="outline"
+								className="h-11 w-full border-slate-300 text-sm font-semibold text-slate-700 sm:w-auto"
+							>
+								Periode Akademik
+							</Button>
+						</Link>
+						<Button
+							onClick={() => {
+								setEditingId(null);
+								setFormData({
+									...initialForm,
+									cohort: availableCohorts[0]
+										? availableCohorts[0].toString()
+										: "16",
+								});
+								setIsCustomRombel(false);
+								setIsAddOpen(true);
+							}}
+							className="h-11 gap-1.5 bg-[#0517B0] text-sm font-semibold text-white hover:bg-[#0517B0]/90 sm:order-3"
+						>
+							<Plus className="h-4 w-4" />
+							Buka kelas
+						</Button>
+					</div>
+				)}
+			</header>
 
 			{/* Main Table Card */}
 			<Card className="bg-white border-slate-200 shadow-xs overflow-hidden rounded-xl">
-				<CardHeader className="border-b border-slate-200 bg-slate-50/70 p-4 sm:p-5 flex flex-col gap-4">
+				<CardHeader className="flex flex-col gap-4 p-4 sm:p-6">
 					<div>
-						<CardTitle className="text-slate-900 text-base font-bold flex items-center gap-2">
-							<BookOpen className="w-4 h-4 text-[#0517B0]" />
-							Daftar Mata Kuliah
+						<CardTitle className="text-base font-semibold text-slate-900">
+							{user?.role === "dosen" ? "Mata kuliah" : "Kelas"}
 						</CardTitle>
-						<p className="text-xs text-slate-500 mt-0.5">
-							Gunakan kolom pencarian dan filter di bawah untuk memfilter
-							berdasarkan angkatan, jenis, atau peminatan.
-						</p>
+						{!isLoading && (
+							<p className="mt-0.5 text-sm text-slate-500 tabular-nums">
+								{isFilterActive
+									? `${filteredCourses.length} dari ${courses.length}`
+									: `${courses.length} ${user?.role === "dosen" ? "mata kuliah" : "kelas"}`}
+							</p>
+						)}
 					</div>
 
 					{/* Search & Filter Bar */}
@@ -669,8 +729,12 @@ export default function MataKuliahPage() {
 						<div className="relative flex-1 max-w-md">
 							<Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
 							<Input
-								placeholder="Cari mata kuliah, kode, atau dosen..."
-								className="pl-9 h-9 text-xs bg-white border-slate-200 w-full"
+								placeholder={
+									user?.role === "dosen"
+										? "Cari nama atau kode"
+										: "Cari nama, kode, atau dosen"
+								}
+								className="pl-9 h-11 sm:h-10 text-base sm:text-sm bg-white border-slate-200 w-full"
 								value={searchQuery}
 								onChange={(e) => setSearchQuery(e.target.value)}
 							/>
@@ -683,14 +747,14 @@ export default function MataKuliahPage() {
 								value={filterCohort}
 								onValueChange={(val) => setFilterCohort(val || "all")}
 							>
-								<SelectTrigger className="w-full sm:w-[140px] bg-white h-9 text-xs border-slate-200">
+								<SelectTrigger className="h-11 w-full border-slate-200 bg-white text-base sm:h-10 sm:w-auto sm:min-w-36 sm:text-sm">
 									<SelectValue placeholder="Angkatan">
 										{filterCohort === "all"
 											? "Semua Angkatan"
 											: `Angkatan ${filterCohort}`}
 									</SelectValue>
 								</SelectTrigger>
-								<SelectContent>
+								<SelectContent className="w-auto min-w-(--anchor-width)">
 									<SelectItem value="all" className="text-xs">
 										Semua Angkatan
 									</SelectItem>
@@ -711,12 +775,12 @@ export default function MataKuliahPage() {
 								value={filterRombel}
 								onValueChange={(val) => setFilterRombel(val || "all")}
 							>
-								<SelectTrigger className="w-full sm:w-[135px] bg-white h-9 text-xs border-slate-200">
+								<SelectTrigger className="h-11 w-full border-slate-200 bg-white text-base sm:h-10 sm:w-auto sm:min-w-36 sm:text-sm">
 									<SelectValue placeholder="Rombel">
 										{filterRombel === "all" ? "Semua Rombel" : filterRombel}
 									</SelectValue>
 								</SelectTrigger>
-								<SelectContent>
+								<SelectContent className="w-auto min-w-(--anchor-width)">
 									<SelectItem value="all" className="text-xs">
 										Semua Rombel
 									</SelectItem>
@@ -733,7 +797,7 @@ export default function MataKuliahPage() {
 								value={filterType}
 								onValueChange={(val) => setFilterType(val || "all")}
 							>
-								<SelectTrigger className="w-full sm:w-[135px] bg-white h-9 text-xs border-slate-200">
+								<SelectTrigger className="h-11 w-full border-slate-200 bg-white text-base sm:h-10 sm:w-auto sm:min-w-36 sm:text-sm">
 									<SelectValue placeholder="Jenis MK">
 										{filterType === "all"
 											? "Semua Jenis"
@@ -742,7 +806,7 @@ export default function MataKuliahPage() {
 												: "Kelas Praktik"}
 									</SelectValue>
 								</SelectTrigger>
-								<SelectContent>
+								<SelectContent className="w-auto min-w-(--anchor-width)">
 									<SelectItem value="all" className="text-xs">
 										Semua Jenis
 									</SelectItem>
@@ -761,14 +825,14 @@ export default function MataKuliahPage() {
 									value={filterPeminatan}
 									onValueChange={(val) => setFilterPeminatan(val || "all")}
 								>
-									<SelectTrigger className="w-full sm:w-[165px] bg-white h-9 text-xs border-slate-200">
+									<SelectTrigger className="h-11 w-full border-slate-200 bg-white text-base sm:h-10 sm:w-auto sm:min-w-36 sm:text-sm">
 										<SelectValue placeholder="Peminatan">
 											{filterPeminatan === "all"
 												? "Semua Peminatan"
 												: `Peminatan: ${filterPeminatan}`}
 										</SelectValue>
 									</SelectTrigger>
-									<SelectContent>
+									<SelectContent className="w-auto min-w-(--anchor-width)">
 										<SelectItem value="all" className="text-xs">
 											Semua Peminatan
 										</SelectItem>
@@ -805,22 +869,19 @@ export default function MataKuliahPage() {
 									<TableHead className="font-semibold text-slate-700 py-3.5 px-4 w-28 text-xs">
 										Kode & SKS
 									</TableHead>
-									<TableHead className="font-semibold text-slate-700 py-3.5 px-4 min-w-[200px] text-xs">
+									<TableHead className="hidden 2xl:table-cell font-semibold text-slate-700 py-3.5 px-4 min-w-52 text-xs">
 										Nama Mata Kuliah
 									</TableHead>
-									<TableHead className="font-semibold text-slate-700 py-3.5 px-4 min-w-[170px] text-xs">
+									<TableHead className="hidden 2xl:table-cell font-semibold text-slate-700 py-3.5 px-4 min-w-44 text-xs">
 										Dosen Pengampu
 									</TableHead>
-									<TableHead className="font-semibold text-slate-700 py-3.5 px-4 min-w-[150px] text-xs">
+									<TableHead className="hidden 2xl:table-cell font-semibold text-slate-700 py-3.5 px-4 min-w-40 text-xs">
 										Peminatan
 									</TableHead>
-									<TableHead className="font-semibold text-slate-700 py-3.5 px-4 text-center w-36 text-xs">
+									<TableHead className="hidden 2xl:table-cell font-semibold text-slate-700 py-3.5 px-4 text-center w-36 text-xs">
 										Angkatan & Rombel
 									</TableHead>
-									<TableHead className="font-semibold text-slate-700 py-3.5 px-4 text-center w-24 text-xs">
-										Jenis
-									</TableHead>
-									<TableHead className="font-semibold text-slate-700 py-3.5 px-4 text-right min-w-[160px] text-xs">
+									<TableHead className="2xl:sticky 2xl:right-0 2xl:z-10 bg-slate-50 font-semibold text-slate-700 py-3.5 px-4 text-right min-w-36 text-xs">
 										Aksi
 									</TableHead>
 								</TableRow>
@@ -828,7 +889,7 @@ export default function MataKuliahPage() {
 							<TableBody>
 								{isLoading ? (
 									<TableRow>
-										<TableCell colSpan={7} className="text-center py-12">
+										<TableCell colSpan={6} className="text-center py-12">
 											<Loader2 className="h-6 w-6 animate-spin mx-auto text-[#0517B0] mb-2" />
 											<p className="text-xs text-slate-400">
 												Memuat daftar mata kuliah...
@@ -838,7 +899,7 @@ export default function MataKuliahPage() {
 								) : filteredCourses.length === 0 ? (
 									<TableRow>
 										<TableCell
-											colSpan={7}
+											colSpan={6}
 											className="text-center py-12 text-slate-500"
 										>
 											<BookOpen className="h-8 w-8 mx-auto text-slate-300 mb-2" />
@@ -866,127 +927,98 @@ export default function MataKuliahPage() {
 									filteredCourses.map((c) => (
 										<TableRow
 											key={c.id}
-											className="hover:bg-slate-50/70 border-b border-slate-100 transition-colors"
+											className="border-b border-slate-100 hover:bg-slate-50/70"
 										>
-											<TableCell className="py-3.5 px-4">
-												<div className="flex flex-col gap-1 items-start">
-													<span className="font-mono text-xs font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-														{c.code}
-													</span>
-													<span className="text-[10px] font-semibold text-slate-500">
-														{c.sks || 2} SKS
+											<TableCell className="px-4 py-3.5">
+												<span className="block font-mono text-xs font-semibold text-slate-700">
+													{c.code}
+												</span>
+												<span className="text-[11px] text-slate-500">
+													{c.sks || 2} SKS
+												</span>
+												<div className="mt-1 2xl:hidden">
+													<Link
+														href={`/dashboard/mata-kuliah/${c.id}`}
+														className="block text-sm font-semibold text-slate-900 hover:text-[#0517B0]"
+													>
+														{c.name}
+													</Link>
+													<span className="block text-[11px] capitalize text-slate-500">
+														{c.type} · {c.dosen?.fullName || "Belum Ditugaskan"}{" "}
+														· Angkatan {c.cohort} · {c.rombel || "Kelas A"}
 													</span>
 												</div>
 											</TableCell>
-											<TableCell className="py-3.5 px-4 font-bold text-slate-900 text-sm">
+											<TableCell className="hidden 2xl:table-cell px-4 py-3.5 text-sm font-semibold text-slate-900">
 												<Link
 													href={`/dashboard/mata-kuliah/${c.id}`}
 													className="hover:text-[#0517B0] hover:underline"
 												>
 													{c.name}
 												</Link>
+												<span className="block text-[11px] font-normal capitalize text-slate-500">
+													{c.type}
+												</span>
 											</TableCell>
-											<TableCell className="py-3.5 px-4 text-slate-700 text-xs">
-												<div className="flex flex-col gap-1 items-start">
-													<div className="flex items-center gap-1.5">
-														<GraduationCap className="w-3.5 h-3.5 text-[#0517B0] shrink-0" />
-														<span className="font-medium text-slate-800">
-															{c.dosen?.fullName || "Belum Ditugaskan"}
-														</span>
-													</div>
-													{c.dosenPendamping && (
-														<div className="flex items-center gap-1 text-[11px] text-purple-700 bg-purple-50/70 border border-purple-200/60 px-1.5 py-0.5 rounded-md font-medium">
-															<span>+ {c.dosenPendamping.fullName}</span>
-															<span className="text-[10px] text-purple-500 font-normal">
-																(Pendamping)
-															</span>
-														</div>
-													)}
-												</div>
+											<TableCell className="hidden 2xl:table-cell px-4 py-3.5 text-xs text-slate-700">
+												<span className="font-medium text-slate-800">
+													{c.dosen?.fullName || "Belum Ditugaskan"}
+												</span>
+												{c.dosenPendamping && (
+													<span className="block text-[11px] text-slate-500">
+														+ {c.dosenPendamping.fullName} (pendamping)
+													</span>
+												)}
 											</TableCell>
-											<TableCell className="py-3.5 px-4">
+											<TableCell className="hidden 2xl:table-cell px-4 py-3.5">
 												{c.peminatan ? (
 													<PeminatanBadge subProgram={c.peminatan} size="sm" />
 												) : (
-													<span className="text-slate-400 text-xs">-</span>
+													<span className="text-xs text-slate-400">-</span>
 												)}
 											</TableCell>
-											<TableCell className="text-center py-3.5 px-4">
-												<div className="flex flex-col gap-1 items-center justify-center">
-													<Badge
-														variant="outline"
-														className="bg-slate-50 border-slate-200 text-slate-700 font-bold text-xs px-2.5 py-0.5"
-													>
-														Angkatan {c.cohort}
-													</Badge>
-													<Badge
-														variant="outline"
-														className="bg-purple-50 text-purple-700 border-purple-200 text-[10px] font-semibold px-1.5 py-0.5"
-													>
-														<Users2 className="w-2.5 h-2.5 mr-1" />
-														{c.rombel || "Kelas A"}
-													</Badge>
-												</div>
+											<TableCell className="hidden 2xl:table-cell px-4 py-3.5 text-center text-xs text-slate-700">
+												<span className="block font-semibold">
+													Angkatan {c.cohort}
+												</span>
+												<span className="text-[11px] text-slate-500">
+													{c.rombel || "Kelas A"}
+												</span>
 											</TableCell>
-											<TableCell className="text-center py-3.5 px-4">
-												<Badge
-													className={cn(
-														"text-[10px] font-bold px-2 py-0.5 uppercase tracking-wider",
-														c.type === "praktik"
-															? "bg-emerald-50 text-emerald-700 border-emerald-200"
-															: "bg-blue-50 text-blue-700 border-blue-200",
-													)}
-												>
-													{c.type}
-												</Badge>
-											</TableCell>
-											<TableCell className="text-right py-3.5 px-4">
+											<TableCell className="bg-white px-4 py-3.5 text-right 2xl:sticky 2xl:right-0">
 												<div className="flex items-center justify-end gap-1.5">
 													<Link href={`/dashboard/mata-kuliah/${c.id}`}>
 														<Button
-															size="sm"
-															className="h-8 px-2.5 gap-1.5 font-bold text-xs bg-[#0517B0] hover:bg-blue-800 text-white shadow-2xs"
+															className="h-11 bg-[#0517B0] px-3 text-xs font-semibold text-white hover:bg-[#0517B0]/90 sm:h-9"
 															title="Kelola Mata Kuliah & Sesi Pertemuan"
 														>
-															<Settings className="h-3.5 w-3.5" />
-															<span>Sesi & Presensi</span>
-														</Button>
-													</Link>
-													<Link href={`/dashboard/mata-kuliah/rekap/${c.id}`}>
-														<Button
-															variant="outline"
-															size="sm"
-															className="h-8 px-2 text-[#0517B0] border-blue-200 hover:bg-blue-50 text-xs"
-															title="Rekap Nilai & Presensi"
-														>
-															<CheckSquare className="h-3.5 w-3.5" />
+															Sesi & Presensi
 														</Button>
 													</Link>
 													{(user?.role === "superadmin" ||
 														user?.role === "akademik") && (
-														<>
-															<Button
-																variant="ghost"
-																size="icon"
-																className="h-8 w-8 text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-																onClick={() => openEdit(c)}
-																title="Edit Data Mata Kuliah"
+														<DropdownMenu>
+															<DropdownMenuTrigger
+																aria-label={`Aksi lain untuk ${c.name}`}
+																className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 sm:h-9 sm:w-9"
 															>
-																<Edit className="h-3.5 w-3.5" />
-															</Button>
-															<Button
-																variant="ghost"
-																size="icon"
-																className="h-8 w-8 text-red-500 hover:text-red-700 hover:bg-red-50"
-																onClick={() => {
-																	setDeletingId(c.id);
-																	setDeleteConfirmOpen(true);
-																}}
-																title="Hapus Mata Kuliah"
-															>
-																<Trash2 className="h-3.5 w-3.5" />
-															</Button>
-														</>
+																<MoreHorizontal className="h-4 w-4" />
+															</DropdownMenuTrigger>
+															<DropdownMenuContent align="end">
+																<DropdownMenuItem onClick={() => openEdit(c)}>
+																	Edit Data Mata Kuliah
+																</DropdownMenuItem>
+																<DropdownMenuItem
+																	className="text-red-600"
+																	onClick={() => {
+																		setDeletingId(c.id);
+																		setDeleteConfirmOpen(true);
+																	}}
+																>
+																	Hapus Mata Kuliah
+																</DropdownMenuItem>
+															</DropdownMenuContent>
+														</DropdownMenu>
 													)}
 												</div>
 											</TableCell>
@@ -996,24 +1028,6 @@ export default function MataKuliahPage() {
 							</TableBody>
 						</Table>
 					</div>
-
-					{/* Summary Counter Footer */}
-					{!isLoading && filteredCourses.length > 0 && (
-						<div className="p-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-							<span>
-								Menampilkan{" "}
-								<strong className="text-slate-700">
-									{filteredCourses.length}
-								</strong>{" "}
-								dari{" "}
-								<strong className="text-slate-700">{courses.length}</strong>{" "}
-								mata kuliah
-							</span>
-							{isFilterActive && (
-								<span className="text-[#0517B0] font-medium">Filter aktif</span>
-							)}
-						</div>
-					)}
 				</CardContent>
 			</Card>
 
@@ -1035,76 +1049,197 @@ export default function MataKuliahPage() {
 							</div>
 							<div>
 								<DialogTitle className="text-base font-bold text-slate-900">
-									{isAddOpen ? "Tambah Mata Kuliah Baru" : "Edit Mata Kuliah"}
+									{isAddOpen ? "Buka kelas" : "Edit kelas"}
 								</DialogTitle>
 							</div>
 						</div>
 					</DialogHeader>
 
 					<form onSubmit={handleSave} className="space-y-4 pt-3">
-						<div className="grid grid-cols-2 gap-4">
+						{/* Mata kuliah dipilih dari daftar induk; kode/nama/SKS/jenis ikut otomatis */}
+						{!editingId && (
 							<div className="space-y-1.5">
-								<Label className="text-xs font-semibold text-slate-700">
-									Kode Mata Kuliah <span className="text-rose-500">*</span>
-								</Label>
-								<Input
-									required
-									placeholder="Contoh: MK-001"
-									className={cn(
-										"h-9 text-xs rounded-xl border uppercase font-mono font-bold",
-										duplicateCourseCode
-											? "border-rose-400 focus-visible:ring-rose-400 bg-rose-50/40 text-rose-800"
-											: "border-slate-200 bg-white",
-									)}
-									value={formData.code}
-									onChange={(e) =>
-										setFormData({
-											...formData,
-											code: e.target.value.toUpperCase(),
-										})
-									}
-								/>
-								{duplicateCourseCode && (
-									<p className="text-[11px] text-rose-600 font-medium">
-										⚠️ Kode sudah digunakan oleh: &quot;
-										{duplicateCourseCode.name}&quot;
-									</p>
-								)}
-							</div>
-
-							<div className="space-y-1.5">
-								<Label className="text-xs font-semibold text-slate-700">
-									Bobot SKS <span className="text-rose-500">*</span>
+								<Label
+									id="masterCourseLabel"
+									className="text-xs font-semibold text-slate-700"
+								>
+									Mata kuliah <span className="text-rose-500">*</span>
 								</Label>
 								<Select
-									value={formData.sks || "2"}
-									onValueChange={(val) =>
-										setFormData({ ...formData, sks: val || "2" })
-									}
+									value={formData.masterCourseId}
+									onValueChange={(val) => val && pickMaster(val)}
 								>
-									<SelectTrigger className="h-9 text-xs rounded-xl border border-slate-200 bg-white">
-										<SelectValue placeholder="Pilih Bobot SKS">
-											{formData.sks ? `${formData.sks} SKS` : "Pilih Bobot SKS"}
+									<SelectTrigger
+										aria-labelledby="masterCourseLabel"
+										title={selectedMaster?.name}
+										className="w-full rounded-xl border border-slate-200 bg-white text-xs data-[size=default]:h-11"
+									>
+										<SelectValue
+											placeholder="Pilih dari daftar mata kuliah"
+											className="min-w-0 flex-1"
+										>
+											{selectedMaster ? (
+												<span className="flex min-w-0 flex-1 items-center gap-2">
+													<span className="truncate">
+														{selectedMaster.name}
+													</span>
+													<span className="ml-auto shrink-0 text-slate-500">
+														{selectedMaster.sks} SKS
+													</span>
+												</span>
+											) : (
+												"Pilih dari daftar mata kuliah"
+											)}
 										</SelectValue>
 									</SelectTrigger>
-									<SelectContent>
-										{modalSksOptions.map((sks) => (
-											<SelectItem key={sks} value={sks}>
-												{sks === "2"
-													? "2 SKS (Standar Perkuliahan)"
-													: sks === "3"
-														? "3 SKS"
-														: sks === "4"
-															? "4 SKS (Praktik Intensif)"
-															: sks === "6"
-																? "6 SKS (Proyek Akhir / Magang)"
-																: `${sks} SKS`}
-											</SelectItem>
-										))}
+									<SelectContent className="max-h-80">
+										{masterCourses
+											.filter((m) => m.isActive !== false)
+											.map((m) => (
+												<SelectItem
+													key={m.id}
+													value={m.id.toString()}
+													className="py-2"
+												>
+													<span className="block whitespace-normal">
+														<span className="block leading-snug text-slate-900">
+															{m.name}
+														</span>
+														<span className="block text-xs text-slate-500">
+															{m.code} · {m.sks} SKS ·{" "}
+															{m.type === "praktik" ? "Praktik" : "Teori"}
+														</span>
+													</span>
+												</SelectItem>
+											))}
 									</SelectContent>
 								</Select>
+								<p className="text-[11px] text-slate-500">
+									Mata kuliah belum ada?{" "}
+									<Link
+										href="/dashboard/akademik/kurikulum"
+										className="font-medium text-[#0517B0] underline-offset-2 hover:underline"
+									>
+										Tambahkan di Kurikulum & Master MK
+									</Link>
+								</p>
 							</div>
-						</div>
+						)}
+
+						{editingId && isLinkedToMaster && (
+							<div className="rounded-xl bg-slate-50 px-3 py-2.5">
+								<p className="text-sm font-medium text-slate-900">
+									{formData.name}
+								</p>
+								<p className="text-xs text-slate-500">
+									{formData.code} · {formData.sks} SKS ·{" "}
+									{formData.type === "praktik" ? "Praktik" : "Teori"}
+								</p>
+								<p className="mt-1 text-[11px] text-slate-500">
+									Kode, nama, SKS, dan jenis mengikuti daftar induk. Ubah di{" "}
+									<Link
+										href="/dashboard/akademik/kurikulum"
+										className="font-medium text-[#0517B0] underline-offset-2 hover:underline"
+									>
+										Kurikulum & Master MK
+									</Link>
+									.
+								</p>
+							</div>
+						)}
+
+						{!isLinkedToMaster && (
+							<div className="grid grid-cols-2 gap-4">
+								<div className="space-y-1.5">
+									<Label className="text-xs font-semibold text-slate-700">
+										Kode Mata Kuliah <span className="text-rose-500">*</span>
+									</Label>
+									<Input
+										required
+										placeholder="Contoh: MK-001"
+										className={cn(
+											"h-9 text-xs rounded-xl border uppercase font-mono font-bold",
+											duplicateCourseCode
+												? "border-rose-400 focus-visible:ring-rose-400 bg-rose-50/40 text-rose-800"
+												: "border-slate-200 bg-white",
+										)}
+										value={formData.code}
+										onChange={(e) =>
+											setFormData({
+												...formData,
+												code: e.target.value.toUpperCase(),
+											})
+										}
+									/>
+									{duplicateCourseCode && (
+										<p className="text-[11px] text-rose-600 font-medium">
+											⚠️ Kode sudah digunakan oleh: &quot;
+											{duplicateCourseCode.name}&quot;
+										</p>
+									)}
+								</div>
+
+								<div className="space-y-1.5">
+									<Label className="text-xs font-semibold text-slate-700">
+										Bobot SKS <span className="text-rose-500">*</span>
+									</Label>
+									<Select
+										value={formData.sks || "2"}
+										onValueChange={(val) =>
+											setFormData({ ...formData, sks: val || "2" })
+										}
+									>
+										<SelectTrigger className="h-9 text-xs rounded-xl border border-slate-200 bg-white">
+											<SelectValue placeholder="Pilih Bobot SKS">
+												{formData.sks
+													? `${formData.sks} SKS`
+													: "Pilih Bobot SKS"}
+											</SelectValue>
+										</SelectTrigger>
+										<SelectContent>
+											{modalSksOptions.map((sks) => (
+												<SelectItem key={sks} value={sks}>
+													{sks === "2"
+														? "2 SKS (Standar Perkuliahan)"
+														: sks === "3"
+															? "3 SKS"
+															: sks === "4"
+																? "4 SKS (Praktik Intensif)"
+																: sks === "6"
+																	? "6 SKS (Proyek Akhir / Magang)"
+																	: `${sks} SKS`}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</div>
+							</div>
+						)}
+
+						{!editingId && (
+							<div className="space-y-1.5">
+								<Label
+									htmlFor="meetingCount"
+									className="text-xs font-semibold text-slate-700"
+								>
+									Jumlah pertemuan
+								</Label>
+								<Input
+									id="meetingCount"
+									type="number"
+									min={2}
+									max={60}
+									value={formData.meetingCount}
+									onChange={(e) =>
+										setFormData({ ...formData, meetingCount: e.target.value })
+									}
+									className="h-9 text-xs rounded-xl border border-slate-200 bg-white"
+								/>
+								<p className="text-[11px] text-slate-500">
+									Termasuk UTS di tengah dan UAS di akhir (contoh 16 atau 30).
+								</p>
+							</div>
+						)}
 
 						<div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 							<div className="space-y-1.5">
@@ -1206,20 +1341,22 @@ export default function MataKuliahPage() {
 							</div>
 						</div>
 
-						<div className="space-y-1.5">
-							<Label className="text-xs font-semibold text-slate-700">
-								Nama Mata Kuliah <span className="text-rose-500">*</span>
-							</Label>
-							<Input
-								required
-								placeholder="Contoh: Front Office Operation"
-								className="h-9 text-xs rounded-xl border border-slate-200 font-medium"
-								value={formData.name}
-								onChange={(e) =>
-									setFormData({ ...formData, name: e.target.value })
-								}
-							/>
-						</div>
+						{!isLinkedToMaster && (
+							<div className="space-y-1.5">
+								<Label className="text-xs font-semibold text-slate-700">
+									Nama Mata Kuliah <span className="text-rose-500">*</span>
+								</Label>
+								<Input
+									required
+									placeholder="Contoh: Front Office Operation"
+									className="h-9 text-xs rounded-xl border border-slate-200 font-medium"
+									value={formData.name}
+									onChange={(e) =>
+										setFormData({ ...formData, name: e.target.value })
+									}
+								/>
+							</div>
+						)}
 
 						{user?.role !== "dosen" && (
 							<>
@@ -1413,32 +1550,34 @@ export default function MataKuliahPage() {
 								</Select>
 							</div>
 
-							<div className="space-y-1.5">
-								<Label className="text-xs font-semibold text-slate-700">
-									Jenis Perkuliahan <span className="text-rose-500">*</span>
-								</Label>
-								<Select
-									value={formData.type || "teori"}
-									onValueChange={(val) =>
-										setFormData({
-											...formData,
-											type: (val as "teori" | "praktik") || "teori",
-										})
-									}
-								>
-									<SelectTrigger className="h-9 text-xs rounded-xl border border-slate-200 bg-white">
-										<SelectValue placeholder="Pilih Jenis Perkuliahan">
-											{formData.type === "praktik"
-												? "Kelas Praktik"
-												: "Kelas Teori"}
-										</SelectValue>
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="teori">Kelas Teori</SelectItem>
-										<SelectItem value="praktik">Kelas Praktik</SelectItem>
-									</SelectContent>
-								</Select>
-							</div>
+							{!isLinkedToMaster && (
+								<div className="space-y-1.5">
+									<Label className="text-xs font-semibold text-slate-700">
+										Jenis Perkuliahan <span className="text-rose-500">*</span>
+									</Label>
+									<Select
+										value={formData.type || "teori"}
+										onValueChange={(val) =>
+											setFormData({
+												...formData,
+												type: (val as "teori" | "praktik") || "teori",
+											})
+										}
+									>
+										<SelectTrigger className="h-9 text-xs rounded-xl border border-slate-200 bg-white">
+											<SelectValue placeholder="Pilih Jenis Perkuliahan">
+												{formData.type === "praktik"
+													? "Kelas Praktik"
+													: "Kelas Teori"}
+											</SelectValue>
+										</SelectTrigger>
+										<SelectContent>
+											<SelectItem value="teori">Kelas Teori</SelectItem>
+											<SelectItem value="praktik">Kelas Praktik</SelectItem>
+										</SelectContent>
+									</Select>
+								</div>
+							)}
 						</div>
 
 						<div className="pt-4 flex justify-end gap-2 border-t border-slate-100 mt-4">
@@ -1464,9 +1603,9 @@ export default function MataKuliahPage() {
 										Menyimpan...
 									</>
 								) : editingId ? (
-									"Perbarui Mata Kuliah"
+									"Perbarui kelas"
 								) : (
-									"Simpan Mata Kuliah"
+									"Buka kelas"
 								)}
 							</Button>
 						</div>

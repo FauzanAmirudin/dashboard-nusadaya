@@ -3,24 +3,24 @@
 import {
 	AlertTriangle,
 	CheckCircle,
+	ChevronDown,
 	Clock,
 	Eye,
-	GraduationCap,
 	Loader2,
 	Trash2,
 	XCircle,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { KehadiranPanel } from "@/components/panels/KehadiranPanel";
-import { AccPanelStatusCard } from "@/components/ui/AccPanelStatusCard";
 import {
 	AlertDialog,
 	AlertDialogAction,
 	AlertDialogCancel,
 	AlertDialogContent,
 	AlertDialogDescription,
+	AlertDialogHeader,
 	AlertDialogTitle,
 	AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
@@ -36,9 +36,8 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { PanelHeader } from "@/components/ui/PanelHeader";
-import { PanelStatusBadge } from "@/components/ui/PanelStatusBadge";
 import { Progress } from "@/components/ui/progress";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
 	Tooltip,
@@ -97,6 +96,20 @@ export function AkademikPanel({
 	const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
 
 	const [acadState, setAcadState] = useState<any>(null);
+	const [showRequirements, setShowRequirements] = useState(false);
+	const [accReq, setAccReq] = useState<{
+		items: {
+			key: string;
+			label: string;
+			auto: boolean;
+			applicable: boolean;
+			met: boolean;
+			detail: string | null;
+		}[];
+		metCount: number;
+		totalCount: number;
+		allMet: boolean;
+	} | null>(null);
 	const [paState, setPaState] = useState<any>(null);
 	const [documents, setDocuments] = useState<Record<string, DocFile[]>>({});
 	const [isLoading, setIsLoading] = useState(true);
@@ -114,6 +127,7 @@ export function AkademikPanel({
 		return "data-mahasiswa";
 	});
 	const [assessment, setAssessment] = useState<AssessmentRecord | null>(null);
+	const tabsListRef = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
 		if (subtabParam === "nilai-khs" || subtabParam === "khs") {
@@ -126,6 +140,17 @@ export function AkademikPanel({
 			setActiveTab("assessment");
 		}
 	}, [subtabParam]);
+
+	// Ponsel/tablet: geser bar tab agar tab aktif terlihat (tanpa menggulir halaman)
+	useEffect(() => {
+		const list = tabsListRef.current;
+		const active = list?.querySelector<HTMLElement>("[data-active]");
+		if (!list || !active) return;
+		list.scrollTo({
+			left: active.offsetLeft - (list.clientWidth - active.clientWidth) / 2,
+			behavior: "smooth",
+		});
+	}, [activeTab, isLoading]);
 
 	const [isDeleteDocOpen, setIsDeleteDocOpen] = useState(false);
 	const [selectedDocToDelete, setSelectedDocToDelete] = useState<number | null>(
@@ -153,6 +178,16 @@ export function AkademikPanel({
 			if (!error && data?.success) {
 				setAcadState(data.data);
 			}
+			// AKD-143/146: 8 syarat ACC Akademik dari satu aturan di server
+			const reqRes = await fetch(
+				`${API_URL}/students/${studentId}/academic/acc-requirements`,
+				{
+					headers: { Authorization: `Bearer ${getToken()}` },
+					cache: "no-store",
+				},
+			);
+			const reqJson = await reqRes.json().catch(() => null);
+			setAccReq(reqJson?.success ? reqJson.data : null);
 		} catch (err) {
 			console.error("Failed to fetch academic data", err);
 		} finally {
@@ -355,7 +390,9 @@ export function AkademikPanel({
 				label: `[Taiwan] ${doc.label}`,
 				desc:
 					"Syarat wajib dokumen kohort Taiwan" +
-					(forceDisabled ? " (Terkunci)" : ""),
+					(forceDisabled
+						? ` (Terkunci: centang ${doc.id === "taiwanLoaChecked" ? "Letter of Offer (LoL)" : "Letter of Acceptance (LoA)"} dulu)`
+						: ""),
 				checked: acadState?.[doc.id] || false,
 				auto: false,
 				documentKey: doc.key,
@@ -364,8 +401,15 @@ export function AkademikPanel({
 		});
 	}
 
-	const completedCount = checklist.filter((item) => item.checked).length;
-	const isReadyForProcess = completedCount === checklist.length;
+	// Progres & kesiapan ACC memakai 8 syarat ACC Akademik dari server (AKD-146),
+	// sama dengan halaman Semua Mahasiswa & Dashboard Akademik.
+	const completedCount = accReq
+		? accReq.metCount
+		: checklist.filter((item) => item.checked).length;
+	const totalCount = accReq ? accReq.totalCount : checklist.length;
+	const isReadyForProcess = accReq
+		? accReq.allMet
+		: completedCount === checklist.length;
 
 	let statusBadge = (
 		<Badge className="bg-rose-50 text-rose-600 border-rose-200">
@@ -378,7 +422,7 @@ export function AkademikPanel({
 				AMAN
 			</Badge>
 		);
-	} else if (completedCount >= Math.floor(checklist.length / 2)) {
+	} else if (completedCount >= Math.floor(totalCount / 2)) {
 		statusBadge = (
 			<Badge className="bg-amber-50 text-amber-600 border-amber-200">
 				PERLU PERHATIAN
@@ -387,14 +431,14 @@ export function AkademikPanel({
 	}
 
 	useEffect(() => {
-		onProgressChange?.(completedCount, checklist.length);
+		onProgressChange?.(completedCount, totalCount);
 		if (typeof window !== "undefined") {
 			window.dispatchEvent(
 				new CustomEvent("akademik-progress-sync", {
 					detail: {
 						studentId,
 						completed: completedCount,
-						total: checklist.length,
+						total: totalCount,
 					},
 				}),
 			);
@@ -404,12 +448,12 @@ export function AkademikPanel({
 					type: "akademik-progress-sync",
 					studentId,
 					completed: completedCount,
-					total: checklist.length,
+					total: totalCount,
 				});
 				ch.close();
 			} catch {}
 		}
-	}, [studentId, completedCount, checklist.length, onProgressChange]);
+	}, [studentId, completedCount, totalCount, onProgressChange]);
 
 	const handleRefreshAcademic = async () => {
 		await fetchAcademicData();
@@ -429,6 +473,7 @@ export function AkademikPanel({
 
 	const handleAcc = async () => {
 		if (!isAkademikAdmin && !isSuperadmin) return;
+		setIsSavingNotes(true);
 		try {
 			const { error } = await api.students[
 				studentId.toString()
@@ -442,6 +487,8 @@ export function AkademikPanel({
 			}
 		} catch {
 			toast.error("Gagal memberikan ACC");
+		} finally {
+			setIsSavingNotes(false);
 		}
 	};
 
@@ -537,165 +584,344 @@ export function AkademikPanel({
 	const gpaDisplay = (gpa / 100).toFixed(2);
 	const gpaGrade = getGpaGrade(gpa);
 
+	// Syarat ACC dikelompokkan agar ringkas (8-20 butir -> 5-6 kelompok)
+	const checkedById = new Map(checklist.map((c) => [c.id, c]));
+	const requirementGroups = [
+		{ key: "pddikti", label: "PDDIKTI", ids: ["pddiktiInput"] },
+		{
+			key: "nilai",
+			label: "Nilai UTS & UAS",
+			ids: ["utsPassed", "uasPassed"],
+		},
+		{
+			key: "sikap",
+			label: "Sikap, Tugas & Komunikasi",
+			ids: [
+				"attitudeIndicator",
+				"assignmentsCompleted",
+				"academicCommunication",
+			],
+		},
+		{
+			key: "asesmen",
+			label: "Asesmen Pra-keberangkatan",
+			ids: ["assessmentCompleted"],
+		},
+		{ key: "pa", label: "Pendampingan Akademik (PA)", ids: ["paCompleted"] },
+		...(acadState?.taiwanCohort
+			? [
+					{
+						key: "taiwan",
+						label: "Dokumen Taiwan",
+						ids: taiwanDocs.map((d) => d.id),
+					},
+				]
+			: []),
+	].map((g) => {
+		const rows = g.ids
+			.map((id) => checkedById.get(id))
+			.filter((r): r is NonNullable<typeof r> => Boolean(r));
+		const done = rows.filter((r) => r.checked).length;
+		const missing = rows.filter((r) => !r.checked).map((r) => r.label);
+		return {
+			key: g.key,
+			label: g.label,
+			ok: rows.length > 0 && done === rows.length,
+			detail:
+				rows.length === 1
+					? rows[0].checked
+						? "Terpenuhi"
+						: "Belum terpenuhi"
+					: missing.length === 0
+						? `${done}/${rows.length} terpenuhi`
+						: `${done}/${rows.length} terpenuhi · belum: ${missing.slice(0, 2).join(", ")}${missing.length > 2 ? ` +${missing.length - 2}` : ""}`,
+		};
+	});
+
+	const requirementList = accReq
+		? accReq.items.map((i) => ({
+				key: i.key,
+				label: i.auto ? i.label : `${i.label} (dicek Akademik)`,
+				ok: i.met,
+				detail: i.detail ?? (i.met ? "Terpenuhi" : "Belum terpenuhi"),
+			}))
+		: requirementGroups;
+
+	const isAcc = Boolean(acadState?.isAcc);
+	const accByName = acadState?.accBy?.fullName || "Admin Akademik";
+	const accButton = (extraClass = "") => (
+		<Button
+			onClick={handleAcc}
+			disabled={!isReadyForProcess || isSavingNotes}
+			className={`h-11 bg-[#0517B0] hover:bg-blue-800 text-white text-sm font-semibold ${extraClass}`}
+		>
+			{isSavingNotes
+				? "Memproses..."
+				: isReadyForProcess
+					? "Beri ACC Akademik"
+					: `${totalCount - completedCount} syarat belum selesai`}
+		</Button>
+	);
+
+	// Ponsel: titik status (hemat ruang); tablet/desktop: lencana teks
+	const tabBadge = (ok: boolean, text: string) => (
+		<>
+			<span
+				aria-hidden="true"
+				className={`size-2 shrink-0 rounded-full sm:hidden ${ok ? "bg-emerald-500" : "bg-amber-500"}`}
+			/>
+			<span
+				aria-hidden="true"
+				className={`hidden sm:inline-flex ml-0.5 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${ok ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}
+			>
+				{text}
+			</span>
+			<span className="sr-only">
+				{ok ? "(lengkap)" : `(belum lengkap: ${text})`}
+			</span>
+		</>
+	);
+
+	const tabClass =
+		"min-h-11 h-auto shrink-0 xl:flex-1 xl:min-w-fit gap-1.5 whitespace-nowrap rounded-lg border border-transparent px-3.5 sm:px-4 py-2 text-center text-[13px] sm:text-sm font-semibold text-slate-600 hover:bg-white/70 hover:text-slate-900 data-active:border-slate-200 data-active:bg-white data-active:text-[#0517B0] data-active:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40";
+
+	const refreshAssessment = async () => {
+		try {
+			const res = await fetch(
+				`${API_URL}/students/${studentId}/departure-assessment`,
+				{ headers: { Authorization: `Bearer ${getToken()}` } },
+			);
+			if (res.ok) {
+				const json = await res.json();
+				setAssessment(json.data?.assessment ?? null);
+			}
+		} catch (_) {}
+	};
+
 	return (
 		<div className="space-y-6">
-			<div>
-				<PanelHeader
-					icon={<GraduationCap className="w-5 h-5 text-[#0517B0]" />}
-					title="Akademik — Kepatuhan Akademik"
-					subtitle="Dikelola oleh: Admin Akademik"
-					progressTag={
-						<span className="text-xs font-bold text-slate-700 bg-slate-200/70 px-2.5 py-0.5 rounded-full border border-slate-300/40">
-							Progres: {completedCount}/{checklist.length}
-						</span>
-					}
-					actions={
-						isSuperadmin && !isAkademikAdmin ? (
-							<Badge
-								variant="outline"
-								className="text-slate-400 border-slate-300"
-							>
-								Mode Lihat Saja
-							</Badge>
-						) : undefined
-					}
-					badge={
-						<PanelStatusBadge
-							isAcc={acadState?.isAcc}
-							completed={completedCount}
-							total={checklist.length}
-							size="lg"
-						/>
-					}
-				/>
+			{/* Ringkasan: syarat ACC (rincian bisa dilipat) + satu aksi utama */}
+			<section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+				<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+					<div className="min-w-0 flex-1">
+						<h2 className="flex flex-wrap items-center gap-2 text-base font-bold text-slate-900">
+							Syarat ACC Akademik
+							<span className="text-sm font-semibold tabular-nums text-slate-500">
+								{completedCount}/{totalCount}
+							</span>
+							{isSuperadmin && !isAkademikAdmin && (
+								<Badge
+									variant="outline"
+									className="text-slate-500 border-slate-300"
+								>
+									Mode Lihat Saja
+								</Badge>
+							)}
+						</h2>
+						<p className="mt-0.5 text-sm text-slate-700">
+							{isAcc ? (
+								<>
+									<span className="font-semibold text-emerald-700">
+										Sudah ACC
+									</span>{" "}
+									oleh {accByName}
+									{acadState?.accAt
+										? ` · ${formatDeviceDateTime(acadState.accAt)}`
+										: ""}
+								</>
+							) : isReadyForProcess ? (
+								"Semua syarat terpenuhi. Siap diberi ACC."
+							) : (
+								`ACC bisa diberikan setelah semua syarat akademik terpenuhi (${totalCount - completedCount} butir belum selesai).`
+							)}
+						</p>
+						<div
+							role="progressbar"
+							aria-valuemin={0}
+							aria-valuemax={totalCount}
+							aria-valuenow={completedCount}
+							aria-label={`${completedCount} dari ${totalCount} syarat terpenuhi`}
+							className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100"
+						>
+							<div
+								className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+								style={{
+									width: `${totalCount > 0 ? (completedCount / totalCount) * 100 : 0}%`,
+								}}
+							/>
+						</div>
+						<button
+							type="button"
+							aria-expanded={showRequirements}
+							aria-controls="syarat-acc-list"
+							onClick={() => setShowRequirements((v) => !v)}
+							className="-ml-2 mt-1 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-[#0517B0] hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40"
+						>
+							{showRequirements ? "Sembunyikan rincian" : "Lihat rincian"}
+							<ChevronDown
+								aria-hidden="true"
+								className={`size-4 transition-transform ${showRequirements ? "rotate-180" : ""}`}
+							/>
+						</button>
+					</div>
 
-				{/* TABS NAVIGATION */}
-				<div className="flex space-x-2 border-b border-slate-200 mb-6 overflow-x-auto">
-					<button
-						onClick={() => setActiveTab("data-mahasiswa")}
-						className={`px-4 py-2 font-medium text-sm whitespace-nowrap ${activeTab === "data-mahasiswa" ? "border-b-2 border-[#0517B0] text-[#0517B0]" : "text-slate-500 hover:text-slate-700"}`}
-					>
-						Data Mahasiswa (Status & PA)
-					</button>
-					<button
-						onClick={() => setActiveTab("dokumen")}
-						className={`px-4 py-2 font-medium text-sm whitespace-nowrap ${activeTab === "dokumen" ? "border-b-2 border-[#0517B0] text-[#0517B0]" : "text-slate-500 hover:text-slate-700"}`}
-					>
-						Manajemen Mahasiswa
-					</button>
-					<button
-						onClick={() => setActiveTab("nilai-khs")}
-						className={`px-4 py-2 font-medium text-sm whitespace-nowrap flex items-center gap-1.5 ${activeTab === "nilai-khs" ? "border-b-2 border-[#0517B0] text-[#0517B0]" : "text-slate-500 hover:text-slate-700"}`}
-					>
-						<GraduationCap className="w-4 h-4 text-[#0517B0]" />
-						Nilai Mahasiswa
-					</button>
-					<button
-						onClick={() => setActiveTab("kehadiran")}
-						className={`px-4 py-2 font-medium text-sm whitespace-nowrap ${activeTab === "kehadiran" ? "border-b-2 border-[#0517B0] text-[#0517B0]" : "text-slate-500 hover:text-slate-700"}`}
-					>
-						Manajemen Kehadiran
-					</button>
-
-					<button
-						onClick={() => setActiveTab("assessment")}
-						className={`px-4 py-2 font-medium text-sm whitespace-nowrap ${activeTab === "assessment" ? "border-b-2 border-[#0517B0] text-[#0517B0]" : "text-slate-500 hover:text-slate-700"}`}
-					>
-						Assessment Pra-keberangkatan
-					</button>
+					{canEdit &&
+						(isAcc ? (
+							<AlertDialog>
+								<AlertDialogTrigger
+									render={
+										<Button
+											variant="outline"
+											disabled={isSavingNotes}
+											className="h-11 border-slate-200 text-slate-700 text-sm font-semibold"
+										/>
+									}
+								>
+									Batalkan ACC
+								</AlertDialogTrigger>
+								<AlertDialogContent>
+									<AlertDialogHeader>
+										<AlertDialogTitle>
+											Konfirmasi Pembatalan ACC Akademik
+										</AlertDialogTitle>
+										<AlertDialogDescription>
+											Apakah Anda yakin ingin membatalkan status ACC untuk panel
+											Akademik ini? Status mahasiswa akan kembali ke tahap
+											proses.
+										</AlertDialogDescription>
+									</AlertDialogHeader>
+									<div className="flex justify-end gap-2">
+										<AlertDialogCancel>Batal</AlertDialogCancel>
+										<AlertDialogAction onClick={handleCancelAcc}>
+											Ya, batalkan ACC
+										</AlertDialogAction>
+									</div>
+								</AlertDialogContent>
+							</AlertDialog>
+						) : (
+							<div className="hidden sm:block shrink-0">{accButton()}</div>
+						))}
 				</div>
 
-				{activeTab === "data-mahasiswa" && (
-					<div className="space-y-6">
-						<TabDataMahasiswa
-							studentId={studentId}
-							studentData={studentData}
-							canEdit={canEdit}
-							onUpdate={onUpdate}
-						/>
-					</div>
+				{showRequirements && (
+					<ul
+						id="syarat-acc-list"
+						className="mt-3 divide-y divide-slate-100 border-t border-slate-100"
+					>
+						{requirementList.map((r) => (
+							<li key={r.key} className="flex items-start gap-3 py-3">
+								<span
+									aria-hidden="true"
+									className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${r.ok ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}
+								>
+									{r.ok ? "✓" : "!"}
+								</span>
+								<span className="min-w-0">
+									<span className="block text-sm font-semibold text-slate-900">
+										{r.label}
+										<span className="sr-only">
+											{r.ok ? " (lengkap)" : " (belum lengkap)"}
+										</span>
+									</span>
+									<span className="block text-xs text-slate-600">
+										{r.detail}
+									</span>
+								</span>
+							</li>
+						))}
+					</ul>
 				)}
+			</section>
 
-				{activeTab === "dokumen" && (
-					<div className="space-y-6">
-						<TabManajemenMahasiswa
-							studentId={studentId}
-							canEdit={canEdit}
-							acadState={acadState}
-							onRefresh={handleRefreshAcademic}
-						/>
-					</div>
-				)}
+			{/* Sub-tab bergaya tombol segmen */}
+			<Tabs
+				value={activeTab}
+				onValueChange={setActiveTab}
+				className="w-full space-y-6"
+			>
+				<TabsList
+					ref={tabsListRef}
+					className="relative flex h-auto w-full justify-start gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-slate-100 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+				>
+					<TabsTrigger value="data-mahasiswa" className={tabClass}>
+						<span className="lg:hidden">Data</span>
+						<span className="hidden lg:inline">Data Mahasiswa</span>
+					</TabsTrigger>
+					<TabsTrigger value="dokumen" className={tabClass}>
+						<span className="lg:hidden">Manajemen</span>
+						<span className="hidden lg:inline">Manajemen Mahasiswa</span>
+					</TabsTrigger>
+					<TabsTrigger value="nilai-khs" className={tabClass}>
+						<span className="lg:hidden">Nilai</span>
+						<span className="hidden lg:inline">Nilai Mahasiswa</span>
+						{tabBadge(
+							Boolean(acadState?.utsPassed && acadState?.uasPassed),
+							acadState?.utsPassed && acadState?.uasPassed ? "✓" : "Belum",
+						)}
+					</TabsTrigger>
+					<TabsTrigger value="kehadiran" className={tabClass}>
+						<span className="lg:hidden">Kehadiran</span>
+						<span className="hidden lg:inline">Manajemen Kehadiran</span>
+					</TabsTrigger>
+					<TabsTrigger value="assessment" className={tabClass}>
+						<span className="lg:hidden">Asesmen</span>
+						<span className="hidden lg:inline">Asesmen Pra-keberangkatan</span>
+						{tabBadge(
+							Boolean(acadState?.assessmentCompleted),
+							acadState?.assessmentCompleted ? "✓" : "Belum",
+						)}
+					</TabsTrigger>
+				</TabsList>
 
-				{activeTab === "nilai-khs" && (
-					<div className="space-y-6">
-						<TabNilaiKhs
-							studentId={studentId}
-							canEdit={canEdit}
-							studentData={studentData}
-							acadState={acadState}
-							onRefresh={handleRefreshAcademic}
-						/>
-					</div>
-				)}
+				<TabsContent value="data-mahasiswa">
+					<TabDataMahasiswa
+						studentId={studentId}
+						studentData={studentData}
+						canEdit={canEdit}
+						onUpdate={onUpdate}
+					/>
+				</TabsContent>
 
-				{activeTab === "kehadiran" && (
-					<div className="space-y-6">
-						<KehadiranPanel studentId={studentId} hideHeader={true} />
-					</div>
-				)}
+				<TabsContent value="dokumen">
+					<TabManajemenMahasiswa
+						studentId={studentId}
+						canEdit={canEdit}
+						acadState={acadState}
+						onRefresh={handleRefreshAcademic}
+					/>
+				</TabsContent>
 
-				{activeTab === "assessment" && (
-					<div className="mt-2 space-y-4">
-						<div className="flex items-center justify-between">
-							<h3 className="text-lg font-bold text-slate-800 border-l-4 border-[#0517B0] pl-3">
-								Assessment Pra-keberangkatan
-							</h3>
-						</div>
-						<AssessmentFormCard
-							studentId={studentId}
-							assessment={assessment}
-							canEdit={canEdit}
-							token={token}
-							onRefresh={async () => {
-								try {
-									const res = await fetch(
-										`${API_URL}/students/${studentId}/departure-assessment`,
-										{ headers: { Authorization: `Bearer ${getToken()}` } },
-									);
-									if (res.ok) {
-										const json = await res.json();
-										setAssessment(json.data?.assessment ?? null);
-									}
-								} catch (_) {}
-							}}
-						/>
-					</div>
-				)}
+				<TabsContent value="nilai-khs">
+					<TabNilaiKhs
+						studentId={studentId}
+						canEdit={canEdit}
+						studentData={studentData}
+						acadState={acadState}
+						onRefresh={handleRefreshAcademic}
+					/>
+				</TabsContent>
 
-				{/* Status ACC Card (Persistent across all tabs) */}
-				<AccPanelStatusCard
-					isAcc={Boolean(acadState?.isAcc)}
-					accByUser={acadState?.accBy?.fullName || "Admin Akademik"}
-					accAt={acadState?.accAt}
-					isReadyForAcc={isReadyForProcess}
-					title="ACC Akademik"
-					pendingTitle={
-						isReadyForProcess
-							? "Menunggu ACC Akademik"
-							: `Menunggu ACC Akademik (${checklist.length - completedCount} item belum selesai)`
-					}
-					pendingDescription="Diharapkan semua persyaratan akademik dan kelengkapan nilai/absensi terpenuhi sebelum memberikan ACC."
-					readyDescription="Seluruh persyaratan akademik telah valid dan tuntas. Anda dapat memberikan persetujuan ACC resmi sekarang."
-					canEdit={canEdit}
-					isSaving={isSavingNotes}
-					onAcc={handleAcc}
-					onCancelAcc={handleCancelAcc}
-					cancelDialogTitle="Konfirmasi Pembatalan ACC Akademik"
-					cancelDialogDescription="Apakah Anda yakin ingin membatalkan status ACC untuk panel Akademik ini? Status mahasiswa akan kembali ke tahap proses."
-					disabledReason="Selesaikan semua persyaratan akademik terlebih dahulu sebelum ACC"
-				/>
-			</div>
+				<TabsContent value="kehadiran">
+					<KehadiranPanel studentId={studentId} hideHeader={true} />
+				</TabsContent>
+
+				<TabsContent value="assessment">
+					<AssessmentFormCard
+						studentId={studentId}
+						assessment={assessment}
+						canEdit={canEdit}
+						token={token}
+						onRefresh={refreshAssessment}
+					/>
+				</TabsContent>
+			</Tabs>
+
+			{/* Ponsel: aksi utama menempel di bawah, dalam jangkauan ibu jari */}
+			{canEdit && !isAcc && (
+				<div className="sm:hidden sticky bottom-0 z-20 -mx-4 border-t border-slate-200 bg-white px-4 py-3">
+					{accButton("w-full")}
+				</div>
+			)}
 
 			<Dialog open={isDeleteDocOpen} onOpenChange={setIsDeleteDocOpen}>
 				<DialogContent>

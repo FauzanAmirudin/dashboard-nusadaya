@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { KopSurat } from "@/components/common/KopSurat";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/eden";
 
@@ -10,8 +11,7 @@ import { api } from "@/lib/eden";
  * Formulir Pendaftaran siap cetak (A4, maks. 2 lembar) untuk ditandatangani
  * mahasiswa & orang tua/wali, lalu diunggah kembali ke berkas "Formulir Masuk".
  *
- * shortcut: kop surat masih placeholder (logo + nama kampus dari sistem),
- * kapan di-upgrade: ganti blok <KopSurat /> setelah kop resmi diterima dari kampus.
+ * Kop memakai gambar resmi kampus (components/common/KopSurat).
  */
 
 type Row = [string, string | number | null | undefined];
@@ -25,29 +25,13 @@ const fmtDate = (v?: string | null) =>
 			})
 		: "";
 
-function KopSurat() {
-	return (
-		<header className="flex items-center gap-4 border-b-2 border-slate-900 pb-3">
-			<img src="/icon.svg" alt="" className="h-12 w-12 object-contain" />
-			<div>
-				<p className="text-[13pt] font-bold tracking-wide text-slate-900">
-					NUSADAYA ACADEMY
-				</p>
-				<p className="text-[9pt] text-slate-600">
-					Pendidikan Vokasi &amp; Magang Internasional
-				</p>
-			</div>
-		</header>
-	);
-}
-
 function Section({ title, rows }: { title: string; rows: Row[] }) {
 	return (
 		<section className="mt-4 break-inside-avoid">
 			<h2 className="mb-1.5 text-[10pt] font-bold uppercase tracking-wide text-slate-900">
 				{title}
 			</h2>
-			<table className="w-full border-collapse text-[9.5pt]">
+			<table className="table-zebra w-full border-collapse text-[9.5pt]">
 				<tbody>
 					{rows.map(([label, value], i) => (
 						<tr key={`${i}-${label}`} className="align-top">
@@ -152,11 +136,10 @@ export default function CetakFormulirPage() {
 			<p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 print:hidden">
 				Setelah ditandatangani mahasiswa dan orang tua/wali, unggah hasil
 				pindaiannya ke berkas <strong>Formulir Masuk</strong> di tab Dokumen.
-				Kop surat masih sementara dan akan diganti kop resmi kampus.
 			</p>
 
 			{/* Dokumen A4 */}
-			<article className="bg-white p-[12mm] text-slate-900 shadow-sm ring-1 ring-slate-200 print:p-0 print:shadow-none print:ring-0">
+			<article className="font-dokumen bg-white p-[12mm] text-slate-900 shadow-sm ring-1 ring-slate-200 print:p-0 print:shadow-none print:ring-0">
 				<KopSurat />
 
 				<h1 className="mt-4 text-center text-[12pt] font-bold uppercase">

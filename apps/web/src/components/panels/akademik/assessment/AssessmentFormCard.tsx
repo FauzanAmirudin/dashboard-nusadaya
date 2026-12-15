@@ -1,20 +1,6 @@
 "use client";
 
-import {
-	CheckCircle2,
-	Clock,
-	Edit2,
-	Eye,
-	FileText,
-	Loader2,
-	MessageSquarePlus,
-	Pencil,
-	Save,
-	StickyNote,
-	Trash2,
-	UploadCloud,
-	X,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -28,11 +14,11 @@ import {
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { API_URL, getToken } from "@/lib/eden";
+import { cn } from "@/lib/utils";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -77,17 +63,13 @@ function formatFileSize(bytes: number): string {
 	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function getGrade(score: number): {
-	letter: string;
-	color: string;
-	bg: string;
-} {
-	if (score >= 90) return { letter: "A", color: "#059669", bg: "#d1fae5" };
-	if (score >= 80) return { letter: "B+", color: "#0517B0", bg: "#dbeafe" };
-	if (score >= 70) return { letter: "B", color: "#2563eb", bg: "#eff6ff" };
-	if (score >= 60) return { letter: "C+", color: "#d97706", bg: "#fef3c7" };
-	if (score >= 50) return { letter: "C", color: "#ea580c", bg: "#ffedd5" };
-	return { letter: "D", color: "#dc2626", bg: "#fee2e2" };
+function getGradeLetter(score: number): string {
+	if (score >= 90) return "A";
+	if (score >= 80) return "B+";
+	if (score >= 70) return "B";
+	if (score >= 60) return "C+";
+	if (score >= 50) return "C";
+	return "D";
 }
 
 function formatDateTime(dateStr: string): string {
@@ -120,7 +102,20 @@ function getRelativeTime(dateStr: string): string {
 	}
 }
 
-// ── Sub-component: Score Card ─────────────────────────────────────────────────
+const STATUS_LABEL: Record<AssessmentRecord["status"], string> = {
+	belum_dimulai: "Belum dimulai",
+	nilai_diisi: "Nilai diisi",
+	pdf_diunggah: "PDF diunggah",
+	selesai: "Selesai",
+};
+
+const primaryButton = "h-11 bg-[#0517B0] px-5 text-white hover:bg-[#0517B0]/90";
+const textButton =
+	"inline-flex min-h-11 items-center rounded-md text-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[#0517B0]/30 disabled:opacity-50 sm:min-h-0";
+const sectionClass = "border-t border-slate-100 p-4 sm:p-6";
+const sectionTitle = "text-sm font-semibold text-slate-900";
+
+// ── Sub-component: Nilai ──────────────────────────────────────────────────────
 
 function ScoreCard({
 	studentId,
@@ -143,7 +138,6 @@ function ScoreCard({
 
 	const hasScore =
 		assessment?.score !== null && assessment?.score !== undefined;
-	const grade = hasScore ? getGrade(assessment!.score!) : null;
 
 	const handleSave = async () => {
 		if (scoreInput === "") {
@@ -175,193 +169,129 @@ function ScoreCard({
 		}
 	};
 
+	const showForm = isEditing || (!hasScore && canEdit);
+
 	return (
-		<Card className="bg-white border-slate-200 shadow-sm h-full">
-			<CardHeader className="pb-3 border-b border-slate-100">
-				<CardTitle className="text-sm font-semibold text-slate-700">
-					Nilai Assessment
-				</CardTitle>
-			</CardHeader>
-			<CardContent className="p-5 flex flex-col gap-4">
-				{/* Score display */}
-				{hasScore && !isEditing ? (
-					<div className="flex items-center gap-4">
-						{/* Circle score */}
-						<div
-							className="w-20 h-20 rounded-full flex flex-col items-center justify-center shrink-0 border-4"
-							style={{
-								borderColor: grade!.color,
-								backgroundColor: grade!.bg,
-							}}
-						>
-							<span
-								className="text-2xl font-black leading-none"
-								style={{ color: grade!.color }}
-							>
-								{assessment!.score}
-							</span>
-							<span className="text-[10px] font-medium text-slate-500 mt-0.5">
-								/ 100
-							</span>
-						</div>
-						<div>
-							<div
-								className="text-4xl font-black leading-none mb-1"
-								style={{ color: grade!.color }}
-							>
-								{grade!.letter}
-							</div>
-							<p className="text-xs text-slate-500">Nilai final</p>
-							{canEdit && (
-								<button
-									type="button"
-									onClick={() => setIsEditing(true)}
-									className="mt-2 text-xs text-[#0517B0] hover:underline font-medium"
-								>
-									Edit nilai
-								</button>
+		<div className={sectionClass}>
+			<div className="flex items-baseline justify-between gap-4">
+				<h3 className={sectionTitle}>Nilai</h3>
+				{hasScore && !isEditing && canEdit && (
+					<button
+						type="button"
+						onClick={() => setIsEditing(true)}
+						className={cn(textButton, "text-[#0517B0]")}
+					>
+						Ubah nilai
+					</button>
+				)}
+			</div>
+
+			{hasScore && !isEditing && (
+				<p className="mt-2 tabular-nums">
+					<span className="text-3xl font-semibold text-slate-900">
+						{assessment!.score}
+					</span>
+					<span className="text-sm text-slate-500"> /100</span>
+					<span className="ml-3 text-lg font-medium text-slate-700">
+						{getGradeLetter(assessment!.score!)}
+					</span>
+				</p>
+			)}
+
+			{!hasScore && !showForm && (
+				<p className="mt-2 text-sm text-slate-500">Belum ada nilai.</p>
+			)}
+
+			{showForm && (
+				<div className="mt-3 space-y-2">
+					<Label
+						htmlFor={`score-${studentId}`}
+						className="text-sm font-medium text-slate-700"
+					>
+						Nilai (0–100)
+					</Label>
+					<div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+						<div className="flex items-center gap-3">
+							<Input
+								id={`score-${studentId}`}
+								type="text"
+								inputMode="numeric"
+								maxLength={3}
+								placeholder="Contoh: 85"
+								value={scoreInput}
+								className="h-11 w-full text-base sm:w-36"
+								onKeyDown={(e) => {
+									if (
+										e.key === "-" ||
+										e.key === "+" ||
+										e.key === "e" ||
+										e.key === "E" ||
+										e.key === "." ||
+										e.key === ","
+									) {
+										e.preventDefault();
+										toast.warning(
+											"Hanya angka bulat 0 - 100 yang diperbolehkan",
+										);
+									}
+								}}
+								onChange={(e) => {
+									const raw = e.target.value;
+									const digitsOnly = raw.replace(/[^0-9]/g, "");
+									if (raw !== digitsOnly && /[^0-9]/.test(raw)) {
+										toast.warning("Hanya angka bulat yang diperbolehkan");
+									}
+									if (digitsOnly === "") {
+										setScoreInput("");
+										return;
+									}
+									const num = parseInt(digitsOnly, 10);
+									if (num > 100) {
+										toast.warning("Nilai assessment maksimal adalah 100");
+										setScoreInput("100");
+									} else {
+										setScoreInput(String(num));
+									}
+								}}
+							/>
+							{scoreInput !== "" && (
+								<span className="shrink-0 text-sm text-slate-500">
+									Huruf:{" "}
+									<span className="font-medium text-slate-900">
+										{getGradeLetter(Number(scoreInput))}
+									</span>
+								</span>
 							)}
 						</div>
+						<div className="grid grid-cols-2 gap-2 sm:flex">
+							{isEditing && (
+								<Button
+									variant="outline"
+									onClick={() => {
+										setIsEditing(false);
+										setScoreInput(String(assessment?.score ?? ""));
+									}}
+									className="h-11"
+								>
+									Batal
+								</Button>
+							)}
+							<Button
+								onClick={handleSave}
+								disabled={isSaving || scoreInput === ""}
+								className={cn(primaryButton, !isEditing && "col-span-2")}
+							>
+								{isSaving ? "Menyimpan…" : "Simpan nilai"}
+							</Button>
+						</div>
 					</div>
-				) : (
-					<div className="flex flex-col gap-3">
-						{!hasScore && !isEditing && (
-							<div className="flex items-center gap-3 py-4 text-slate-400">
-								<div className="w-16 h-16 rounded-full border-2 border-dashed border-slate-200 flex items-center justify-center">
-									<span className="text-xl font-bold text-slate-300">?</span>
-								</div>
-								<div>
-									<p className="text-sm font-medium text-slate-500">
-										Belum ada nilai
-									</p>
-									<p className="text-xs text-slate-400 mt-0.5">
-										Isi nilai untuk memulai
-									</p>
-								</div>
-							</div>
-						)}
-
-						{(isEditing || (!hasScore && canEdit)) && (
-							<>
-								<div className="space-y-1.5">
-									<Label
-										htmlFor={`score-${studentId}`}
-										className="text-xs font-medium text-slate-600"
-									>
-										Nilai (0 – 100)
-									</Label>
-									<Input
-										id={`score-${studentId}`}
-										type="text"
-										inputMode="numeric"
-										maxLength={3}
-										placeholder="Contoh: 85"
-										value={scoreInput}
-										className="w-36 h-9"
-										onKeyDown={(e) => {
-											if (
-												e.key === "-" ||
-												e.key === "+" ||
-												e.key === "e" ||
-												e.key === "E" ||
-												e.key === "." ||
-												e.key === ","
-											) {
-												e.preventDefault();
-												toast.warning(
-													"Hanya angka bulat 0 - 100 yang diperbolehkan",
-												);
-											}
-										}}
-										onChange={(e) => {
-											const raw = e.target.value;
-											const digitsOnly = raw.replace(/[^0-9]/g, "");
-											if (raw !== digitsOnly && /[^0-9]/.test(raw)) {
-												toast.warning("Hanya angka bulat yang diperbolehkan");
-											}
-											if (digitsOnly === "") {
-												setScoreInput("");
-												return;
-											}
-											const num = parseInt(digitsOnly, 10);
-											if (num > 100) {
-												toast.warning("Nilai assessment maksimal adalah 100");
-												setScoreInput("100");
-											} else {
-												setScoreInput(String(num));
-											}
-										}}
-									/>
-								</div>
-								<div className="flex gap-2">
-									<Button
-										size="sm"
-										onClick={handleSave}
-										disabled={isSaving || scoreInput === ""}
-										className="text-white hover:bg-blue-800 h-8 text-xs gap-1.5"
-										style={{ backgroundColor: "#0517B0" }}
-									>
-										{isSaving ? (
-											<Loader2 className="w-3.5 h-3.5 animate-spin" />
-										) : (
-											<Save className="w-3.5 h-3.5" />
-										)}
-										Simpan
-									</Button>
-									{isEditing && (
-										<Button
-											size="sm"
-											variant="outline"
-											onClick={() => {
-												setIsEditing(false);
-												setScoreInput(String(assessment?.score ?? ""));
-											}}
-											className="h-8 text-xs"
-										>
-											Batal
-										</Button>
-									)}
-								</div>
-							</>
-						)}
-					</div>
-				)}
-
-				{/* Score preview saat sedang edit */}
-				{isEditing && scoreInput !== "" && (
-					<div className="flex items-center gap-3 pt-2 border-t border-slate-100">
-						{(() => {
-							const g = getGrade(Number(scoreInput));
-							return (
-								<>
-									<div
-										className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold border-2"
-										style={{
-											borderColor: g.color,
-											backgroundColor: g.bg,
-											color: g.color,
-										}}
-									>
-										{scoreInput}
-									</div>
-									<span
-										className="text-2xl font-black"
-										style={{ color: g.color }}
-									>
-										{g.letter}
-									</span>
-									<span className="text-xs text-slate-400">Pratinjau</span>
-								</>
-							);
-						})()}
-					</div>
-				)}
-			</CardContent>
-		</Card>
+				</div>
+			)}
+		</div>
 	);
 }
 
-// ── Sub-component: PDF Card ───────────────────────────────────────────────────
+// ── Sub-component: Dokumen hasil ──────────────────────────────────────────────
 
 function PdfCard({
 	studentId,
@@ -452,130 +382,86 @@ function PdfCard({
 
 	return (
 		<>
-			<Card className="bg-white border-slate-200 shadow-sm h-full">
-				<CardHeader className="pb-3 border-b border-slate-100">
-					<CardTitle className="text-sm font-semibold text-slate-700">
-						Dokumen Hasil Assessment
-					</CardTitle>
-				</CardHeader>
-				<CardContent className="p-5 flex flex-col gap-4">
-					{hasFile ? (
-						<>
-							{/* File info card */}
-							<div className="flex items-center gap-3 p-4 bg-blue-50/60 border border-blue-100 rounded-lg">
-								<div className="w-10 h-10 rounded-lg bg-[#0517B0]/10 flex items-center justify-center shrink-0">
-									<FileText className="w-5 h-5 text-[#0517B0]" />
-								</div>
-								<div className="flex-1 min-w-0">
-									<p className="text-sm font-semibold text-slate-800 truncate">
-										{assessment!.resultFileName ?? "hasil_assessment.pdf"}
-									</p>
-									<div className="flex items-center gap-2 mt-0.5">
-										{assessment!.resultFileSize != null && (
-											<span className="text-xs text-slate-500">
-												{formatFileSize(assessment!.resultFileSize)}
-											</span>
-										)}
-										<span className="flex items-center gap-1 text-xs text-emerald-600 font-medium">
-											<CheckCircle2 className="w-3 h-3" />
-											Tersimpan
-										</span>
-									</div>
-								</div>
-							</div>
+			<div className={sectionClass}>
+				<h3 className={sectionTitle}>Dokumen hasil</h3>
 
-							{/* Action buttons */}
-							<div className="flex flex-wrap gap-2">
-								<Button
-									variant="outline"
-									size="sm"
-									onClick={handleReview}
-									className="h-9 gap-1.5 text-xs border-[#0517B0]/20 text-[#0517B0] hover:bg-[#0517B0]/5"
-								>
-									<Eye className="w-3.5 h-3.5" />
-									Review PDF
-								</Button>
-								{canEdit && (
-									<>
-										<Button
-											variant="outline"
-											size="sm"
-											onClick={() => fileInputRef.current?.click()}
-											disabled={isUploading}
-											className="h-9 gap-1.5 text-xs"
-										>
-											{isUploading ? (
-												<Loader2 className="w-3.5 h-3.5 animate-spin" />
-											) : (
-												<UploadCloud className="w-3.5 h-3.5" />
-											)}
-											Ganti File
-										</Button>
-										<Button
-											variant="outline"
-											size="sm"
-											onClick={() => setShowDeleteDialog(true)}
-											disabled={isDeleting}
-											className="h-9 w-9 p-0 text-rose-500 hover:bg-rose-50 border-rose-200"
-										>
-											<Trash2 className="w-3.5 h-3.5" />
-										</Button>
-									</>
-								)}
-							</div>
-						</>
-					) : (
-						<div className="flex flex-col items-center justify-center py-6 gap-3">
-							<div className="w-14 h-14 rounded-full bg-slate-100 flex items-center justify-center">
-								<FileText className="w-7 h-7 text-slate-300" />
-							</div>
-							<div className="text-center">
-								<p className="text-sm font-medium text-slate-500">
-									Belum ada dokumen
-								</p>
-								<p className="text-xs text-slate-400 mt-0.5">
-									Unggah file PDF hasil assessment
-								</p>
-							</div>
+				{hasFile ? (
+					<>
+						<p className="mt-2 min-w-0 text-sm">
+							<span className="block truncate font-medium text-slate-900">
+								{assessment!.resultFileName ?? "hasil_assessment.pdf"}
+							</span>
+							{assessment!.resultFileSize != null && (
+								<span className="text-slate-500">
+									{formatFileSize(assessment!.resultFileSize)}
+								</span>
+							)}
+						</p>
+						<div className="mt-2 flex flex-wrap items-center gap-x-5">
+							<button
+								type="button"
+								onClick={handleReview}
+								className={cn(textButton, "text-[#0517B0]")}
+							>
+								Lihat PDF
+							</button>
 							{canEdit && (
-								<button
-									type="button"
-									onClick={() => fileInputRef.current?.click()}
-									className="flex items-center gap-2 px-4 py-2.5 border border-dashed border-slate-300 rounded-lg text-sm text-slate-500 hover:border-[#0517B0] hover:text-[#0517B0] hover:bg-[#0517B0]/5 transition-colors"
-								>
-									{isUploading ? (
-										<Loader2 className="w-4 h-4 animate-spin" />
-									) : (
-										<UploadCloud className="w-4 h-4" />
-									)}
-									{isUploading
-										? "Mengunggah..."
-										: "Pilih file PDF (maks. 10MB)"}
-								</button>
+								<>
+									<button
+										type="button"
+										onClick={() => fileInputRef.current?.click()}
+										disabled={isUploading}
+										className={cn(textButton, "text-slate-700")}
+									>
+										{isUploading ? "Mengunggah…" : "Ganti file"}
+									</button>
+									<button
+										type="button"
+										onClick={() => setShowDeleteDialog(true)}
+										disabled={isDeleting}
+										className={cn(textButton, "text-rose-700")}
+									>
+										Hapus
+									</button>
+								</>
 							)}
 						</div>
-					)}
+					</>
+				) : (
+					<div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+						<p className="text-sm text-slate-500">
+							Belum ada dokumen. Unggah PDF hasil asesmen, maksimal 10 MB.
+						</p>
+						{canEdit && (
+							<Button
+								variant="outline"
+								onClick={() => fileInputRef.current?.click()}
+								disabled={isUploading}
+								className="h-11 w-full sm:w-auto"
+							>
+								{isUploading ? "Mengunggah…" : "Unggah PDF"}
+							</Button>
+						)}
+					</div>
+				)}
 
-					{/* Hidden file input */}
-					<input
-						ref={fileInputRef}
-						type="file"
-						accept=".pdf,application/pdf"
-						className="hidden"
-						onChange={handleUpload}
-						disabled={isUploading}
-					/>
-				</CardContent>
-			</Card>
+				<input
+					ref={fileInputRef}
+					type="file"
+					accept=".pdf,application/pdf"
+					className="hidden"
+					onChange={handleUpload}
+					disabled={isUploading}
+				/>
+			</div>
 
-			{/* Delete Confirm Dialog */}
 			<AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle>Hapus Dokumen Hasil?</AlertDialogTitle>
+						<AlertDialogTitle>Hapus dokumen hasil?</AlertDialogTitle>
 						<AlertDialogDescription>
-							File PDF hasil assessment akan dihapus secara permanen dan tidak
-							dapat dipulihkan.
+							File PDF hasil asesmen akan dihapus permanen dan tidak bisa
+							dipulihkan.
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
@@ -583,12 +469,10 @@ function PdfCard({
 						<AlertDialogAction
 							onClick={handleDelete}
 							disabled={isDeleting}
-							className="bg-rose-600 hover:bg-rose-700 text-white"
+							className="bg-rose-600 text-white hover:bg-rose-700"
 						>
-							{isDeleting && (
-								<Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-							)}
-							Hapus Permanen
+							{isDeleting && <Loader2 className="mr-1.5 size-4 animate-spin" />}
+							Hapus permanen
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>
@@ -597,7 +481,7 @@ function PdfCard({
 	);
 }
 
-// ── Sub-component: Notes Section ──────────────────────────────────────────────
+// ── Sub-component: Catatan ────────────────────────────────────────────────────
 
 function NotesSection({
 	studentId,
@@ -740,248 +624,158 @@ function NotesSection({
 
 	return (
 		<>
-			<Card className="bg-white border-slate-200 shadow-sm">
-				<CardHeader className="pb-3 border-b border-slate-100">
-					<div className="flex items-center justify-between">
-						<CardTitle className="text-sm font-semibold text-slate-700 flex items-center gap-2">
-							<span className="w-5 h-5 rounded bg-amber-500/10 flex items-center justify-center shrink-0">
-								<StickyNote className="w-3 h-3 text-amber-600" />
-							</span>
-							Catatan
-							<span className="text-xs font-normal text-slate-400">
-								(opsional)
-							</span>
-							{notes.length > 0 && (
-								<span className="ml-1 inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-100 text-amber-700 text-[10px] font-bold">
-									{notes.length}
-								</span>
-							)}
-						</CardTitle>
-						{canEdit && !showAddForm && (
-							<Button
-								size="sm"
-								variant="outline"
-								onClick={() => setShowAddForm(true)}
-								className="h-7 text-xs gap-1.5 border-amber-200 text-amber-700 hover:bg-amber-50"
-							>
-								<MessageSquarePlus className="w-3.5 h-3.5" />
-								Tambah Catatan
-							</Button>
-						)}
-					</div>
-				</CardHeader>
-
-				<CardContent className="p-5 space-y-4">
-					{/* Add form */}
-					{canEdit && showAddForm && (
-						<div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-3">
-							<div className="flex items-center gap-2 text-xs font-semibold text-amber-700">
-								<Pencil className="w-3.5 h-3.5" />
-								Catatan baru
-							</div>
-							<Textarea
-								placeholder="Tuliskan catatan assessment, misalnya: kondisi khusus, rekomendasi tindak lanjut, dsb."
-								value={newContent}
-								onChange={(e) => setNewContent(e.target.value)}
-								rows={3}
-								className="resize-none text-sm bg-white border-amber-200 focus-visible:ring-amber-400/30"
-								autoFocus
-							/>
-							<div className="flex items-center justify-between gap-2">
-								<p className="text-[11px] text-slate-400">
-									{newContent.length} karakter
-								</p>
-								<div className="flex gap-2">
-									<Button
-										size="sm"
-										variant="outline"
-										onClick={() => {
-											setShowAddForm(false);
-											setNewContent("");
-										}}
-										className="h-8 text-xs gap-1"
-									>
-										<X className="w-3.5 h-3.5" />
-										Batal
-									</Button>
-									<Button
-										size="sm"
-										onClick={handleAdd}
-										disabled={isAdding || !newContent.trim()}
-										className="h-8 text-xs gap-1.5 text-white"
-										style={{ backgroundColor: "#d97706" }}
-									>
-										{isAdding ? (
-											<Loader2 className="w-3.5 h-3.5 animate-spin" />
-										) : (
-											<Save className="w-3.5 h-3.5" />
-										)}
-										Simpan
-									</Button>
-								</div>
-							</div>
-						</div>
-					)}
-
-					{/* Notes list */}
-					{isLoadingNotes ? (
-						<div className="flex items-center justify-center py-8 gap-2 text-slate-400">
-							<Loader2 className="w-4 h-4 animate-spin" />
-							<span className="text-sm">Memuat catatan...</span>
-						</div>
-					) : notes.length === 0 ? (
-						<div className="flex flex-col items-center justify-center py-8 gap-2 text-center">
-							<div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center">
-								<StickyNote className="w-5 h-5 text-slate-300" />
-							</div>
-							<p className="text-sm text-slate-500 font-medium">
-								Belum ada catatan
-							</p>
-							<p className="text-xs text-slate-400">
-								{canEdit
-									? 'Klik "Tambah Catatan" untuk menambahkan catatan pertama'
-									: "Tidak ada catatan untuk assessment ini"}
-							</p>
-						</div>
-					) : (
-						<div className="space-y-3">
-							{notes.map((note, index) => (
-								<div
-									key={note.id}
-									className="group relative rounded-xl border border-slate-100 bg-slate-50/60 hover:bg-white hover:border-slate-200 hover:shadow-sm transition-all duration-150"
-								>
-									{/* Left accent bar */}
-									<div
-										className="absolute left-0 top-3 bottom-3 w-0.5 rounded-full"
-										style={{
-											backgroundColor: index % 2 === 0 ? "#0517B0" : "#d97706",
-											left: "12px",
-										}}
-									/>
-
-									{editingId === note.id ? (
-										/* Edit mode */
-										<div className="p-4 pl-6 space-y-3">
-											<Textarea
-												value={editContent}
-												onChange={(e) => setEditContent(e.target.value)}
-												rows={3}
-												className="resize-none text-sm bg-white"
-												autoFocus
-											/>
-											<div className="flex items-center justify-between gap-2">
-												<p className="text-[11px] text-slate-400">
-													{editContent.length} karakter
-												</p>
-												<div className="flex gap-2">
-													<Button
-														size="sm"
-														variant="outline"
-														onClick={handleCancelEdit}
-														className="h-7 text-xs gap-1"
-													>
-														<X className="w-3.5 h-3.5" />
-														Batal
-													</Button>
-													<Button
-														size="sm"
-														onClick={() => handleSaveEdit(note.id)}
-														disabled={isSavingEdit || !editContent.trim()}
-														className="h-7 text-xs gap-1.5 text-white"
-														style={{ backgroundColor: "#0517B0" }}
-													>
-														{isSavingEdit ? (
-															<Loader2 className="w-3.5 h-3.5 animate-spin" />
-														) : (
-															<Save className="w-3.5 h-3.5" />
-														)}
-														Simpan
-													</Button>
-												</div>
-											</div>
-										</div>
-									) : (
-										/* View mode */
-										<div className="p-4 pl-6">
-											<p className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap break-words">
-												{note.content}
-											</p>
-											<div className="flex items-center justify-between mt-2.5 gap-2">
-												<div className="flex items-center gap-1.5 text-[11px] text-slate-400 flex-wrap">
-													<span className="font-medium text-slate-500">
-														{note.author?.fullName ??
-															note.author?.username ??
-															"Pengguna"}
-													</span>
-													<span>·</span>
-													<span
-														className="flex items-center gap-1"
-														title={formatDateTime(note.createdAt)}
-													>
-														<Clock className="w-3 h-3" />
-														{getRelativeTime(note.createdAt)}
-													</span>
-													{note.updatedAt !== note.createdAt && (
-														<span className="text-slate-300 italic">
-															(diedit)
-														</span>
-													)}
-												</div>
-												{canEdit && (
-													<div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150 shrink-0">
-														<button
-															type="button"
-															onClick={() => handleStartEdit(note)}
-															className="p-1.5 rounded-md hover:bg-blue-50 text-slate-400 hover:text-[#0517B0] transition-colors"
-															title="Edit catatan"
-														>
-															<Edit2 className="w-3.5 h-3.5" />
-														</button>
-														<button
-															type="button"
-															onClick={() => handleConfirmDelete(note.id)}
-															disabled={deletingId === note.id}
-															className="p-1.5 rounded-md hover:bg-rose-50 text-slate-400 hover:text-rose-500 transition-colors disabled:opacity-50"
-															title="Hapus catatan"
-														>
-															{deletingId === note.id ? (
-																<Loader2 className="w-3.5 h-3.5 animate-spin" />
-															) : (
-																<Trash2 className="w-3.5 h-3.5" />
-															)}
-														</button>
-													</div>
-												)}
-											</div>
-										</div>
-									)}
-								</div>
-							))}
-						</div>
-					)}
-
-					{/* Show add button at bottom if notes exist */}
-					{canEdit && !showAddForm && notes.length > 0 && (
-						<button
-							type="button"
+			<div className={sectionClass}>
+				<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+					<h3 className={sectionTitle}>
+						Catatan
+						<span className="font-normal text-slate-500">
+							{" "}
+							(opsional){notes.length > 0 && ` · ${notes.length}`}
+						</span>
+					</h3>
+					{canEdit && !showAddForm && (
+						<Button
+							variant="outline"
 							onClick={() => setShowAddForm(true)}
-							className="w-full flex items-center justify-center gap-2 py-2.5 border border-dashed border-slate-200 rounded-lg text-xs text-slate-400 hover:border-amber-300 hover:text-amber-600 hover:bg-amber-50/40 transition-colors"
+							className="h-11 w-full sm:w-auto"
 						>
-							<MessageSquarePlus className="w-3.5 h-3.5" />
-							Tambah catatan lagi
-						</button>
+							Tambah catatan
+						</Button>
 					)}
-				</CardContent>
-			</Card>
+				</div>
 
-			{/* Delete Confirm Dialog */}
+				{canEdit && showAddForm && (
+					<div className="mt-4 space-y-2">
+						<Label
+							htmlFor={`assessment-note-${studentId}`}
+							className="text-sm font-medium text-slate-700"
+						>
+							Catatan baru
+						</Label>
+						<Textarea
+							id={`assessment-note-${studentId}`}
+							placeholder="Contoh: kondisi khusus atau saran tindak lanjut"
+							value={newContent}
+							onChange={(e) => setNewContent(e.target.value)}
+							rows={3}
+							className="resize-none text-sm"
+							autoFocus
+						/>
+						<div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+							<Button
+								variant="outline"
+								onClick={() => {
+									setShowAddForm(false);
+									setNewContent("");
+								}}
+								className="h-11"
+							>
+								Batal
+							</Button>
+							<Button
+								onClick={handleAdd}
+								disabled={isAdding || !newContent.trim()}
+								className={primaryButton}
+							>
+								{isAdding ? "Menyimpan…" : "Simpan catatan"}
+							</Button>
+						</div>
+					</div>
+				)}
+
+				{isLoadingNotes ? (
+					<p className="mt-4 flex items-center gap-2 text-sm text-slate-500">
+						<Loader2 className="size-4 animate-spin" />
+						Memuat catatan…
+					</p>
+				) : notes.length === 0 ? (
+					!showAddForm && (
+						<p className="mt-2 text-sm text-slate-500">Belum ada catatan.</p>
+					)
+				) : (
+					<ul className="mt-4 divide-y divide-slate-100 border-t border-slate-100">
+						{notes.map((note) => (
+							<li key={note.id} className="py-4">
+								{editingId === note.id ? (
+									<div className="space-y-2">
+										<Textarea
+											aria-label="Ubah catatan"
+											value={editContent}
+											onChange={(e) => setEditContent(e.target.value)}
+											rows={3}
+											className="resize-none text-sm"
+											autoFocus
+										/>
+										<div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+											<Button
+												variant="outline"
+												onClick={handleCancelEdit}
+												className="h-11"
+											>
+												Batal
+											</Button>
+											<Button
+												onClick={() => handleSaveEdit(note.id)}
+												disabled={isSavingEdit || !editContent.trim()}
+												className={primaryButton}
+											>
+												{isSavingEdit ? "Menyimpan…" : "Simpan"}
+											</Button>
+										</div>
+									</div>
+								) : (
+									<>
+										<p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">
+											{note.content}
+										</p>
+										<div className="mt-1 flex flex-wrap items-center justify-between gap-x-4">
+											<p className="text-sm text-slate-500">
+												{note.author?.fullName ??
+													note.author?.username ??
+													"Pengguna"}{" "}
+												·{" "}
+												<time
+													dateTime={note.createdAt}
+													title={formatDateTime(note.createdAt)}
+												>
+													{getRelativeTime(note.createdAt)}
+												</time>
+												{note.updatedAt !== note.createdAt && " (diedit)"}
+											</p>
+											{canEdit && (
+												<div className="flex items-center gap-4">
+													<button
+														type="button"
+														onClick={() => handleStartEdit(note)}
+														className={cn(textButton, "text-slate-700")}
+													>
+														Ubah
+													</button>
+													<button
+														type="button"
+														onClick={() => handleConfirmDelete(note.id)}
+														disabled={deletingId === note.id}
+														className={cn(textButton, "text-rose-700")}
+													>
+														{deletingId === note.id ? "Menghapus…" : "Hapus"}
+													</button>
+												</div>
+											)}
+										</div>
+									</>
+								)}
+							</li>
+						))}
+					</ul>
+				)}
+			</div>
+
 			<AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle>Hapus Catatan?</AlertDialogTitle>
+						<AlertDialogTitle>Hapus catatan?</AlertDialogTitle>
 						<AlertDialogDescription>
-							Catatan ini akan dihapus secara permanen dan tidak dapat
-							dipulihkan.
+							Catatan ini akan dihapus permanen dan tidak bisa dipulihkan.
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
@@ -989,11 +783,9 @@ function NotesSection({
 						<AlertDialogAction
 							onClick={handleDelete}
 							disabled={!!deletingId}
-							className="bg-rose-600 hover:bg-rose-700 text-white"
+							className="bg-rose-600 text-white hover:bg-rose-700"
 						>
-							{deletingId && (
-								<Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-							)}
+							{deletingId && <Loader2 className="mr-1.5 size-4 animate-spin" />}
 							Hapus
 						</AlertDialogAction>
 					</AlertDialogFooter>
@@ -1012,27 +804,59 @@ export function AssessmentFormCard({
 	token,
 	onRefresh,
 }: AssessmentFormCardProps) {
-	return (
-		<div className="space-y-5">
-			{/* Score + PDF — 2 column grid */}
-			<div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-				<ScoreCard
-					studentId={studentId}
-					assessment={assessment}
-					canEdit={canEdit}
-					onRefresh={onRefresh}
-				/>
-				<PdfCard
-					studentId={studentId}
-					assessment={assessment}
-					canEdit={canEdit}
-					token={token}
-					onRefresh={onRefresh}
-				/>
-			</div>
+	const status = assessment?.status ?? "belum_dimulai";
+	const assessor =
+		assessment?.assessedByUser?.fullName ??
+		assessment?.assessedByUser?.username;
 
-			{/* Notes — full width, independent data fetch */}
+	return (
+		<section
+			aria-labelledby={`assessment-title-${studentId}`}
+			className="rounded-xl border border-slate-200 bg-white"
+		>
+			<header className="flex flex-col gap-1 p-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6 sm:p-6">
+				<div className="min-w-0">
+					<h2
+						id={`assessment-title-${studentId}`}
+						className="text-base font-semibold text-slate-900 sm:text-lg"
+					>
+						Asesmen pra-keberangkatan
+					</h2>
+					{(assessor || assessment?.assessedAt) && (
+						<p className="mt-0.5 text-sm text-slate-500">
+							Dinilai
+							{assessor && ` oleh ${assessor}`}
+							{assessment?.assessedAt &&
+								` · ${formatDateTime(assessment.assessedAt)}`}
+						</p>
+					)}
+				</div>
+				<p
+					className={cn(
+						"shrink-0 text-sm font-medium",
+						status === "selesai" ? "text-emerald-700" : "text-slate-500",
+					)}
+				>
+					{STATUS_LABEL[status]}
+				</p>
+			</header>
+
+			{/* key: form nilai ikut ter-reset saat data dimuat ulang */}
+			<ScoreCard
+				key={`${assessment?.score ?? "none"}`}
+				studentId={studentId}
+				assessment={assessment}
+				canEdit={canEdit}
+				onRefresh={onRefresh}
+			/>
+			<PdfCard
+				studentId={studentId}
+				assessment={assessment}
+				canEdit={canEdit}
+				token={token}
+				onRefresh={onRefresh}
+			/>
 			<NotesSection studentId={studentId} canEdit={canEdit} />
-		</div>
+		</section>
 	);
 }

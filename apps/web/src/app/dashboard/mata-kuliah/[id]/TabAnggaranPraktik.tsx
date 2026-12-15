@@ -1,17 +1,13 @@
 "use client";
 
 import {
-	AlertCircle,
 	AlertTriangle,
 	BookOpen,
 	CheckCircle2,
 	DollarSign,
-	Download,
 	Edit,
 	Edit2,
-	ExternalLink,
 	Eye,
-	FileText,
 	Loader2,
 	PackageCheck,
 	Plus,
@@ -19,7 +15,6 @@ import {
 	Save,
 	Trash2,
 	UploadCloud,
-	XCircle,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -585,45 +580,50 @@ export function TabAnggaranPraktik({
 			<Card className="border border-slate-200 shadow-sm">
 				<CardHeader className="bg-slate-50 border-b border-slate-100 py-3.5 px-4 flex flex-row items-center justify-between">
 					<div>
-						<CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
-							<DollarSign className="w-4 h-4 text-emerald-600" />
-							1. Pengajuan & Revisi Anggaran Praktik
+						<CardTitle className="text-base font-semibold text-slate-900">
+							Pengajuan & Revisi Anggaran Praktik
 						</CardTitle>
-						<p className="text-xs text-slate-500 mt-0.5">
+						<p className="mt-0.5 text-xs text-slate-500">
 							Pengajuan belanja kebutuhan praktik secara berkala dan pemantauan
 							status persetujuan Finance.
+						</p>
+						<p className="mt-1 text-xs text-slate-600">
+							<span className="font-semibold">Syarat ACC Keuangan:</span>{" "}
+							pengajuan diperiksa Finance (Menunggu → Disetujui atau Ditolak).
+							Yang ditolak bisa diperbaiki lalu diajukan ulang. Laporan sisa
+							bahan baru bisa dibuat setelah pengajuan disetujui Finance.
 						</p>
 					</div>
 					{canEdit && (
 						<div className="flex items-center gap-2">
+							{/* AKD-203: tombol pengajuan baru selalu terlihat */}
+							<Button
+								onClick={handleOpenNewModal}
+								size="sm"
+								className="bg-[#0517B0] hover:bg-[#04128d] text-white text-xs gap-1.5 h-8 font-bold"
+							>
+								<Plus className="w-3.5 h-3.5" />
+								Buat Pengajuan Baru
+							</Button>
 							{!isEditingRequests ? (
 								<Button
+									variant="outline"
 									onClick={() => setIsEditingRequests(true)}
 									size="sm"
-									className="bg-[#0517B0] hover:bg-[#04128d] text-white text-xs gap-1.5 h-8 font-bold"
+									className="text-xs gap-1.5 h-8 border-slate-300 font-semibold"
 								>
 									<Edit2 className="w-3.5 h-3.5" />
 									Edit Data
 								</Button>
 							) : (
-								<>
-									<Button
-										onClick={handleOpenNewModal}
-										size="sm"
-										className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs gap-1.5 h-8 font-bold"
-									>
-										<Plus className="w-3.5 h-3.5" />
-										Buat Pengajuan Baru
-									</Button>
-									<Button
-										variant="outline"
-										size="sm"
-										onClick={() => setIsEditingRequests(false)}
-										className="text-xs h-8 border-slate-300 font-semibold"
-									>
-										Selesai Edit
-									</Button>
-								</>
+								<Button
+									variant="outline"
+									size="sm"
+									onClick={() => setIsEditingRequests(false)}
+									className="text-xs h-8 border-slate-300 font-semibold"
+								>
+									Selesai Edit
+								</Button>
 							)}
 						</div>
 					)}
@@ -636,8 +636,8 @@ export function TabAnggaranPraktik({
 								Belum ada pengajuan anggaran praktik
 							</p>
 							<p className="text-xs text-slate-400 mt-1">
-								Klik &quot;Edit Data&quot; lalu &quot;Buat Pengajuan Baru&quot;
-								untuk mengajukan rincian anggaran.
+								Klik &quot;Buat Pengajuan Baru&quot; untuk mengajukan rincian
+								anggaran.
 							</p>
 						</div>
 					) : (
@@ -664,12 +664,9 @@ export function TabAnggaranPraktik({
 														Pengajuan Anggaran #{req.id}
 													</h4>
 													{req.course && (
-														<Badge
-															variant="outline"
-															className="bg-indigo-50/80 text-indigo-700 border-indigo-200 text-xs font-semibold"
-														>
+														<span className="text-xs font-medium text-slate-500">
 															[{req.course.code}] {req.course.name}
-														</Badge>
+														</span>
 													)}
 												</div>
 												<span className="text-xs text-slate-500">
@@ -690,7 +687,7 @@ export function TabAnggaranPraktik({
 															onClick={() => handleOpenRevisiModal(req)}
 															size="sm"
 															variant="outline"
-															className="text-xs h-7 gap-1 border-slate-300 hover:bg-slate-100 font-semibold text-slate-700"
+															className="text-xs h-11 sm:h-8 gap-1 border-slate-300 hover:bg-slate-100 font-semibold text-slate-700"
 														>
 															<Edit2 className="w-3.5 h-3.5 text-slate-600" />
 															Edit Data
@@ -705,7 +702,7 @@ export function TabAnggaranPraktik({
 															}
 															size="sm"
 															variant="outline"
-															className="text-xs h-7 gap-1 border-rose-200 text-rose-600 hover:bg-rose-50 font-semibold"
+															className="text-xs h-11 sm:h-8 gap-1 border-rose-200 text-rose-600 hover:bg-rose-50 font-semibold"
 														>
 															<Trash2 className="w-3.5 h-3.5" />
 															Hapus
@@ -713,22 +710,19 @@ export function TabAnggaranPraktik({
 													</div>
 												)}
 											{req.status === "disetujui" && (
-												<Badge className="bg-emerald-500 text-white text-xs gap-1">
-													<CheckCircle2 className="w-3.5 h-3.5" />
+												<span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
 													Disetujui Finance
-												</Badge>
+												</span>
 											)}
 											{req.status === "menunggu" && (
-												<Badge className="bg-amber-500 text-white text-xs gap-1">
-													<AlertCircle className="w-3.5 h-3.5" />
+												<span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
 													Menunggu Review Finance
-												</Badge>
+												</span>
 											)}
 											{req.status === "ditolak" && (
-												<Badge variant="destructive" className="text-xs gap-1">
-													<XCircle className="w-3.5 h-3.5" />
+												<span className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700">
 													Ditolak / Perlu Revisi
-												</Badge>
+												</span>
 											)}
 										</div>
 									</div>
@@ -739,7 +733,7 @@ export function TabAnggaranPraktik({
 											Rincian Pembelian:
 										</span>
 										<div className="bg-white rounded-lg border border-slate-200 overflow-hidden text-xs">
-											<table className="w-full text-left">
+											<table className="table-zebra w-full text-left">
 												<thead className="bg-slate-100/80 text-slate-600 font-bold border-b border-slate-200">
 													<tr>
 														<th className="p-2">Nama Barang / Bahan</th>
@@ -966,7 +960,7 @@ export function TabAnggaranPraktik({
 															onClick={() => handleOpenEditReportModal(rep)}
 															size="sm"
 															variant="outline"
-															className="text-xs h-7 gap-1 border-slate-300 hover:bg-slate-100 font-semibold text-slate-700"
+															className="text-xs h-11 sm:h-8 gap-1 border-slate-300 hover:bg-slate-100 font-semibold text-slate-700"
 														>
 															<Edit2 className="w-3.5 h-3.5 text-slate-600" />
 															Edit Laporan
@@ -981,7 +975,7 @@ export function TabAnggaranPraktik({
 															}
 															size="sm"
 															variant="outline"
-															className="text-xs h-7 gap-1 border-rose-200 text-rose-600 hover:bg-rose-50 font-semibold"
+															className="text-xs h-11 sm:h-8 gap-1 border-rose-200 text-rose-600 hover:bg-rose-50 font-semibold"
 														>
 															<Trash2 className="w-3.5 h-3.5" />
 															Hapus
@@ -1018,7 +1012,7 @@ export function TabAnggaranPraktik({
 												Rincian Sisa Material / Bahan:
 											</span>
 											<div className="bg-white rounded-lg border border-slate-200 overflow-hidden text-xs">
-												<table className="w-full text-left">
+												<table className="table-zebra w-full text-left">
 													<thead className="bg-slate-100/80 text-slate-600 font-bold border-b border-slate-200">
 														<tr>
 															<th className="p-2">Nama Barang / Bahan</th>
@@ -1075,7 +1069,7 @@ export function TabAnggaranPraktik({
 
 			{/* MODAL SECTION 1: Pengajuan & Revisi Anggaran Praktik */}
 			<Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-				<DialogContent className="sm:max-w-5xl w-[92vw] max-h-[90vh] overflow-y-auto p-6 border border-slate-200 shadow-2xl">
+				<DialogContent className="sm:max-w-5xl w-[92vw] max-h-[90vh] overflow-y-auto p-6 border border-slate-200 shadow-md">
 					<DialogHeader className="pb-2 border-b border-slate-100">
 						<DialogTitle className="text-lg font-bold text-slate-800 flex items-center gap-2">
 							<DollarSign className="w-5 h-5 text-indigo-600" />
@@ -1293,7 +1287,7 @@ export function TabAnggaranPraktik({
 
 			{/* MODAL SECTION 2: Laporan Sisa Bahan Praktik */}
 			<Dialog open={isReportModalOpen} onOpenChange={setIsReportModalOpen}>
-				<DialogContent className="sm:max-w-4xl w-[92vw] max-h-[90vh] overflow-y-auto p-6 border border-slate-200 shadow-2xl">
+				<DialogContent className="sm:max-w-4xl w-[92vw] max-h-[90vh] overflow-y-auto p-6 border border-slate-200 shadow-md">
 					<DialogHeader className="pb-2 border-b border-slate-100">
 						<DialogTitle className="text-lg font-bold text-slate-800 flex items-center gap-2">
 							<PackageCheck className="w-5 h-5 text-indigo-600" />
@@ -1619,7 +1613,7 @@ export function TabAnggaranPraktik({
 				open={deleteTarget !== null}
 				onOpenChange={(open) => !open && setDeleteTarget(null)}
 			>
-				<DialogContent className="max-w-md p-6 border border-rose-100 shadow-2xl rounded-2xl">
+				<DialogContent className="max-w-md p-6 border border-rose-100 shadow-md rounded-xl">
 					<DialogHeader className="space-y-2 text-center">
 						<div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-1">
 							<Trash2 className="w-6 h-6" />

@@ -10,10 +10,15 @@ import {
 	ShieldCheck,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import {
+	useParams,
+	usePathname,
+	useRouter,
+	useSearchParams,
+} from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
+import { KopSurat } from "@/components/common/KopSurat";
 import { Button } from "@/components/ui/button";
 import {
 	Select,
@@ -30,6 +35,11 @@ function StudentKhsPrintContent() {
 	const router = useRouter();
 
 	const studentId = Number(params.id);
+	// Halaman ini juga dipakai portal mahasiswa (/mahasiswa/kuliah/[id]/...).
+	const isPortal = usePathname().startsWith("/mahasiswa");
+	const backHref = isPortal
+		? "/mahasiswa/kuliah"
+		: `/dashboard/students/${studentId}?tab=akademik&subtab=nilai-khs`;
 	const initialSemester = Number(searchParams.get("semester")) || 1;
 
 	const [selectedSemester, setSelectedSemester] =
@@ -119,10 +129,21 @@ function StudentKhsPrintContent() {
 		};
 	}, [studentId, selectedSemester, fetchKhsData]);
 
-	const grades = summaryData?.grades || [];
+	// AKD-131: KHS hanya memuat mata kuliah semester yang dipilih
+	const grades = (summaryData?.grades || []).filter(
+		(g: any) => (g.semester ?? selectedSemester) === selectedSemester,
+	);
+	// AKD-130/132: IPS (semester ini) terpisah dari IPK (seluruh semester)
 	const gpaDisplay = summaryData?.gpaDisplay || "0.00";
-	const totalSksTaken = summaryData?.totalSksTaken || 0;
-	const totalSksPassed = summaryData?.totalSksPassed || 0;
+	const ipsDisplay = summaryData?.ipsDisplay || gpaDisplay;
+	const totalSksTaken = grades.reduce(
+		(sum: number, g: any) => sum + (g.sks || 0),
+		0,
+	);
+	const totalSksPassed = grades
+		.filter((g: any) => g.isPassed)
+		.reduce((sum: number, g: any) => sum + (g.sks || 0), 0);
+	const lecturerNotes = grades.filter((g: any) => g.lecturerSemesterNote);
 
 	const todayFormatted = new Date().toLocaleDateString("id-ID", {
 		day: "numeric",
@@ -186,18 +207,16 @@ function StudentKhsPrintContent() {
 			/>
 
 			{/* Top Control Bar - Hidden in Print */}
-			<div className="max-w-4xl mx-auto mb-6 flex items-center justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-xs print:hidden">
+			<div className="max-w-4xl mx-auto mb-6 flex flex-wrap items-center justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-xs print:hidden">
 				<div className="flex items-center gap-3">
-					<Link
-						href={`/dashboard/students/${studentId}?tab=akademik&subtab=nilai-khs`}
-					>
+					<Link href={backHref}>
 						<Button
 							variant="outline"
 							size="sm"
 							className="gap-1.5 text-xs text-slate-600 hover:text-slate-900 border-slate-200"
 						>
 							<ArrowLeft className="w-3.5 h-3.5" />
-							Kembali ke Panel Akademik
+							{isPortal ? "Kembali ke Kuliah" : "Kembali ke Panel Akademik"}
 						</Button>
 					</Link>
 				</div>
@@ -213,7 +232,7 @@ function StudentKhsPrintContent() {
 								const sem = Number(val);
 								setSelectedSemester(sem);
 								router.replace(
-									`/dashboard/students/${studentId}/khs?semester=${sem}`,
+									`${isPortal ? `/mahasiswa/kuliah/${studentId}` : `/dashboard/students/${studentId}`}/khs?semester=${sem}`,
 								);
 							}}
 						>
@@ -249,48 +268,8 @@ function StudentKhsPrintContent() {
 					</p>
 				</div>
 			) : (
-				<div className="printable-area max-w-4xl mx-auto bg-white p-8 sm:p-12 rounded-xl border border-slate-200 shadow-sm print:shadow-none print:border-none print:p-0 space-y-5">
-					{/* Kop Surat Lembaga Resmi Nusadaya */}
-					<div className="flex items-center justify-between pb-2">
-						<div className="flex items-center gap-4">
-							<img
-								src="/logonusadaya.png"
-								alt="Logo Nusadaya Academy"
-								className="h-16 w-auto object-contain shrink-0"
-							/>
-							<div>
-								<h2 className="text-lg sm:text-xl font-black uppercase text-black font-serif leading-tight">
-									NUSADAYA ACADEMY
-								</h2>
-								<p className="text-xs font-bold text-neutral-900 tracking-wide mt-0.5">
-									Lembaga Pendidikan & Pelatihan Kerja Perhotelan & Kapal Pesiar
-								</p>
-								<p className="text-[10px] text-neutral-600 mt-0.5 leading-snug">
-									Kampus Utama: Jl. Raya Dalung No. 88, Kuta Utara, Badung, Bali
-									| Telp: (0361) 900-8888
-								</p>
-								<p className="text-[9.5px] text-neutral-500 leading-snug">
-									Website: nusadayaacademy.sch.id | Email:
-									akademik@nusadayaacademy.sch.id
-								</p>
-							</div>
-						</div>
-						<div className="text-right hidden sm:block shrink-0">
-							<Badge
-								variant="outline"
-								className="border-slate-800 bg-neutral-100 text-slate-900 text-[10px] font-bold px-2.5 py-0.5"
-							>
-								✓ DOKUMEN RESMI BAAK
-							</Badge>
-							<p className="text-[10px] text-slate-500 font-mono mt-1">
-								Form: AKD-KHS/REV-03
-							</p>
-						</div>
-					</div>
-
-					{/* Double-Line Separator Garis Kop Formal */}
-					<div className="border-b-[2px] border-black mt-1 mb-[1.5px]" />
-					<div className="border-b-[0.75px] border-black mb-4" />
+				<div className="font-dokumen printable-area max-w-4xl mx-auto bg-white p-8 sm:p-12 rounded-xl border border-slate-200 shadow-sm print:shadow-none print:border-none print:p-0 space-y-5">
+					<KopSurat />
 
 					{/* Judul Dokumen & Legalitas */}
 					<div className="text-center space-y-1">
@@ -359,8 +338,8 @@ function StudentKhsPrintContent() {
 					</div>
 
 					{/* Tabel Nilai KHS */}
-					<div className="border border-slate-300 rounded-lg overflow-hidden w-full">
-						<table className="w-full text-xs border-collapse">
+					<div className="border border-slate-300 rounded-lg overflow-x-auto print:overflow-hidden w-full">
+						<table className="table-zebra w-full text-xs border-collapse">
 							<thead className="bg-slate-100 font-bold text-slate-900 border-b border-slate-300">
 								<tr>
 									<th className="w-10 text-center font-bold text-slate-900 py-2.5 px-2">
@@ -472,7 +451,7 @@ function StudentKhsPrintContent() {
 								Indeks Prestasi Semester (IPS):
 							</span>
 							<strong className="text-lg font-mono text-[#0517B0] print:text-black">
-								{gpaDisplay}{" "}
+								{ipsDisplay}{" "}
 								<span className="text-xs font-normal text-slate-500">
 									/ 4.00
 								</span>
@@ -541,6 +520,21 @@ function StudentKhsPrintContent() {
 							</div>
 						</div>
 					</div>
+
+					{/* AKD-124: catatan evaluasi akhir semester dari dosen */}
+					{lecturerNotes.length > 0 && (
+						<div className="space-y-1 text-xs">
+							<p className="font-semibold">Catatan dosen</p>
+							<ul className="space-y-1">
+								{lecturerNotes.map((g: any) => (
+									<li key={g.courseId}>
+										<span className="font-medium">{g.name}:</span>{" "}
+										{g.lecturerSemesterNote}
+									</li>
+								))}
+							</ul>
+						</div>
+					)}
 
 					{/* Footer Catatan Legalitas Dokumen */}
 					<div

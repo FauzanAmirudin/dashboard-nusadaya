@@ -3,28 +3,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
 	Archive,
-	CheckCircle,
-	CheckCircle2,
-	Clock,
-	Eye,
-	GraduationCap,
-	HeartHandshake,
 	HelpCircle,
-	MessageCircle,
-	Phone,
-	Plane,
-	Plus,
 	RefreshCw,
 	RotateCcw,
 	Search,
 	ShieldAlert,
-	ShieldCheck,
-	User,
-	UserCheck,
 	UserPlus,
-	Users,
-	Wallet,
-	XCircle,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -35,10 +19,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { NeumorphicStatCard } from "@/components/ui/NeumorphicStatCard";
 import { PanelStatusBadge } from "@/components/ui/PanelStatusBadge";
 import { PeminatanBadge } from "@/components/ui/PeminatanBadge";
 import { Progress } from "@/components/ui/progress";
+import { StatItem } from "@/components/ui/StatItem";
 import { StudentsTableSkeleton } from "@/components/ui/StudentsTableSkeleton";
 import {
 	Select,
@@ -273,6 +257,25 @@ const getCrmChecklist = (crm: any) => {
 };
 
 const getAcademicChecklist = (s: any) => {
+	// AKD-146: 8 syarat ACC Akademik dari server (sama di semua halaman)
+	if (s.accRequirements) {
+		const req = s.accRequirements;
+		const items = (req.items as any[])
+			.filter((i: any) => i.applicable)
+			.map((i: any): { name: string; done: boolean } => ({
+				name: i.label,
+				done: i.met,
+			}));
+		const total = s.academic?.attendanceTotal || 0;
+		const present = s.academic?.attendancePresent || 0;
+		return {
+			items,
+			completed: req.metCount,
+			total: req.totalCount,
+			isDone: req.allMet,
+			attendancePct: total > 0 ? Math.round((present / total) * 100) : 0,
+		};
+	}
 	let totalPertemuan = 0;
 	let totalHadir = 0;
 	let allGradesValid = false;
@@ -550,7 +553,7 @@ export default function StudentsPage() {
 
 	if (isError) {
 		return (
-			<div className="flex flex-col items-center justify-center min-h-[350px] text-center p-6 bg-white rounded-2xl border border-slate-200 shadow-xs max-w-md mx-auto my-12">
+			<div className="flex flex-col items-center justify-center min-h-[350px] text-center p-6 bg-white rounded-xl border border-slate-200 shadow-xs max-w-md mx-auto my-12">
 				<div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center mb-3">
 					<ShieldAlert className="w-6 h-6" />
 				</div>
@@ -808,15 +811,12 @@ function DivisionStudentsView({
 	return (
 		<div className="space-y-6 pb-12">
 			{/* Header */}
-			<div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+			<div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
 				<div>
 					<div className="flex items-center gap-3">
-						<div className="p-2.5 bg-blue-50 text-[#0517B0] rounded-lg border border-blue-100">
-							<Users className="w-6 h-6" />
-						</div>
 						<div>
 							<div className="flex items-center gap-2">
-								<h1 className="text-2xl font-bold text-slate-900">
+								<h1 className="text-xl sm:text-2xl font-bold text-slate-900">
 									{config.title}
 								</h1>
 								{role === "pa" && (
@@ -848,7 +848,7 @@ function DivisionStudentsView({
 							<Link href="/dashboard/students/add">
 								<Button
 									size="sm"
-									className="bg-[#0517B0] hover:bg-blue-800 text-white text-xs gap-1.5 h-9 font-bold shadow-sm"
+									className="h-11 sm:h-10 bg-[#0517B0] text-sm font-semibold text-white hover:bg-[#0517B0]/90"
 								>
 									<UserPlus className="w-3.5 h-3.5" />
 									Tambah Mahasiswa
@@ -861,35 +861,13 @@ function DivisionStudentsView({
 
 			{/* KPI Summary Cards (5 Standardized Categories) */}
 			<div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-				<NeumorphicStatCard
-					label="Total Mahasiswa"
-					value={totalStudents}
-					icon={<Users className="h-5 w-5" />}
-					color="blue"
-				/>
-				<NeumorphicStatCard
-					label="Sudah ACC Divisi"
-					value={countAcc}
-					icon={<ShieldCheck className="h-5 w-5" />}
-					color="sky"
-				/>
-				<NeumorphicStatCard
-					label="Status Aman"
-					value={countAman}
-					icon={<CheckCircle className="h-5 w-5" />}
-					color="green"
-				/>
-				<NeumorphicStatCard
-					label="Berproses"
-					value={countProses}
-					icon={<Clock className="h-5 w-5" />}
-					color="amber"
-				/>
-				<NeumorphicStatCard
+				<StatItem label="Total Mahasiswa" value={totalStudents} />
+				<StatItem label="Sudah ACC Divisi" value={countAcc} />
+				<StatItem label="Status Aman" value={countAman} />
+				<StatItem label="Berproses" value={countProses} />
+				<StatItem
 					label="Butuh Perhatian"
 					value={countPerhatian}
-					icon={<XCircle className="h-5 w-5" />}
-					color="rose"
 					className="col-span-2 sm:col-span-1"
 				/>
 			</div>
@@ -898,8 +876,7 @@ function DivisionStudentsView({
 			<Card className="bg-white border-slate-200 shadow-sm overflow-hidden">
 				<CardHeader className="border-b border-slate-200 bg-slate-50/70 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
 					<div>
-						<CardTitle className="text-slate-900 text-base font-bold flex items-center gap-2">
-							<Users className="w-4 h-4 text-[#0517B0]" />
+						<CardTitle className="text-slate-900 text-base font-semibold">
 							Daftar Mahasiswa Terdaftar
 						</CardTitle>
 						<p className="text-xs text-slate-500 mt-0.5">
@@ -913,7 +890,7 @@ function DivisionStudentsView({
 							<Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
 							<Input
 								placeholder="Cari NIM, Nama, No HP..."
-								className="pl-9 h-9 text-xs bg-white border-slate-200"
+								className="pl-9 h-11 sm:h-10 text-base sm:text-sm bg-white border-slate-200"
 								value={searchQuery}
 								onChange={(e) => setSearchQuery(e.target.value)}
 							/>
@@ -923,7 +900,7 @@ function DivisionStudentsView({
 							value={selectedCohort}
 							onValueChange={(val) => setSelectedCohort(val || "all")}
 						>
-							<SelectTrigger className="w-[130px] h-9 text-xs bg-white border-slate-200">
+							<SelectTrigger className="w-full sm:w-[130px] h-11 sm:h-10 text-base sm:text-sm bg-white border-slate-200">
 								<SelectValue placeholder="Angkatan">
 									{selectedCohort === "all"
 										? "Semua Angkatan"
@@ -944,7 +921,7 @@ function DivisionStudentsView({
 							value={selectedRombel}
 							onValueChange={(val) => setSelectedRombel(val || "all")}
 						>
-							<SelectTrigger className="w-[130px] h-9 text-xs bg-white border-slate-200">
+							<SelectTrigger className="w-full sm:w-[130px] h-11 sm:h-10 text-base sm:text-sm bg-white border-slate-200">
 								<SelectValue placeholder="Rombel">
 									{selectedRombel === "all" ? "Semua Rombel" : selectedRombel}
 								</SelectValue>
@@ -963,7 +940,7 @@ function DivisionStudentsView({
 							value={selectedStatus}
 							onValueChange={(val) => setSelectedStatus(val || "all")}
 						>
-							<SelectTrigger className="w-[155px] h-9 text-xs bg-white border-slate-200">
+							<SelectTrigger className="w-full sm:w-[155px] h-11 sm:h-10 text-base sm:text-sm bg-white border-slate-200">
 								<SelectValue placeholder="Status Filter">
 									{selectedStatus === "all"
 										? "Semua Status"
@@ -1031,7 +1008,7 @@ function DivisionStudentsView({
 									<TableHead className="py-3.5 font-bold text-slate-700 text-xs text-center min-w-[180px]">
 										{config.progressLabel} & Status
 									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs text-right pr-6 w-24">
+									<TableHead className="sticky right-0 z-10 bg-slate-50 py-3.5 font-bold text-slate-700 text-xs text-right pr-6 w-24">
 										Aksi
 									</TableHead>
 								</TableRow>
@@ -1073,22 +1050,14 @@ function DivisionStudentsView({
 											</TableCell>
 
 											<TableCell className="text-center">
-												<div className="flex flex-col items-center gap-1">
-													<Badge
-														variant="outline"
-														className="text-xs font-bold text-slate-700 bg-slate-50 border-slate-200 px-2 py-0.5"
-													>
-														{s.student.cohort
-															? `Angkatan ${s.student.cohort}`
-															: "-"}
-													</Badge>
-													<Badge
-														variant="secondary"
-														className="text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/60 px-2 py-0"
-													>
-														{s.student.rombel || "Kelas A"}
-													</Badge>
-												</div>
+												<span className="block text-xs font-semibold text-slate-700">
+													{s.student.cohort
+														? `Angkatan ${s.student.cohort}`
+														: "-"}
+												</span>
+												<span className="text-[11px] text-slate-500">
+													{s.student.rombel || "Kelas A"}
+												</span>
 											</TableCell>
 
 											<TableCell className="text-center font-medium text-xs text-slate-700">
@@ -1110,10 +1079,9 @@ function DivisionStudentsView({
 															href={waUrl}
 															target="_blank"
 															rel="noopener noreferrer"
-															className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:text-emerald-800 bg-emerald-50/80 hover:bg-emerald-100 border border-emerald-200 px-2 py-1 rounded-md transition-colors group"
+															className="inline-flex min-h-11 items-center text-xs font-medium text-[#0517B0] hover:underline"
 															title="Chat WhatsApp"
 														>
-															<MessageCircle className="w-3.5 h-3.5 text-emerald-600 group-hover:scale-110 transition-transform shrink-0" />
 															<span className="font-mono">
 																{s.student.phone}
 															</span>
@@ -1162,7 +1130,7 @@ function DivisionStudentsView({
 																</div>
 															</div>
 														</TooltipTrigger>
-														<TooltipContent className="w-64 p-3.5 bg-slate-950 text-white rounded-xl shadow-2xl border border-slate-800 text-xs flex flex-col space-y-2 z-50">
+														<TooltipContent className="w-64 p-3.5 bg-slate-950 text-white rounded-xl shadow-md border border-slate-800 text-xs flex flex-col space-y-2 z-50">
 															<div className="flex items-center justify-between border-b border-slate-800 pb-1.5 w-full">
 																<span className="font-bold text-slate-100 text-xs">
 																	Indikator Divisi:
@@ -1198,7 +1166,7 @@ function DivisionStudentsView({
 											</TableCell>
 
 											{/* Action */}
-											<TableCell className="text-right pr-6">
+											<TableCell className="sticky right-0 bg-white text-right pr-6">
 												<div className="flex items-center justify-end gap-1.5">
 													{role === "pmb" && (
 														<Button
@@ -1209,10 +1177,9 @@ function DivisionStudentsView({
 																	`/dashboard/students/${s.student.id}/profile`,
 																)
 															}
-															className="h-8 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-slate-100 hover:text-slate-900 gap-1 px-2.5 shadow-2xs cursor-pointer"
+															className="h-11 sm:h-9 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-slate-100 hover:text-slate-900 gap-1 px-2.5 cursor-pointer"
 															title="Lihat & Edit Detail Profil Mahasiswa"
 														>
-															<User className="w-3.5 h-3.5 text-[#0517B0]" />
 															Lihat
 														</Button>
 													)}
@@ -1224,10 +1191,9 @@ function DivisionStudentsView({
 																`/dashboard/students/${s.student.id}?tab=${config.context}`,
 															)
 														}
-														className="h-8 text-xs font-semibold text-[#0517B0] border-blue-200 hover:bg-blue-50 gap-1 px-2.5 shadow-2xs cursor-pointer"
+														className="h-11 sm:h-9 border-[#0517B0] bg-[#0517B0] text-xs font-semibold text-white hover:bg-[#0517B0]/90 hover:text-white gap-1 px-3 cursor-pointer"
 														title="Periksa Progres Divisi"
 													>
-														<Eye className="w-3.5 h-3.5" />
 														Periksa
 													</Button>
 												</div>
@@ -1397,14 +1363,11 @@ function SuperadminStudentsView({
 	return (
 		<div className="space-y-6 pb-12">
 			{/* Header */}
-			<div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+			<div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
 				<div>
 					<div className="flex items-center gap-3">
-						<div className="p-2.5 bg-blue-50 text-[#0517B0] rounded-lg border border-blue-100">
-							<Users className="w-6 h-6" />
-						</div>
 						<div>
-							<h1 className="text-2xl font-bold text-slate-900">
+							<h1 className="text-xl sm:text-2xl font-bold text-slate-900">
 								Pusat Data Master Mahasiswa (Superadmin)
 							</h1>
 							<p className="text-slate-500 text-xs sm:text-sm mt-0.5">
@@ -1420,9 +1383,8 @@ function SuperadminStudentsView({
 						<Button
 							variant="outline"
 							size="sm"
-							className="border-amber-200 bg-amber-50/50 text-amber-800 hover:bg-amber-100 text-xs gap-1.5 h-9 font-semibold"
+							className="h-11 sm:h-10 border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50"
 						>
-							<Archive className="w-3.5 h-3.5 text-amber-700" />
 							Arsip
 						</Button>
 					</Link>
@@ -1430,7 +1392,7 @@ function SuperadminStudentsView({
 					<Link href="/dashboard/students/add">
 						<Button
 							size="sm"
-							className="bg-[#0517B0] hover:bg-blue-800 text-white text-xs gap-1.5 h-9 font-bold shadow-sm"
+							className="h-11 sm:h-10 bg-[#0517B0] text-sm font-semibold text-white hover:bg-[#0517B0]/90"
 						>
 							<UserPlus className="w-3.5 h-3.5" />
 							Tambah Mahasiswa
@@ -1441,50 +1403,19 @@ function SuperadminStudentsView({
 
 			{/* KPI Summary Cards (4 Standardized Categories) */}
 			<div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
-				<NeumorphicStatCard
-					label="Total Mahasiswa"
-					value={totalStudents}
-					icon={<Users className="h-5 w-5" />}
-					color="blue"
-				/>
-				<NeumorphicStatCard
-					label="ACC Lengkap 7/7"
-					value={countAccLengkap}
-					icon={<ShieldCheck className="h-5 w-5" />}
-					color="emerald"
-				/>
-				<NeumorphicStatCard
-					label="Status Aman"
-					value={countAman}
-					icon={<CheckCircle className="h-5 w-5" />}
-					color="green"
-				/>
-				<NeumorphicStatCard
-					label="Berproses"
-					value={countProses}
-					icon={<Clock className="h-5 w-5" />}
-					color="amber"
-				/>
-				<NeumorphicStatCard
-					label="Butuh Perhatian"
-					value={countPerhatian}
-					icon={<XCircle className="h-5 w-5" />}
-					color="rose"
-				/>
-				<NeumorphicStatCard
-					label="Layak Berangkat"
-					value={countLayakBerangkat}
-					icon={<Plane className="h-5 w-5" />}
-					color="indigo"
-				/>
+				<StatItem label="Total Mahasiswa" value={totalStudents} />
+				<StatItem label="ACC Lengkap 7/7" value={countAccLengkap} />
+				<StatItem label="Status Aman" value={countAman} />
+				<StatItem label="Berproses" value={countProses} />
+				<StatItem label="Butuh Perhatian" value={countPerhatian} />
+				<StatItem label="Layak Berangkat" value={countLayakBerangkat} />
 			</div>
 
 			{/* Main Master Table Card */}
 			<Card className="bg-white border-slate-200 shadow-sm overflow-hidden">
 				<CardHeader className="border-b border-slate-200 bg-slate-50/70 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
 					<div>
-						<CardTitle className="text-slate-900 text-base font-bold flex items-center gap-2">
-							<Users className="w-4 h-4 text-[#0517B0]" />
+						<CardTitle className="text-slate-900 text-base font-semibold">
 							Daftar Master Mahasiswa
 						</CardTitle>
 						<p className="text-xs text-slate-500 mt-0.5">
@@ -1499,7 +1430,7 @@ function SuperadminStudentsView({
 							<Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
 							<Input
 								placeholder="Cari NIM, Nama, No HP..."
-								className="pl-9 h-9 text-xs bg-white border-slate-200"
+								className="pl-9 h-11 sm:h-10 text-base sm:text-sm bg-white border-slate-200"
 								value={searchQuery}
 								onChange={(e) => setSearchQuery(e.target.value)}
 							/>
@@ -1509,7 +1440,7 @@ function SuperadminStudentsView({
 							value={selectedCohort}
 							onValueChange={(val) => setSelectedCohort(val || "all")}
 						>
-							<SelectTrigger className="w-[130px] h-9 text-xs bg-white border-slate-200">
+							<SelectTrigger className="w-full sm:w-[130px] h-11 sm:h-10 text-base sm:text-sm bg-white border-slate-200">
 								<SelectValue placeholder="Angkatan">
 									{selectedCohort === "all"
 										? "Semua Angkatan"
@@ -1530,7 +1461,7 @@ function SuperadminStudentsView({
 							value={selectedRombel}
 							onValueChange={(val) => setSelectedRombel(val || "all")}
 						>
-							<SelectTrigger className="w-[130px] h-9 text-xs bg-white border-slate-200">
+							<SelectTrigger className="w-full sm:w-[130px] h-11 sm:h-10 text-base sm:text-sm bg-white border-slate-200">
 								<SelectValue placeholder="Rombel">
 									{selectedRombel === "all" ? "Semua Rombel" : selectedRombel}
 								</SelectValue>
@@ -1549,7 +1480,7 @@ function SuperadminStudentsView({
 							value={selectedStatus}
 							onValueChange={(val) => setSelectedStatus(val || "all")}
 						>
-							<SelectTrigger className="w-[155px] h-9 text-xs bg-white border-slate-200">
+							<SelectTrigger className="w-full sm:w-[155px] h-11 sm:h-10 text-base sm:text-sm bg-white border-slate-200">
 								<SelectValue placeholder="Status Filter">
 									{selectedStatus === "all"
 										? "Semua Status"
@@ -1629,7 +1560,7 @@ function SuperadminStudentsView({
 									<TableHead className="py-3.5 font-bold text-slate-700 text-xs text-center w-36">
 										Keputusan Final
 									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs text-right pr-6 w-36">
+									<TableHead className="sticky right-0 z-10 bg-slate-50 py-3.5 font-bold text-slate-700 text-xs text-right pr-6 w-36">
 										Aksi
 									</TableHead>
 								</TableRow>
@@ -1684,22 +1615,14 @@ function SuperadminStudentsView({
 											</TableCell>
 
 											<TableCell className="text-center">
-												<div className="flex flex-col items-center gap-1">
-													<Badge
-														variant="outline"
-														className="text-xs font-bold text-slate-700 bg-slate-50 border-slate-200 px-2 py-0.5"
-													>
-														{s.student.cohort
-															? `Angkatan ${s.student.cohort}`
-															: "-"}
-													</Badge>
-													<Badge
-														variant="secondary"
-														className="text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/60 px-2 py-0"
-													>
-														{s.student.rombel || "Kelas A"}
-													</Badge>
-												</div>
+												<span className="block text-xs font-semibold text-slate-700">
+													{s.student.cohort
+														? `Angkatan ${s.student.cohort}`
+														: "-"}
+												</span>
+												<span className="text-[11px] text-slate-500">
+													{s.student.rombel || "Kelas A"}
+												</span>
 											</TableCell>
 
 											<TableCell className="text-center font-medium text-xs text-slate-700">
@@ -1721,10 +1644,9 @@ function SuperadminStudentsView({
 															href={waUrl}
 															target="_blank"
 															rel="noopener noreferrer"
-															className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:text-emerald-800 bg-emerald-50/80 hover:bg-emerald-100 border border-emerald-200 px-2 py-1 rounded-md transition-colors group"
+															className="inline-flex min-h-11 items-center text-xs font-medium text-[#0517B0] hover:underline"
 															title="Chat WhatsApp"
 														>
-															<MessageCircle className="w-3.5 h-3.5 text-emerald-600 group-hover:scale-110 transition-transform shrink-0" />
 															<span className="font-mono">
 																{s.student.phone}
 															</span>
@@ -1775,7 +1697,7 @@ function SuperadminStudentsView({
 																</div>
 															</div>
 														</TooltipTrigger>
-														<TooltipContent className="w-64 p-3.5 bg-slate-950 text-white rounded-xl shadow-2xl border border-slate-800 text-xs flex flex-col space-y-2 z-50">
+														<TooltipContent className="w-64 p-3.5 bg-slate-950 text-white rounded-xl shadow-md border border-slate-800 text-xs flex flex-col space-y-2 z-50">
 															<div className="flex items-center justify-between border-b border-slate-800 pb-1.5 w-full">
 																<span className="font-bold text-slate-100 text-xs">
 																	Rincian Status 7 Divisi:
@@ -1812,9 +1734,9 @@ function SuperadminStudentsView({
 													{modules.map((m) => (
 														<TooltipProvider key={m.name}>
 															<Tooltip>
-																<TooltipTrigger>
+																<TooltipTrigger className="inline-flex h-11 min-w-9 items-center justify-center sm:h-7 sm:min-w-0">
 																	<span
-																		className={`inline-flex items-center justify-center w-5 h-5 rounded text-[10px] font-black transition-transform hover:scale-110 ${
+																		className={`inline-flex items-center justify-center w-5 h-5 rounded text-[10px] font-black ${
 																			m.status === "ACC"
 																				? "bg-emerald-100 text-emerald-800 border border-emerald-400"
 																				: m.status === "AMAN"
@@ -1882,7 +1804,7 @@ function SuperadminStudentsView({
 											</TableCell>
 
 											{/* Actions */}
-											<TableCell className="text-right pr-6">
+											<TableCell className="sticky right-0 bg-white text-right pr-6">
 												<div className="flex items-center justify-end gap-1.5">
 													{(user?.role === "superadmin" ||
 														user?.role === "pmb") && (
@@ -1894,10 +1816,9 @@ function SuperadminStudentsView({
 																	`/dashboard/students/${s.student.id}/profile`,
 																)
 															}
-															className="h-8 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-slate-100 hover:text-slate-900 gap-1 px-2.5 shadow-2xs cursor-pointer"
+															className="h-11 sm:h-9 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-slate-100 hover:text-slate-900 gap-1 px-2.5 cursor-pointer"
 															title="Lihat & Edit Detail Profil Mahasiswa"
 														>
-															<User className="w-3.5 h-3.5 text-[#0517B0]" />
 															Lihat
 														</Button>
 													)}
@@ -1907,10 +1828,9 @@ function SuperadminStudentsView({
 														onClick={() =>
 															router.push(`/dashboard/students/${s.student.id}`)
 														}
-														className="h-8 text-xs font-semibold text-[#0517B0] border-blue-200 hover:bg-blue-50 gap-1 px-2.5 shadow-2xs cursor-pointer"
+														className="h-11 sm:h-9 border-[#0517B0] bg-[#0517B0] text-xs font-semibold text-white hover:bg-[#0517B0]/90 hover:text-white gap-1 px-3 cursor-pointer"
 														title="Periksa Evaluasi & Status 7 Divisi"
 													>
-														<Eye className="w-3.5 h-3.5" />
 														Periksa
 													</Button>
 												</div>

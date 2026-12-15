@@ -1,24 +1,12 @@
 "use client";
 
 import {
-	AlertCircle,
 	ArrowLeft,
-	BookOpen,
-	Building2,
-	CalendarDays,
 	Calendar as CalendarIcon,
-	CheckCircle2,
-	Clock,
+	ChevronRight,
 	Download,
-	Eye,
-	FileText,
-	GraduationCap,
 	Loader2,
-	Pencil,
-	Plus,
 	Search,
-	Sparkles,
-	Trash2,
 	X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -33,13 +21,10 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
 	Dialog,
 	DialogContent,
-	DialogDescription,
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
@@ -53,15 +38,11 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import {
+	getDefaultCohortOption,
+	getDynamicCohortOptions,
+} from "@/lib/cohort-generator";
 import { api } from "@/lib/eden";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store";
@@ -112,6 +93,15 @@ function formatDateIndonesian(dateStr: string | null | undefined): string {
 	} catch {
 		return dateStr;
 	}
+}
+
+/** "1 Agu – 1 Des 2026"; satu tanggal ditulis lengkap. */
+function formatDateRange(start?: string | null, end?: string | null): string {
+	if (!start) return "-";
+	if (!end || end === start) return formatDateIndonesian(start);
+	const short = (d: string) =>
+		new Date(d).toLocaleDateString("id-ID", { day: "numeric", month: "short" });
+	return `${short(start)} – ${short(end)} ${new Date(end).getFullYear()}`;
 }
 
 export function KalenderAkademikDashboard() {
@@ -244,125 +234,65 @@ function ListCalendarView({
 
 	return (
 		<div className="space-y-6">
-			{/* Executive Header Banner */}
-			<div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
-				<div className="flex items-center gap-3.5">
-					<div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#0517B0] to-blue-600 text-white flex items-center justify-center shadow-2xs ring-4 ring-blue-50 shrink-0">
-						<CalendarDays className="w-5 h-5" />
-					</div>
-					<div>
-						<div className="flex items-center gap-2.5">
-							<h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-								Kalender Akademik
-							</h1>
-							<Badge
-								variant="secondary"
-								className="bg-blue-50 text-[#0517B0] text-[11px] font-semibold px-2 py-0.5 rounded-full border border-blue-200/60"
-							>
-								Panel Akademik
-							</Badge>
-						</div>
-						<p className="text-xs text-slate-500 mt-0.5">
-							Master jadwal perkuliahan, rentang 18 minggu, UTS, UAS, dan agenda
-							akademik
-						</p>
-					</div>
+			{/* Judul + 1 tombol utama */}
+			<header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+				<div className="min-w-0">
+					<h1 className="text-xl font-semibold text-slate-900 sm:text-2xl">
+						Kalender Akademik
+					</h1>
+					<p className="mt-0.5 text-sm text-slate-500">
+						Jadwal 18 minggu, UTS, UAS, dan agenda tiap angkatan.
+						{calendars.length > 0 &&
+							` ${calendars.length} tahun ajaran · ${availableCohorts.length} angkatan.`}
+					</p>
 				</div>
-
 				{canEdit && (
 					<Button
 						onClick={onCreateNew}
-						className="h-9 text-xs text-white bg-[#0517B0] hover:bg-[#0517B0]/90 font-semibold shadow-2xs gap-1.5 shrink-0"
+						className="h-11 w-full bg-[#0517B0] px-5 text-white hover:bg-[#0517B0]/90 sm:w-auto"
 					>
-						<Plus className="w-4 h-4" />
-						<span>Buat Kalender Baru</span>
+						Buat kalender baru
 					</Button>
 				)}
-			</div>
+			</header>
 
-			{/* Top 3 KPI Summary Cards */}
-			<div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-				<div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
-					<div className="flex items-center gap-3">
-						<div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0517B0] flex items-center justify-center shrink-0">
-							<CalendarIcon className="w-5 h-5" />
-						</div>
-						<div>
-							<span className="text-xs font-medium text-slate-500 block">
-								Total Kalender Terdaftar
-							</span>
-							<span className="text-base font-bold text-slate-800">
-								{calendars.length} Tahun Ajaran
-							</span>
-						</div>
-					</div>
-				</div>
-
-				<div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
-					<div className="flex items-center gap-3">
-						<div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-							<GraduationCap className="w-5 h-5" />
-						</div>
-						<div>
-							<span className="text-xs font-medium text-slate-500 block">
-								Angkatan Terdata
-							</span>
-							<span className="text-base font-bold text-slate-800">
-								{availableCohorts.length > 0
-									? `${availableCohorts.length} Angkatan Aktif`
-									: "Belum Ada"}
-							</span>
-						</div>
-					</div>
-				</div>
-
-				<div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
-					<div className="flex items-center gap-3">
-						<div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-							<Sparkles className="w-5 h-5" />
-						</div>
-						<div>
-							<span className="text-xs font-medium text-slate-500 block">
-								Standar Semester
-							</span>
-							<span className="text-base font-bold text-slate-800">
-								18 Minggu Akademik
-							</span>
-						</div>
-					</div>
-				</div>
-			</div>
-
-			{/* Main Content Card: Search & Table */}
-			<div className="bg-white border border-slate-200/90 rounded-2xl shadow-2xs overflow-hidden">
-				{/* Smart Toolbar */}
-				<div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
-					<div className="relative flex-1 w-full">
-						<Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+			{/* Pencarian & daftar */}
+			<section className="rounded-xl border border-slate-200 bg-white">
+				<div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:p-6">
+					<div className="relative w-full flex-1">
+						<Search
+							aria-hidden
+							className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400"
+						/>
 						<Input
-							placeholder="Cari Tahun Ajaran atau Angkatan..."
+							placeholder="Cari tahun ajaran atau angkatan"
 							value={searchQuery}
 							onChange={(e) => setSearchQuery(e.target.value)}
-							className="pl-9 pr-8 h-9 text-xs bg-slate-50/50 border-slate-200"
+							className="h-11 border-slate-200 bg-white pl-10 pr-10 text-base sm:text-sm"
 						/>
 						{searchQuery && (
 							<button
 								type="button"
 								onClick={() => setSearchQuery("")}
-								className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+								aria-label="Hapus pencarian"
+								className="absolute right-1 top-1/2 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:text-slate-600"
 							>
-								<X className="w-3.5 h-3.5" />
+								<X className="size-4" />
 							</button>
 						)}
 					</div>
 
-					<div className="w-full sm:w-56 shrink-0 flex items-center gap-2">
+					<div className="flex w-full shrink-0 items-center gap-2 sm:w-64">
 						<Select
 							value={cohortFilter}
 							onValueChange={(val) => setCohortFilter(val || "all")}
 						>
-							<SelectTrigger className="h-9 text-xs bg-slate-50/50 border-slate-200 w-full">
-								<SelectValue placeholder="Semua Angkatan" />
+							<SelectTrigger className="h-11 w-full border-slate-200 bg-white text-base sm:text-sm">
+								<SelectValue placeholder="Semua Angkatan">
+									{cohortFilter === "all"
+										? "Semua Angkatan"
+										: `Angkatan ${cohortFilter}`}
+								</SelectValue>
 							</SelectTrigger>
 							<SelectContent>
 								<SelectItem value="all">Semua Angkatan</SelectItem>
@@ -377,12 +307,11 @@ function ListCalendarView({
 						{(searchQuery || cohortFilter !== "all") && (
 							<Button
 								variant="ghost"
-								size="sm"
 								onClick={() => {
 									setSearchQuery("");
 									setCohortFilter("all");
 								}}
-								className="h-9 text-xs text-slate-500 hover:text-slate-800 shrink-0 px-2"
+								className="h-11 shrink-0 px-3 text-sm text-slate-600 hover:text-slate-900"
 							>
 								Reset
 							</Button>
@@ -390,103 +319,60 @@ function ListCalendarView({
 					</div>
 				</div>
 
-				{/* Table Data */}
 				{filteredCalendars.length === 0 ? (
-					<div className="text-center py-16 text-slate-400">
-						<CalendarIcon className="w-10 h-10 mx-auto mb-2 text-slate-300" />
-						<h3 className="text-sm font-bold text-slate-700">
+					<div className="px-4 py-12 text-center sm:px-6">
+						<p className="text-sm font-medium text-slate-700">
 							{calendars.length === 0
-								? "Belum ada kalender akademik terdaftar"
-								: "Tidak ada kalender yang sesuai dengan filter"}
-						</h3>
-						<p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+								? "Belum ada kalender akademik."
+								: "Tidak ada kalender yang cocok."}
+						</p>
+						<p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">
 							{calendars.length === 0
-								? "Silakan buat master kalender akademik baru untuk mengelola agenda semester."
-								: "Coba ubah kata kunci pencarian atau reset filter angkatan."}
+								? "Buat kalender baru untuk mengatur jadwal semester."
+								: "Ubah kata kunci atau reset filter angkatan."}
 						</p>
 					</div>
 				) : (
-					<div className="overflow-x-auto">
-						<Table>
-							<TableHeader>
-								<TableRow className="bg-slate-50/60 hover:bg-slate-50/60 border-slate-100">
-									<TableHead className="text-xs font-bold text-slate-600 uppercase tracking-wider py-3.5 pl-5">
-										Tahun Ajaran
-									</TableHead>
-									<TableHead className="text-xs font-bold text-slate-600 uppercase tracking-wider py-3.5">
-										Angkatan
-									</TableHead>
-									<TableHead className="text-xs font-bold text-slate-600 uppercase tracking-wider py-3.5">
-										Rentang Tanggal
-									</TableHead>
-									<TableHead className="text-xs font-bold text-slate-600 uppercase tracking-wider py-3.5 text-right pr-5">
-										Aksi
-									</TableHead>
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{filteredCalendars.map((c) => (
-									<TableRow
-										key={c.id}
-										className="hover:bg-slate-50/60 border-slate-100 transition-colors"
+					<ul className="divide-y divide-slate-100">
+						{filteredCalendars.map((c) => (
+							<li key={c.id} className="flex items-stretch">
+								<button
+									type="button"
+									onClick={() => onViewDetail(c.id)}
+									className="group flex min-h-16 min-w-0 flex-1 cursor-pointer items-center gap-4 px-4 py-3 text-left outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0517B0]/30 sm:px-6"
+								>
+									<div className="min-w-0 flex-1">
+										<p className="text-sm font-semibold text-slate-900">
+											TA {c.academicYear}
+										</p>
+										<p className="mt-0.5 text-sm text-slate-500">
+											Angkatan {c.cohort} ·{" "}
+											{formatDateRange(c.startDate, c.endDate)}
+										</p>
+									</div>
+									<span className="shrink-0 text-sm font-medium text-[#0517B0] group-hover:underline">
+										Buka
+									</span>
+									<ChevronRight
+										aria-hidden
+										className="size-4 shrink-0 text-slate-400 group-hover:text-slate-700"
+									/>
+								</button>
+								{canEdit && (
+									<button
+										type="button"
+										onClick={() => setDeleteCalendarId(c.id)}
+										aria-label={`Hapus kalender TA ${c.academicYear} angkatan ${c.cohort}`}
+										className="shrink-0 border-l border-slate-100 px-4 text-sm font-medium text-rose-700 outline-none hover:bg-rose-50/60 hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-300 sm:px-5"
 									>
-										<TableCell className="py-3.5 pl-5">
-											<div className="flex items-center gap-3">
-												<div className="w-9 h-9 rounded-xl bg-blue-50 text-[#0517B0] flex items-center justify-center font-bold text-xs shrink-0 shadow-2xs">
-													TA
-												</div>
-												<span className="font-bold text-slate-900 text-sm">
-													{c.academicYear}
-												</span>
-											</div>
-										</TableCell>
-										<TableCell className="py-3.5">
-											<Badge
-												variant="outline"
-												className="bg-slate-50 text-slate-700 font-mono text-xs border-slate-200 px-2.5 py-0.5"
-											>
-												Angkatan {c.cohort}
-											</Badge>
-										</TableCell>
-										<TableCell className="py-3.5">
-											<div className="flex items-center gap-1.5 text-xs text-slate-600">
-												<CalendarIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-												<span>
-													{formatDateIndonesian(c.startDate)} s.d.{" "}
-													{formatDateIndonesian(c.endDate)}
-												</span>
-											</div>
-										</TableCell>
-										<TableCell className="py-3.5 text-right pr-5">
-											<div className="flex items-center justify-end gap-1.5">
-												<Button
-													variant="outline"
-													size="sm"
-													onClick={() => onViewDetail(c.id)}
-													className="h-8 text-xs text-[#0517B0] border-blue-200 hover:bg-blue-50 font-semibold gap-1"
-												>
-													<Eye className="w-3.5 h-3.5" />
-													<span>Detail</span>
-												</Button>
-												{canEdit && (
-													<Button
-														variant="ghost"
-														size="icon"
-														onClick={() => setDeleteCalendarId(c.id)}
-														className="h-8 w-8 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
-													>
-														<Trash2 className="w-3.5 h-3.5" />
-													</Button>
-												)}
-											</div>
-										</TableCell>
-									</TableRow>
-								))}
-							</TableBody>
-						</Table>
-					</div>
+										Hapus
+									</button>
+								)}
+							</li>
+						))}
+					</ul>
 				)}
-			</div>
+			</section>
 
 			{/* Confirm Delete Calendar AlertDialog */}
 			<AlertDialog
@@ -496,23 +382,22 @@ function ListCalendarView({
 				<AlertDialogContent className="bg-white border-slate-200/90 rounded-2xl p-6 text-slate-800">
 					<AlertDialogHeader>
 						<AlertDialogTitle className="text-base font-bold text-slate-900">
-							Hapus Master Kalender Akademik
+							Hapus kalender?
 						</AlertDialogTitle>
-						<AlertDialogDescription className="text-xs text-slate-500">
-							Apakah Anda yakin ingin menghapus kalender akademik ini? Seluruh
-							data periode 18 minggu dan kegiatan tambahan terkait akan ikut
+						<AlertDialogDescription className="text-sm text-slate-500">
+							Jadwal 18 minggu dan kegiatan tambahan di kalender ini ikut
 							terhapus permanen.
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter className="gap-2 pt-2">
-						<AlertDialogCancel className="h-9 text-xs border-slate-200 hover:bg-slate-50 text-slate-600">
+						<AlertDialogCancel className="h-11 border-slate-200 text-slate-600 hover:bg-slate-50">
 							Batal
 						</AlertDialogCancel>
 						<AlertDialogAction
 							onClick={handleDeleteConfirm}
-							className="h-9 text-xs bg-rose-600 hover:bg-rose-700 text-white font-semibold"
+							className="h-11 bg-rose-600 text-white hover:bg-rose-700"
 						>
-							Hapus Kalender
+							Hapus
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>
@@ -531,13 +416,57 @@ function CreateCalendarView({
 	onBack: () => void;
 	onSuccess: () => void;
 }) {
+	// Angkatan & tahun ajaran mengikuti aturan yang sama dengan form pendaftaran.
+	const cohortOptions = getDynamicCohortOptions();
+	const defaultCohort = getDefaultCohortOption();
 	const [form, setForm] = useState({
-		academicYear: "",
-		cohort: "",
+		academicYear: defaultCohort.academicYear,
+		cohort: String(defaultCohort.cohort),
 		startDate: "",
 		endDate: "",
 	});
 	const [isSaving, setIsSaving] = useState(false);
+
+	const [existingCalendars, setExistingCalendars] = useState<
+		{ academicYear?: string; cohort?: number | string }[]
+	>([]);
+
+	useEffect(() => {
+		let cancelled = false;
+		api["academic-calendars"]
+			.get({ $query: { limit: "50" } })
+			.then(({ data }) => {
+				if (!cancelled && (data as any)?.success) {
+					setExistingCalendars((data as any).data ?? []);
+				}
+			})
+			.catch(() => {
+				// Hanya untuk peringatan kalender ganda; boleh gagal diam-diam.
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
+	const isDuplicate =
+		!!form.academicYear &&
+		!!form.cohort &&
+		existingCalendars.some(
+			(c) =>
+				c.academicYear === form.academicYear &&
+				String(c.cohort) === form.cohort,
+		);
+
+	// Petunjuk rentang saja, tidak memblokir simpan.
+	const rangeWeeks =
+		form.startDate && form.endDate && form.startDate <= form.endDate
+			? Math.floor(
+					(new Date(form.endDate).getTime() -
+						new Date(form.startDate).getTime()) /
+						86400000 /
+						7,
+				)
+			: null;
 
 	const handleSave = async () => {
 		if (
@@ -571,113 +500,159 @@ function CreateCalendarView({
 		}
 	};
 
+	const labelClass = "text-sm font-medium text-slate-700";
+	const fieldClass = "h-11 w-full text-base sm:text-sm";
+	const legendClass = "mb-3 text-sm font-semibold text-slate-900";
+
 	return (
-		<div className="space-y-6">
-			{/* Header Navigation */}
-			<div className="flex items-center gap-3">
-				<Button
-					variant="outline"
-					size="sm"
+		<div className="w-full max-w-2xl space-y-6">
+			<header>
+				<button
+					type="button"
 					onClick={onBack}
-					className="h-8.5 text-xs text-slate-600 bg-white border-slate-200/90 shadow-2xs gap-1.5"
+					className="-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-slate-600 outline-none hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-[#0517B0]/30"
 				>
-					<ArrowLeft className="w-3.5 h-3.5" />
-					<span>Kembali ke Daftar</span>
-				</Button>
-			</div>
+					<ArrowLeft aria-hidden className="size-4" />
+					Kalender akademik
+				</button>
+				<h1 className="mt-1 text-xl font-semibold text-slate-900 sm:text-2xl">
+					Buat kalender akademik
+				</h1>
+				<p className="mt-1 text-sm text-slate-500">Semua kolom wajib diisi.</p>
+			</header>
 
-			{/* Form Card */}
-			<div className="bg-white border border-slate-200/90 rounded-2xl shadow-2xs p-6 sm:p-8 max-w-2xl">
-				<div className="flex items-center gap-3 pb-5 border-b border-slate-100 mb-6">
-					<div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0517B0] flex items-center justify-center shrink-0 shadow-2xs">
-						<CalendarDays className="w-5 h-5" />
-					</div>
-					<div>
-						<h2 className="text-base font-bold text-slate-900 tracking-tight">
-							Buat Kalender Akademik Baru
-						</h2>
-						<p className="text-xs text-slate-500">
-							Tentukan tahun ajaran, angkatan, dan rentang tanggal pelaksanaan
-							semester
+			<section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+				<div className="space-y-8">
+					<fieldset>
+						<legend className={legendClass}>Kelas</legend>
+						<div className="min-w-0 space-y-1.5">
+							<Label htmlFor="calendar-cohort" className={labelClass}>
+								Angkatan & tahun ajaran
+							</Label>
+							<Select
+								required
+								value={
+									form.cohort && form.academicYear
+										? `${form.cohort}|${form.academicYear}`
+										: ""
+								}
+								onValueChange={(val) => {
+									const [cohort, academicYear] = (val || "").split("|");
+									setForm({
+										...form,
+										cohort: cohort || "",
+										academicYear: academicYear || "",
+									});
+								}}
+							>
+								<SelectTrigger id="calendar-cohort" className={fieldClass}>
+									<SelectValue placeholder="Pilih angkatan & tahun ajaran">
+										{cohortOptions.find(
+											(o) =>
+												String(o.cohort) === form.cohort &&
+												o.academicYear === form.academicYear,
+										)?.label ?? "Pilih angkatan & tahun ajaran"}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									{cohortOptions.map((opt) => (
+										<SelectItem
+											key={opt.cohort}
+											value={`${opt.cohort}|${opt.academicYear}`}
+										>
+											{opt.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						{isDuplicate && (
+							<p aria-live="polite" className="mt-3 text-sm text-amber-700">
+								Kalender untuk pilihan ini sudah ada.
+							</p>
+						)}
+					</fieldset>
+
+					<fieldset>
+						<legend className={legendClass}>Rentang semester</legend>
+						<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+							<div className="min-w-0 space-y-1.5">
+								<Label htmlFor="calendar-start" className={labelClass}>
+									Tanggal mulai
+								</Label>
+								<Input
+									id="calendar-start"
+									type="date"
+									required
+									value={form.startDate}
+									onChange={(e) =>
+										setForm({ ...form, startDate: e.target.value })
+									}
+									className={fieldClass}
+								/>
+							</div>
+							<div className="min-w-0 space-y-1.5">
+								<Label htmlFor="calendar-end" className={labelClass}>
+									Tanggal selesai
+								</Label>
+								<Input
+									id="calendar-end"
+									type="date"
+									required
+									value={form.endDate}
+									onChange={(e) =>
+										setForm({ ...form, endDate: e.target.value })
+									}
+									className={fieldClass}
+								/>
+							</div>
+						</div>
+						{rangeWeeks !== null && (
+							<p
+								aria-live="polite"
+								className={cn(
+									"mt-3 text-sm",
+									rangeWeeks < 18 ? "text-amber-700" : "text-slate-500",
+								)}
+							>
+								Rentang: {rangeWeeks} minggu
+								{rangeWeeks < 18 && " · kurang dari 18 minggu"}
+							</p>
+						)}
+					</fieldset>
+
+					<details className="group">
+						<summary className="-ml-2 inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md px-2 text-sm font-medium text-slate-700 outline-none hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-[#0517B0]/30 [&::-webkit-details-marker]:hidden">
+							<ChevronRight
+								aria-hidden
+								className="size-4 text-slate-400 transition-transform group-open:rotate-90"
+							/>
+							Apa yang dibuat otomatis?
+						</summary>
+						<p className="mt-1 pl-6 text-sm leading-relaxed text-slate-500">
+							18 minggu: PKKMB, Beginning Class, 14 pertemuan, UTS, dan UAS.
+							Tanggal tiap minggu bisa diatur setelah kalender disimpan.
 						</p>
-					</div>
+					</details>
 				</div>
 
-				<div className="space-y-4">
-					<div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-						<div className="space-y-1.5">
-							<Label className="text-xs font-medium text-slate-700">
-								Tahun Ajaran <span className="text-rose-500">*</span>
-							</Label>
-							<Input
-								placeholder="Contoh: 2024/2025"
-								value={form.academicYear}
-								onChange={(e) =>
-									setForm({ ...form, academicYear: e.target.value })
-								}
-								className="h-9 text-xs bg-white"
-							/>
-						</div>
-						<div className="space-y-1.5">
-							<Label className="text-xs font-medium text-slate-700">
-								Angkatan <span className="text-rose-500">*</span>
-							</Label>
-							<Input
-								type="number"
-								placeholder="Contoh: 16"
-								value={form.cohort || ""}
-								onChange={(e) => setForm({ ...form, cohort: e.target.value })}
-								className="h-9 text-xs bg-white"
-							/>
-						</div>
-					</div>
-
-					<div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-						<div className="space-y-1.5">
-							<Label className="text-xs font-medium text-slate-700">
-								Tanggal Mulai <span className="text-rose-500">*</span>
-							</Label>
-							<Input
-								type="date"
-								value={form.startDate}
-								onChange={(e) =>
-									setForm({ ...form, startDate: e.target.value })
-								}
-								className="h-9 text-xs bg-white"
-							/>
-						</div>
-						<div className="space-y-1.5">
-							<Label className="text-xs font-medium text-slate-700">
-								Tanggal Selesai <span className="text-rose-500">*</span>
-							</Label>
-							<Input
-								type="date"
-								value={form.endDate}
-								onChange={(e) => setForm({ ...form, endDate: e.target.value })}
-								className="h-9 text-xs bg-white"
-							/>
-						</div>
-					</div>
-
-					<div className="pt-4 flex justify-end gap-2 border-t border-slate-100">
-						<Button variant="outline" onClick={onBack} className="h-9 text-xs">
-							Batal
-						</Button>
-						<Button
-							onClick={handleSave}
-							disabled={isSaving}
-							className="h-9 text-xs text-white bg-[#0517B0] hover:bg-[#0517B0]/90 font-semibold shadow-2xs gap-1.5"
-						>
-							{isSaving ? (
-								<Loader2 className="w-3.5 h-3.5 animate-spin" />
-							) : (
-								<Plus className="w-3.5 h-3.5" />
-							)}
-							<span>Simpan Master Kalender</span>
-						</Button>
-					</div>
+				<div className="mt-8 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+					<Button
+						variant="ghost"
+						onClick={onBack}
+						className="h-11 text-slate-600 hover:text-slate-900"
+					>
+						Batal
+					</Button>
+					<Button
+						onClick={handleSave}
+						disabled={isSaving}
+						className="h-11 w-full bg-[#0517B0] px-5 text-white hover:bg-[#0517B0]/90 sm:w-auto"
+					>
+						{isSaving ? "Menyimpan…" : "Simpan kalender"}
+					</Button>
 				</div>
-			</div>
+			</section>
 		</div>
 	);
 }
@@ -697,6 +672,12 @@ function DetailCalendarView({
 	const [calendar, setCalendar] = useState<any>(null);
 	const [isLoading, setIsLoading] = useState(true);
 	const [isExporting, setIsExporting] = useState(false);
+
+	// AKD-202: muat pustaka PDF di muka agar klik "Unduh PDF" langsung bekerja
+	useEffect(() => {
+		void import("html-to-image");
+		void import("jspdf");
+	}, []);
 
 	// Modals State
 	const [editPeriod, setEditPeriod] = useState<any>(null);
@@ -746,7 +727,7 @@ function DetailCalendarView({
 		if (!calendar) return;
 		setIsExporting(true);
 		try {
-			const { toPng } = await import("html-to-image");
+			const { toJpeg } = await import("html-to-image");
 			const { default: jsPDF } = await import("jspdf");
 
 			const element = document.getElementById("academic-calendar-pdf-template");
@@ -757,7 +738,8 @@ function DetailCalendarView({
 
 			// Render template temporarily
 			element.style.display = "block";
-			const dataUrl = await toPng(element, { quality: 0.98, pixelRatio: 2 });
+			// AKD-202: JPEG + resolusi 1,5× (lebih cepat & berkas lebih kecil dari PNG 2×)
+			const dataUrl = await toJpeg(element, { quality: 0.92, pixelRatio: 1.5 });
 			element.style.display = "none";
 
 			const pdf = new jsPDF({
@@ -774,13 +756,31 @@ function DetailCalendarView({
 			let heightLeft = pdfHeight;
 			let position = 0;
 
-			pdf.addImage(dataUrl, "PNG", 0, position, pdfWidth, pdfHeight);
+			pdf.addImage(
+				dataUrl,
+				"JPEG",
+				0,
+				position,
+				pdfWidth,
+				pdfHeight,
+				undefined,
+				"FAST",
+			);
 			heightLeft -= pageHeight;
 
 			while (heightLeft > 0) {
 				position = heightLeft - pdfHeight;
 				pdf.addPage();
-				pdf.addImage(dataUrl, "PNG", 0, position, pdfWidth, pdfHeight);
+				pdf.addImage(
+					dataUrl,
+					"JPEG",
+					0,
+					position,
+					pdfWidth,
+					pdfHeight,
+					undefined,
+					"FAST",
+				);
 				heightLeft -= pageHeight;
 			}
 
@@ -846,258 +846,195 @@ function DetailCalendarView({
 		};
 	});
 
+	// Periode dibuat otomatis dengan rentang seluruh kalender; itu berarti
+	// tanggal minggu tersebut belum diatur.
+	const isUnset = (p: any) =>
+		!p.id ||
+		(p.startDate === calendar.startDate && p.endDate === calendar.endDate);
+
+	const formatRange = formatDateRange;
+
 	return (
 		<div className="space-y-6">
-			{/* Top Executive Header Card with Back Action & Export PDF */}
-			<div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
-				<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-					<div className="flex items-center gap-3.5">
-						<Button
-							variant="outline"
-							size="icon"
-							onClick={onBack}
-							className="h-9 w-9 text-slate-600 bg-white border-slate-200/90 rounded-xl hover:bg-slate-50 shadow-2xs shrink-0"
-						>
-							<ArrowLeft className="w-4 h-4" />
-						</Button>
-						<div>
-							<div className="flex items-center gap-2.5 flex-wrap">
-								<h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-									TA {calendar.academicYear} — Angkatan {calendar.cohort}
-								</h1>
-								<Badge
-									variant="secondary"
-									className="bg-blue-50 text-[#0517B0] text-[11px] font-semibold px-2 py-0.5 rounded-full border border-blue-200/60"
-								>
-									Master Kalender
-								</Badge>
-							</div>
-							<p className="text-xs text-slate-500 mt-0.5">
-								Struktur 18 minggu perkuliahan & agenda acara akademik
-							</p>
-						</div>
-					</div>
-
-					{/* EXPORT PDF BUTTON */}
+			<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+				<div className="flex min-w-0 items-center gap-2">
 					<Button
-						variant="outline"
-						onClick={handleExportPDF}
-						disabled={isExporting}
-						className="h-9 text-xs text-[#0517B0] border-blue-200 hover:bg-blue-50 font-semibold gap-1.5 shadow-2xs self-start sm:self-auto"
+						variant="ghost"
+						size="icon"
+						onClick={onBack}
+						aria-label="Kembali ke daftar kalender"
+						className="-ml-2 size-11 shrink-0 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
 					>
-						{isExporting ? (
-							<Loader2 className="w-3.5 h-3.5 animate-spin" />
-						) : (
-							<Download className="w-3.5 h-3.5" />
-						)}
-						<span>Export PDF</span>
+						<ArrowLeft className="size-4" />
 					</Button>
-				</div>
-
-				{/* Metadata Chips Bar */}
-				<div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-4 text-xs">
-					<div className="flex items-center gap-1.5">
-						<CalendarDays className="w-3.5 h-3.5 text-[#0517B0]" />
-						<span className="text-slate-500 font-medium">
-							Periode Kalender:
-						</span>
-						<span className="font-semibold text-slate-800">
-							{formatDateIndonesian(calendar.startDate)} s.d.{" "}
-							{formatDateIndonesian(calendar.endDate)}
-						</span>
-					</div>
-					<div className="flex items-center gap-1.5">
-						<BookOpen className="w-3.5 h-3.5 text-[#0517B0]" />
-						<span className="text-slate-500 font-medium">Pertemuan:</span>
-						<span className="font-semibold text-slate-800">
-							18 Sesi (PKKMB, BC, 14 Kuliah, UTS, UAS)
-						</span>
+					<div className="min-w-0">
+						<h1 className="text-xl font-semibold text-slate-900 sm:text-2xl">
+							TA {calendar.academicYear} — Angkatan {calendar.cohort}
+						</h1>
+						<p className="mt-0.5 text-sm text-slate-500">
+							{formatRange(calendar.startDate, calendar.endDate)} · 18 minggu
+						</p>
 					</div>
 				</div>
-			</div>
+				<Button
+					onClick={handleExportPDF}
+					disabled={isExporting}
+					className="h-11 w-full gap-2 bg-[#0517B0] px-5 text-white hover:bg-[#0517B0]/90 sm:w-auto"
+				>
+					{isExporting ? (
+						<Loader2 aria-hidden className="size-4 animate-spin" />
+					) : (
+						<Download aria-hidden className="size-4" />
+					)}
+					{isExporting ? "Menyiapkan PDF…" : "Unduh PDF"}
+				</Button>
+			</header>
 
-			{/* 2-Column Grid Layout */}
-			<div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-				{/* LEFT COLUMN: 18-WEEK TIMELINE */}
-				<div className="bg-white border border-slate-200/90 rounded-2xl shadow-2xs overflow-hidden flex flex-col">
-					<div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
-						<div className="flex items-center gap-2">
-							<CalendarDays className="w-4 h-4 text-[#0517B0]" />
-							<h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-								Struktur 18 Minggu Perkuliahan
-							</h3>
-						</div>
-						<Badge
-							variant="outline"
-							className="text-[10px] font-semibold bg-slate-50 text-slate-600 border-slate-200"
+			<div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+				{/* Jadwal 18 minggu */}
+				<section
+					aria-labelledby="kalender-jadwal"
+					className="rounded-xl border border-slate-200 bg-white"
+				>
+					<div className="p-4 sm:p-6">
+						<h2
+							id="kalender-jadwal"
+							className="text-base font-semibold text-slate-900"
 						>
-							18 Sesi Standard
-						</Badge>
+							Jadwal 18 minggu
+						</h2>
+						<p className="mt-0.5 text-sm text-slate-500">
+							PKKMB, Beginning Class, 14 pertemuan, UTS, dan UAS. Jumlah
+							pertemuan tiap mata kuliah diatur di Kurikulum.
+						</p>
 					</div>
-
-					<div className="p-4 sm:p-5 space-y-3 overflow-y-auto max-h-[750px]">
+					<ol className="divide-y divide-slate-100 border-t border-slate-100">
 						{displayedPeriods.map((p: any, idx: number) => {
-							const isUtsUas = p.periodType === "uts" || p.periodType === "uas";
-							const isClass =
-								p.periodType === "beginning_class" || p.periodType === "pkkmb";
-
+							const isExam = p.periodType === "uts" || p.periodType === "uas";
+							const unset = isUnset(p);
 							return (
-								<div
+								<li
 									key={p.id || `default-${idx}`}
-									className={cn(
-										"p-4 rounded-xl border transition-all space-y-2",
-										isUtsUas
-											? "bg-amber-50/40 border-amber-200/80 shadow-2xs"
-											: isClass
-												? "bg-blue-50/30 border-blue-200/80 shadow-2xs"
-												: "bg-white border-slate-200/80 shadow-2xs hover:border-slate-300",
-									)}
+									className="flex items-start gap-3 px-4 py-3 transition-colors hover:bg-slate-50/60 sm:gap-4 sm:px-6"
 								>
-									<div className="flex justify-between items-start gap-2">
-										<div className="space-y-0.5">
-											<div className="flex items-center gap-2">
-												<span className="w-5 h-5 rounded-md bg-slate-100 text-slate-700 flex items-center justify-center text-[10px] font-bold">
-													#{idx + 1}
-												</span>
-												<h4 className="font-bold text-slate-900 text-xs sm:text-sm">
-													{p.title}
-												</h4>
-											</div>
-											<div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium pl-7">
-												<Clock className="w-3 h-3 text-slate-400 shrink-0" />
-												<span>
-													{p.startDate === p.endDate
-														? formatDateIndonesian(p.startDate)
-														: `${formatDateIndonesian(p.startDate)} s.d. ${formatDateIndonesian(p.endDate)}`}
-												</span>
-											</div>
-										</div>
-
-										<Badge
-											variant={isUtsUas ? "default" : "outline"}
-											className={cn(
-												"text-[10px] font-semibold uppercase px-2 py-0.5 rounded-md",
-												isUtsUas
-													? "bg-amber-600 hover:bg-amber-600 text-white"
-													: isClass
-														? "bg-blue-50 text-[#0517B0] border-blue-200"
-														: "bg-slate-50 text-slate-600 border-slate-200",
-											)}
-										>
-											{p.periodType.replace("_", " ")}
-										</Badge>
-									</div>
-
-									{p.description ? (
-										<div className="text-xs bg-white/80 p-2.5 rounded-lg text-slate-700 border border-slate-200/60 mt-1">
-											<span className="font-semibold text-slate-500 text-[10px] uppercase block mb-0.5">
-												Catatan / Keterangan:
-											</span>
-											{p.description}
-										</div>
-									) : (
-										<p className="text-[11px] text-slate-400 italic pl-7">
-											Belum ada deskripsi khusus
-										</p>
-									)}
-
-									{canEdit && (
-										<div className="flex justify-end pt-1">
-											<Button
-												size="sm"
-												variant="ghost"
-												className="h-7 text-xs text-[#0517B0] hover:bg-blue-50 font-semibold gap-1"
-												onClick={() => setEditPeriod(p)}
+									<span className="w-6 shrink-0 pt-0.5 text-right text-sm tabular-nums text-slate-400">
+										{idx + 1}
+									</span>
+									<div className="min-w-0 flex-1">
+										<div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+											<p
+												className={cn(
+													"break-words text-sm text-slate-900",
+													isExam ? "font-semibold" : "font-medium",
+												)}
 											>
-												<Pencil className="w-3 h-3" />
-												<span>Edit Tanggal & Catatan</span>
-											</Button>
+												{p.title}
+												{isExam && (
+													<span className="font-normal text-slate-500">
+														{" "}
+														· ujian
+													</span>
+												)}
+											</p>
+											<p
+												className={cn(
+													"shrink-0 text-sm tabular-nums",
+													unset ? "text-slate-400" : "text-slate-600",
+												)}
+											>
+												{unset
+													? "Tanggal belum diatur"
+													: formatRange(p.startDate, p.endDate)}
+											</p>
 										</div>
+										{p.description && (
+											<p className="mt-1 text-sm text-slate-500">
+												{p.description}
+											</p>
+										)}
+									</div>
+									{canEdit && (
+										<button
+											type="button"
+											onClick={() => setEditPeriod(p)}
+											aria-label={`Ubah ${p.title}`}
+											className="-my-2 inline-flex min-h-11 shrink-0 items-center rounded-md px-1 text-sm font-medium text-[#0517B0] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[#0517B0]/30 sm:my-0 sm:min-h-0"
+										>
+											Ubah
+										</button>
 									)}
-								</div>
+								</li>
 							);
 						})}
-					</div>
-				</div>
+					</ol>
+				</section>
 
-				{/* RIGHT COLUMN: KEGIATAN & ACARA TAMBAHAN */}
-				<div className="bg-white border border-slate-200/90 rounded-2xl shadow-2xs overflow-hidden flex flex-col">
-					<div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
-						<div>
-							<div className="flex items-center gap-2">
-								<Sparkles className="w-4 h-4 text-[#0517B0]" />
-								<h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-									Kegiatan & Acara Tambahan
-								</h3>
-							</div>
-							<p className="text-[11px] text-slate-500 mt-0.5">
-								Agenda khusus di luar jadwal perkuliahan 18 minggu
+				{/* Kegiatan tambahan */}
+				<section
+					aria-labelledby="kalender-kegiatan"
+					className="rounded-xl border border-slate-200 bg-white"
+				>
+					<div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-6">
+						<div className="min-w-0">
+							<h2
+								id="kalender-kegiatan"
+								className="text-base font-semibold text-slate-900"
+							>
+								Kegiatan tambahan
+							</h2>
+							<p className="mt-0.5 text-sm text-slate-500">
+								Agenda di luar jadwal 18 minggu.
 							</p>
 						</div>
-
 						{canEdit && (
 							<Button
-								size="sm"
 								onClick={() => setIsEventModalOpen(true)}
-								className="h-8 text-xs text-white bg-[#0517B0] hover:bg-[#0517B0]/90 font-semibold gap-1 shadow-2xs"
+								className="h-11 w-full shrink-0 bg-[#0517B0] px-5 text-white hover:bg-[#0517B0]/90 sm:w-auto"
 							>
-								<Plus className="w-3.5 h-3.5" />
-								<span>Tambah Acara</span>
+								Tambah acara
 							</Button>
 						)}
 					</div>
 
-					<div className="p-4 sm:p-5 flex-1 overflow-y-auto max-h-[750px]">
-						{calendar.events?.length === 0 ? (
-							<div className="text-center py-16 text-slate-400 bg-slate-50/60 rounded-xl border border-slate-200/80">
-								<CalendarIcon className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-								<p className="text-xs font-medium text-slate-500">
-									Belum ada kegiatan atau acara tambahan yang dijadwalkan.
-								</p>
-							</div>
-						) : (
-							<div className="space-y-3">
-								{calendar.events?.map((e: any) => (
-									<div
-										key={e.id}
-										className="p-4 border border-slate-200/80 rounded-xl bg-white shadow-2xs hover:border-slate-300 transition-colors flex justify-between items-start gap-3"
-									>
-										<div className="space-y-1 flex-1 min-w-0">
-											<h4 className="font-bold text-slate-900 text-xs sm:text-sm truncate">
-												{e.title}
-											</h4>
-											<div className="flex items-center gap-1.5 text-[11px] text-slate-500">
-												<Clock className="w-3 h-3 text-slate-400 shrink-0" />
-												<span>
-													{formatDateIndonesian(e.startDate)}{" "}
-													{e.endDate && e.endDate !== e.startDate
-														? `s.d. ${formatDateIndonesian(e.endDate)}`
-														: ""}
-												</span>
-											</div>
-											{e.description && (
-												<p className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-100 mt-2">
-													{e.description}
-												</p>
-											)}
-										</div>
-
-										{canEdit && (
-											<Button
-												size="icon"
-												variant="ghost"
-												className="text-slate-400 hover:text-rose-600 hover:bg-rose-50 h-8 w-8 rounded-lg shrink-0"
-												onClick={() => setDeleteEventId(e.id)}
-											>
-												<Trash2 className="w-3.5 h-3.5" />
-											</Button>
+					{!calendar.events?.length ? (
+						<p className="border-t border-slate-100 px-4 py-8 text-center text-sm text-slate-500 sm:px-6">
+							Belum ada kegiatan tambahan.
+						</p>
+					) : (
+						<ul className="divide-y divide-slate-100 border-t border-slate-100">
+							{calendar.events.map((e: any) => (
+								<li
+									key={e.id}
+									className="flex items-start justify-between gap-4 px-4 py-4 sm:px-6"
+								>
+									<div className="min-w-0">
+										<p className="break-words text-sm font-medium text-slate-900">
+											{e.title}
+										</p>
+										<p className="mt-0.5 text-sm tabular-nums text-slate-500">
+											{formatRange(e.startDate, e.endDate)}
+										</p>
+										{e.description && (
+											<p className="mt-1 text-sm text-slate-600">
+												{e.description}
+											</p>
 										)}
 									</div>
-								))}
-							</div>
-						)}
-					</div>
-				</div>
+									{canEdit && (
+										<button
+											type="button"
+											onClick={() => setDeleteEventId(e.id)}
+											aria-label={`Hapus ${e.title}`}
+											className="-my-2 inline-flex min-h-11 shrink-0 items-center rounded-md px-1 text-sm font-medium text-rose-700 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-rose-300 sm:my-0 sm:min-h-0"
+										>
+											Hapus
+										</button>
+									)}
+								</li>
+							))}
+						</ul>
+					)}
+				</section>
 			</div>
 
 			{/* HIDDEN PRINT/EXPORT TEMPLATE FOR PDF */}
@@ -1484,21 +1421,21 @@ function DetailCalendarView({
 				<AlertDialogContent className="bg-white border-slate-200/90 rounded-2xl p-6 text-slate-800">
 					<AlertDialogHeader>
 						<AlertDialogTitle className="text-base font-bold text-slate-900">
-							Hapus Kegiatan / Acara
+							Hapus kegiatan?
 						</AlertDialogTitle>
-						<AlertDialogDescription className="text-xs text-slate-500">
-							Apakah Anda yakin ingin menghapus kegiatan / acara tambahan ini?
+						<AlertDialogDescription className="text-sm text-slate-500">
+							Kegiatan ini akan dihapus dari kalender.
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter className="gap-2 pt-2">
-						<AlertDialogCancel className="h-9 text-xs border-slate-200 hover:bg-slate-50 text-slate-600">
+						<AlertDialogCancel className="h-11 border-slate-200 text-slate-600 hover:bg-slate-50">
 							Batal
 						</AlertDialogCancel>
 						<AlertDialogAction
 							onClick={handleDeleteEventConfirm}
-							className="h-9 text-xs bg-rose-600 hover:bg-rose-700 text-white font-semibold"
+							className="h-11 bg-rose-600 text-white hover:bg-rose-700"
 						>
-							Hapus Kegiatan
+							Hapus
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>
@@ -1574,20 +1511,19 @@ function EditPeriodDialog({
 		<Dialog open={true} onOpenChange={(open) => !open && onClose()}>
 			<DialogContent className="sm:max-w-md rounded-2xl p-6">
 				<DialogHeader>
-					<DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-						<Pencil className="w-4 h-4 text-[#0517B0]" />
-						<span>Edit Periode: {period.title}</span>
+					<DialogTitle className="text-base font-semibold text-slate-900">
+						Ubah {period.title}
 					</DialogTitle>
 				</DialogHeader>
 				<div className="space-y-3.5 py-2">
-					<div className="grid grid-cols-2 gap-3">
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						<div className="space-y-1.5">
-							<Label className="text-xs font-medium text-slate-700">
-								Tanggal Mulai
+							<Label className="text-sm font-medium text-slate-700">
+								Tanggal mulai
 							</Label>
 							<Input
 								type="date"
-								className="h-9 text-xs bg-white"
+								className="h-11 text-sm"
 								value={form.startDate}
 								onChange={(e) =>
 									setForm({ ...form, startDate: e.target.value })
@@ -1595,20 +1531,20 @@ function EditPeriodDialog({
 							/>
 						</div>
 						<div className="space-y-1.5">
-							<Label className="text-xs font-medium text-slate-700">
-								Tanggal Selesai
+							<Label className="text-sm font-medium text-slate-700">
+								Tanggal selesai
 							</Label>
 							<Input
 								type="date"
-								className="h-9 text-xs bg-white"
+								className="h-11 text-sm"
 								value={form.endDate}
 								onChange={(e) => setForm({ ...form, endDate: e.target.value })}
 							/>
 						</div>
 					</div>
 					<div className="space-y-1.5">
-						<Label className="text-xs font-medium text-slate-700">
-							Catatan Deskripsi Khusus (Opsional)
+						<Label className="text-sm font-medium text-slate-700">
+							Catatan (opsional)
 						</Label>
 						<Textarea
 							placeholder="Masukkan detail khusus tentang agenda minggu ini..."
@@ -1617,28 +1553,25 @@ function EditPeriodDialog({
 								setForm({ ...form, description: e.target.value })
 							}
 							rows={3}
-							className="text-xs bg-white resize-none"
+							className="resize-none text-sm"
 						/>
 					</div>
 				</div>
-				<DialogFooter className="gap-2 pt-2">
+				<DialogFooter className="grid grid-cols-2 gap-2 pt-2 sm:flex">
 					<Button
 						variant="outline"
 						onClick={onClose}
 						disabled={isSaving}
-						className="h-9 text-xs"
+						className="h-11"
 					>
 						Batal
 					</Button>
 					<Button
 						onClick={handleSave}
 						disabled={isSaving}
-						className="h-9 text-xs text-white bg-[#0517B0] hover:bg-[#0517B0]/90 font-semibold shadow-2xs"
+						className="h-11 bg-[#0517B0] text-white hover:bg-[#0517B0]/90"
 					>
-						{isSaving ? (
-							<Loader2 className="w-3.5 h-3.5 mr-2 animate-spin" />
-						) : null}
-						Simpan Penyesuaian
+						{isSaving ? "Menyimpan…" : "Simpan"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>
@@ -1668,7 +1601,7 @@ function CreateEventDialog({
 
 	const handleSave = async () => {
 		if (!form.title || !form.startDate) {
-			toast.error("Judul dan Tanggal Mulai wajib diisi");
+			toast.error("Judul dan Tanggal mulai wajib diisi");
 			return;
 		}
 
@@ -1699,27 +1632,26 @@ function CreateEventDialog({
 		<Dialog open={true} onOpenChange={(open) => !open && onClose()}>
 			<DialogContent className="sm:max-w-md rounded-2xl p-6">
 				<DialogHeader>
-					<DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-						<Sparkles className="w-4 h-4 text-[#0517B0]" />
-						<span>Tambah Kegiatan & Acara Tambahan</span>
+					<DialogTitle className="text-base font-semibold text-slate-900">
+						Tambah kegiatan
 					</DialogTitle>
 				</DialogHeader>
 				<div className="space-y-3.5 py-2">
 					<div className="space-y-1.5">
-						<Label className="text-xs font-medium text-slate-700">
-							Judul Acara / Kegiatan <span className="text-rose-500">*</span>
+						<Label className="text-sm font-medium text-slate-700">
+							Nama kegiatan <span className="text-rose-600">*</span>
 						</Label>
 						<Input
 							placeholder="Contoh: Seminar Nasional / Workshop Industri"
 							value={form.title}
 							onChange={(e) => setForm({ ...form, title: e.target.value })}
-							className="h-9 text-xs bg-white"
+							className="h-11 text-sm"
 						/>
 					</div>
-					<div className="grid grid-cols-2 gap-3">
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						<div className="space-y-1.5">
-							<Label className="text-xs font-medium text-slate-700">
-								Tanggal Mulai <span className="text-rose-500">*</span>
+							<Label className="text-sm font-medium text-slate-700">
+								Tanggal mulai <span className="text-rose-600">*</span>
 							</Label>
 							<Input
 								type="date"
@@ -1727,24 +1659,24 @@ function CreateEventDialog({
 								onChange={(e) =>
 									setForm({ ...form, startDate: e.target.value })
 								}
-								className="h-9 text-xs bg-white"
+								className="h-11 text-sm"
 							/>
 						</div>
 						<div className="space-y-1.5">
-							<Label className="text-xs font-medium text-slate-700">
-								Tanggal Selesai (Opsional)
+							<Label className="text-sm font-medium text-slate-700">
+								Tanggal selesai (opsional)
 							</Label>
 							<Input
 								type="date"
 								value={form.endDate}
 								onChange={(e) => setForm({ ...form, endDate: e.target.value })}
-								className="h-9 text-xs bg-white"
+								className="h-11 text-sm"
 							/>
 						</div>
 					</div>
 					<div className="space-y-1.5">
-						<Label className="text-xs font-medium text-slate-700">
-							Deskripsi & Lokasi (Opsional)
+						<Label className="text-sm font-medium text-slate-700">
+							Keterangan & lokasi (opsional)
 						</Label>
 						<Textarea
 							placeholder="Detail acara, tempat pelaksanaan, atau pemateri..."
@@ -1753,30 +1685,25 @@ function CreateEventDialog({
 								setForm({ ...form, description: e.target.value })
 							}
 							rows={3}
-							className="text-xs bg-white resize-none"
+							className="resize-none text-sm"
 						/>
 					</div>
 				</div>
-				<DialogFooter className="gap-2 pt-2">
+				<DialogFooter className="grid grid-cols-2 gap-2 pt-2 sm:flex">
 					<Button
 						variant="outline"
 						onClick={onClose}
 						disabled={isSaving}
-						className="h-9 text-xs"
+						className="h-11"
 					>
 						Batal
 					</Button>
 					<Button
 						onClick={handleSave}
 						disabled={isSaving}
-						className="h-9 text-xs text-white bg-[#0517B0] hover:bg-[#0517B0]/90 font-semibold shadow-2xs gap-1.5"
+						className="h-11 bg-[#0517B0] text-white hover:bg-[#0517B0]/90"
 					>
-						{isSaving ? (
-							<Loader2 className="w-3.5 h-3.5 animate-spin" />
-						) : (
-							<Plus className="w-3.5 h-3.5" />
-						)}
-						<span>Simpan Kegiatan</span>
+						{isSaving ? "Menyimpan…" : "Simpan kegiatan"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

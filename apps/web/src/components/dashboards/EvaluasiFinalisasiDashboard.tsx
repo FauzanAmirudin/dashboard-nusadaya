@@ -30,6 +30,7 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { StatusRequestList } from "@/components/panels/akademik/StatusRequestList";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -766,6 +767,9 @@ export function EvaluasiFinalisasiDashboard({
 
 	return (
 		<div className="space-y-6 pb-12">
+			{/* AKD-192/195: keputusan Direksi atas DO & pengunduran diri */}
+			<StatusRequestList variant="direksi" />
+
 			{/* Header */}
 			<div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
 				<div>

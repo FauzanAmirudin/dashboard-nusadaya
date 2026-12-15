@@ -1,30 +1,9 @@
 "use client";
 
-import {
-	AlertCircle,
-	Award,
-	BookOpen,
-	Calculator,
-	CheckCircle,
-	CheckCircle2,
-	ExternalLink,
-	FileText,
-	GraduationCap,
-	Layers,
-	Loader2,
-	Printer,
-	Send,
-	ShieldCheck,
-	Sparkles,
-	Upload,
-	XCircle,
-} from "lucide-react";
-import Link from "next/link";
+import { ChevronDown, Info, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
 	Dialog,
 	DialogContent,
@@ -33,8 +12,13 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Progress } from "@/components/ui/progress";
 import {
 	Select,
 	SelectContent,
@@ -50,7 +34,32 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipProvider,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { getToken } from "@/lib/eden";
+
+const isGraded = (it: any) =>
+	Boolean(it.grade && it.grade !== "-" && it.status !== "BELUM_DINILAI");
+const score = (v: number | null | undefined) =>
+	v !== null && v !== undefined ? v : "-";
+
+// Satu indikator status yang tenang per mata kuliah
+function courseStatus(it: any) {
+	if (!isGraded(it)) return { label: "Belum dinilai", cls: "text-slate-500" };
+	return it.isPassed
+		? { label: "Lulus", cls: "text-emerald-700" }
+		: { label: "Tidak lulus", cls: "text-rose-700" };
+}
+
+function examLabel(status?: string, evaluated?: number) {
+	if (!status || status === "BELUM_ADA_NILAI" || evaluated === 0)
+		return "belum ada nilai";
+	return status === "LULUS" ? "lulus" : "remedial";
+}
 
 interface TabNilaiKhsProps {
 	studentId: number;
@@ -71,11 +80,41 @@ export function TabNilaiKhs({
 
 	const [isLoading, setIsLoading] = useState(true);
 
-	const [selectedSemester, setSelectedSemester] = useState<number>(1);
+	// Hanya semester yang KRS-nya sudah diambil & nilainya lengkap (dari API,
+	// maks. batas lama studi); null = sedang dimuat. Awal = semester terakhir.
+	const [semesterOptions, setSemesterOptions] = useState<number[] | null>(null);
+	const [selectedSemester, setSelectedSemester] = useState<number | null>(null);
 	const [summaryData, setSummaryData] = useState<any>(null);
+	const [openRow, setOpenRow] = useState<number | null>(null);
+
+	useEffect(() => {
+		let cancelled = false;
+		fetch(`${API_URL}/students/${studentId}/academic/semesters`, {
+			headers: { Authorization: `Bearer ${getToken()}` },
+			cache: "no-store",
+		})
+			.then((res) => res.json())
+			.then((json) => {
+				if (cancelled) return;
+				const list: number[] = json.success ? json.data : [];
+				setSemesterOptions(list);
+				setSelectedSemester(list.length ? list[list.length - 1] : null);
+				if (!list.length) setIsLoading(false);
+			})
+			.catch(() => {
+				if (cancelled) return;
+				setSemesterOptions([]);
+				setIsLoading(false);
+				toast.error("Gagal mengambil daftar semester");
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [API_URL, studentId]);
 
 	const fetchKhsData = useCallback(
 		async (isSilent = false) => {
+			if (selectedSemester === null) return;
 			if (!isSilent) setIsLoading(true);
 			try {
 				const res = await fetch(
@@ -104,6 +143,7 @@ export function TabNilaiKhs({
 	);
 
 	const handleManualRecalculate = async () => {
+		if (selectedSemester === null) return;
 		setIsLoading(true);
 		try {
 			const res = await fetch(
@@ -203,7 +243,22 @@ export function TabNilaiKhs({
 		};
 	}, [fetchKhsData, studentId]);
 
-	if (isLoading) {
+	if (semesterOptions !== null && semesterOptions.length === 0) {
+		return (
+			<div className="rounded-xl border border-slate-200 bg-white px-4 py-12 text-center">
+				<p className="text-sm font-semibold text-slate-700">
+					Belum ada semester dengan KRS dan nilai lengkap.
+				</p>
+				<p className="mt-1 text-sm text-slate-500">
+					Semester tampil di sini setelah KRS disetujui dan semua nilainya
+					masuk.
+				</p>
+			</div>
+		);
+	}
+
+	// Loader penuh hanya saat pertama kali; ganti semester cukup memudarkan isi lama
+	if (selectedSemester === null || (isLoading && !summaryData)) {
 		return (
 			<div className="flex flex-col items-center justify-center p-12 space-y-3 bg-white rounded-xl border border-slate-200">
 				<Loader2 className="w-8 h-8 animate-spin text-[#0517B0]" />
@@ -216,426 +271,372 @@ export function TabNilaiKhs({
 
 	const grades = summaryData?.grades || [];
 	const gpaDisplay = summaryData?.gpaDisplay || "0.00";
-	const gpaNum = Number(gpaDisplay) || 0;
+	const ipsDisplay = summaryData?.ipsDisplay || gpaDisplay;
 	const totalSksTaken = summaryData?.totalSksTaken || 0;
 	const totalSksPassed = summaryData?.totalSksPassed || 0;
 	const isKhsPublished = summaryData?.khsPublished ?? false;
 	const isSyncedMagang = summaryData?.syncedToMagang ?? false;
 
-	return (
-		<div className="space-y-6">
-			{/* Top Action Bar & Control Header */}
-			<div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-				<div className="space-y-1">
-					<div className="flex items-center gap-2">
-						<span className="p-2 bg-blue-50 text-[#0517B0] rounded-lg">
-							<GraduationCap className="w-5 h-5" />
-						</span>
-						<div>
-							<h3 className="text-base font-bold text-slate-900">
-								Nilai Mahasiswa
-							</h3>
-						</div>
-					</div>
-				</div>
+	const printLinks = [
+		{
+			label: "KHS",
+			href: `/dashboard/students/${studentId}/khs?semester=${selectedSemester}`,
+		},
+		{
+			label: "KRS",
+			href: `/dashboard/students/${studentId}/krs?semester=${selectedSemester}`,
+		},
+		{
+			label: "Transkrip nilai",
+			href: `/dashboard/students/${studentId}/transkrip`,
+		},
+	];
 
-				<div className="flex flex-wrap items-center gap-2">
-					<div className="flex items-center gap-1.5 mr-2">
-						<span className="text-xs font-semibold text-slate-600">
-							Semester:
-						</span>
+	// Rincian komponen nilai (dibuka per mata kuliah)
+	const rowDetail = (item: any) => (
+		<dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4">
+			<div>
+				<dt className="text-slate-500">Teori</dt>
+				<dd className="font-medium tabular-nums text-slate-900">
+					{score(item.theoryScore)}
+				</dd>
+			</div>
+			<div>
+				<dt className="text-slate-500">Praktik</dt>
+				<dd className="font-medium tabular-nums text-slate-900">
+					{score(item.practicalScore)}
+				</dd>
+			</div>
+			<div>
+				<dt className="text-slate-500">Hadir</dt>
+				<dd className="font-medium tabular-nums text-slate-900">
+					{item.attendancePresent}/{item.totalMeetings || 16}
+				</dd>
+			</div>
+			<div>
+				<dt className="text-slate-500">Dosen</dt>
+				<dd className="font-medium text-slate-900">
+					{item.dosenName || "Dosen Pengampu"}
+				</dd>
+			</div>
+			{item.enrollmentNotes && (
+				<div className="col-span-full">
+					<dt className="text-slate-500">Catatan</dt>
+					<dd className="text-slate-700">{item.enrollmentNotes}</dd>
+				</div>
+			)}
+		</dl>
+	);
+
+	const metaLine = (item: any) => (
+		<span className="block text-xs text-slate-500">
+			<span className="font-mono">{item.code}</span>
+			<span className="capitalize"> · {item.type}</span>
+			{item.isCustomEnrollment && " · peserta tambahan"}
+		</span>
+	);
+
+	const toggleButton = (item: any, idx: number, extra = "") => {
+		const key = item.courseId || idx;
+		const open = openRow === key;
+		return (
+			<button
+				type="button"
+				aria-expanded={open}
+				aria-controls={`rincian-${key}`}
+				onClick={() => setOpenRow(open ? null : key)}
+				className={`inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-sm text-slate-500 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40 ${extra}`}
+			>
+				Rincian
+				<ChevronDown
+					aria-hidden="true"
+					className={`size-4 transition-transform duration-200 motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+				/>
+			</button>
+		);
+	};
+
+	return (
+		<TooltipProvider>
+			<div className="rounded-xl border border-slate-200 bg-white">
+				{/* Kepala: semester + satu menu cetak */}
+				<div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-6">
+					<div className="flex items-center gap-2">
+						<span className="text-sm font-medium text-slate-700">Semester</span>
 						<Select
 							value={selectedSemester.toString()}
-							onValueChange={(val) => setSelectedSemester(Number(val))}
+							onValueChange={(val) => {
+								setSelectedSemester(Number(val));
+								setOpenRow(null);
+							}}
 						>
-							<SelectTrigger className="w-32 h-9 text-xs bg-slate-50 border-slate-200 font-medium">
+							<SelectTrigger className="h-11 w-36 border-slate-200 bg-white text-base sm:h-10 sm:text-sm">
 								<SelectValue placeholder="Semester" />
 							</SelectTrigger>
 							<SelectContent>
-								<SelectItem value="1">Semester 1</SelectItem>
-								<SelectItem value="2">Semester 2</SelectItem>
-								<SelectItem value="3">Semester 3</SelectItem>
-								<SelectItem value="4">Semester 4</SelectItem>
+								{(semesterOptions ?? []).map((n) => (
+									<SelectItem key={n} value={String(n)}>
+										Semester {n}
+									</SelectItem>
+								))}
 							</SelectContent>
 						</Select>
+						{isLoading && (
+							<Loader2
+								aria-label="Memuat"
+								className="size-4 animate-spin text-slate-400"
+							/>
+						)}
 					</div>
 
-					<Link
-						href={`/dashboard/students/${studentId}/khs?semester=${selectedSemester}`}
-						target="_blank"
-					>
-						<Button
-							variant="outline"
-							size="sm"
-							className="h-9 text-xs gap-1.5 border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold"
-							title="Buka / Cetak Kartu Hasil Studi (KHS) Resmi"
-						>
-							<Printer className="w-3.5 h-3.5 text-slate-600" />
-							Cetak KHS
-						</Button>
-					</Link>
-
-					<Link
-						href={`/dashboard/students/${studentId}/krs?semester=${selectedSemester}`}
-						target="_blank"
-					>
-						<Button
-							variant="outline"
-							size="sm"
-							className="h-9 text-xs gap-1.5 border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold"
-							title="Buka / Cetak Kartu Rencana Studi (KRS) Resmi"
-						>
-							<Printer className="w-3.5 h-3.5 text-[#0517B0]" />
-							Cetak KRS
-						</Button>
-					</Link>
-
-					<Link
-						href={`/dashboard/students/${studentId}/transkrip`}
-						target="_blank"
-					>
-						<Button
-							variant="outline"
-							size="sm"
-							className="h-9 text-xs gap-1.5 border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold"
-						>
-							<Award className="w-3.5 h-3.5 text-amber-600" />
-							Transkrip Nilai
-						</Button>
-					</Link>
-				</div>
-			</div>
-
-			{/* KPI Performance Cards */}
-			<div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-				{/* IPK / GPA */}
-				<div className="p-4 bg-gradient-to-br from-indigo-50/80 to-blue-50/40 rounded-2xl border border-indigo-100 flex flex-col justify-between">
-					<p className="text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
-						IPK Kumulatif
-					</p>
-					<div className="my-2">
-						<span className="text-3xl font-black text-indigo-950 font-mono">
-							{gpaDisplay}
-						</span>
-						<span className="text-xs text-indigo-600 font-semibold ml-1">
-							/ 4.00
-						</span>
-					</div>
-					<Progress
-						value={(gpaNum / 4) * 100}
-						className="h-1.5 bg-indigo-200/50 rounded-full"
-					/>
-				</div>
-
-				{/* SKS Lulus */}
-				<div className="p-4 bg-emerald-50/60 rounded-2xl border border-emerald-100 flex flex-col justify-between">
-					<p className="text-[11px] font-bold text-emerald-900 uppercase tracking-wider">
-						SKS Lulus
-					</p>
-					<div className="my-2">
-						<span className="text-3xl font-black text-emerald-950 font-mono">
-							{totalSksPassed}
-						</span>
-						<span className="text-xs text-emerald-700 font-semibold ml-1">
-							/ {totalSksTaken} SKS
-						</span>
-					</div>
-					<p className="text-[11px] text-emerald-700 font-medium">
-						{totalSksPassed === totalSksTaken && totalSksTaken > 0
-							? "100% SKS Terpenuhi"
-							: `${totalSksTaken - totalSksPassed} SKS Belum Lulus`}
-					</p>
-				</div>
-
-				{/* Status UTS & UAS */}
-				<div className="p-4 bg-sky-50/60 rounded-2xl border border-sky-100 flex flex-col justify-between">
-					<p className="text-[11px] font-bold text-sky-900 uppercase tracking-wider">
-						Evaluasi UTS & UAS
-					</p>
-					<div className="my-1.5 space-y-1">
-						<div className="flex items-center justify-between text-xs font-semibold">
-							<span className="text-slate-600">UTS:</span>
-							{summaryData?.utsStatus === "BELUM_ADA_NILAI" ||
-							summaryData?.evaluatedUtsCount === 0 ? (
-								<Badge
-									variant="outline"
-									className="bg-white text-slate-500 border-slate-200 text-[10px] py-0 font-medium"
+					<DropdownMenu>
+						<DropdownMenuTrigger className="inline-flex h-11 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40 sm:h-10">
+							Cetak
+							<ChevronDown className="size-4 text-slate-400" />
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end" className="w-48">
+							{printLinks.map((l) => (
+								<DropdownMenuItem
+									key={l.label}
+									className="px-2.5 py-2 text-sm text-slate-700"
+									onClick={() =>
+										window.open(l.href, "_blank", "noopener,noreferrer")
+									}
 								>
-									Belum Ada Nilai
-								</Badge>
-							) : summaryData?.allUtsPassed ? (
-								<Badge className="bg-emerald-100 text-emerald-800 border-0 text-[10px] py-0">
-									Lulus
-								</Badge>
-							) : (
-								<Badge className="bg-rose-100 text-rose-800 border-0 text-[10px] py-0">
-									Remedial
-								</Badge>
-							)}
-						</div>
-						<div className="flex items-center justify-between text-xs font-semibold">
-							<span className="text-slate-600">UAS:</span>
-							{summaryData?.uasStatus === "BELUM_ADA_NILAI" ||
-							summaryData?.evaluatedUasCount === 0 ? (
-								<Badge
-									variant="outline"
-									className="bg-white text-slate-500 border-slate-200 text-[10px] py-0 font-medium"
-								>
-									Belum Ada Nilai
-								</Badge>
-							) : summaryData?.allUasPassed ? (
-								<Badge className="bg-emerald-100 text-emerald-800 border-0 text-[10px] py-0">
-									Lulus
-								</Badge>
-							) : (
-								<Badge className="bg-rose-100 text-rose-800 border-0 text-[10px] py-0">
-									Remedial
-								</Badge>
-							)}
-						</div>
-					</div>
-					<p className="text-[10px] text-sky-700 italic">Standar Min. 60</p>
+									{l.label}
+								</DropdownMenuItem>
+							))}
+						</DropdownMenuContent>
+					</DropdownMenu>
 				</div>
-			</div>
 
-			{/* Main Table: Rincian Komponen Nilai Perkuliahan */}
-			<Card className="bg-white border-slate-200 shadow-sm overflow-hidden rounded-2xl">
-				<CardHeader className="border-b border-slate-100 bg-slate-50/70 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3">
-					<div>
-						<CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-							<BookOpen className="w-4 h-4 text-[#0517B0]" />
-							Rincian Gabungan Komponen Nilai per Mata Kuliah
-						</CardTitle>
-						<p className="text-xs text-slate-500 mt-0.5">
-							Semester {selectedSemester} • Terdaftar {grades.length} mata
-							kuliah ({totalSksTaken} Total SKS)
-						</p>
-					</div>
+				<div
+					aria-busy={isLoading}
+					className={`transition-opacity duration-200 motion-reduce:transition-none ${isLoading ? "pointer-events-none opacity-50" : "opacity-100"}`}
+				>
+					{/* Ringkasan dalam satu baris */}
+					<dl className="flex flex-wrap gap-x-8 gap-y-3 border-t border-slate-100 px-4 py-4 sm:px-6">
+						<div>
+							<dt className="text-xs text-slate-500">IPK</dt>
+							<dd className="text-lg font-semibold tabular-nums text-slate-900">
+								{gpaDisplay}
+							</dd>
+						</div>
+						<div>
+							<dt className="text-xs text-slate-500">SKS lulus</dt>
+							<dd className="text-lg font-semibold tabular-nums text-slate-900">
+								{totalSksPassed}
+								<span className="text-sm font-normal text-slate-500">
+									{" "}
+									/ {totalSksTaken}
+								</span>
+							</dd>
+						</div>
+						{(["uts", "uas"] as const).map((k) => (
+							<div key={k}>
+								<dt className="flex items-center gap-1 text-xs text-slate-500">
+									{k.toUpperCase()}
+									<Tooltip>
+										<TooltipTrigger
+											aria-label="Standar nilai"
+											className="rounded-sm text-slate-400 hover:text-slate-600"
+										>
+											<Info className="size-3.5" />
+										</TooltipTrigger>
+										<TooltipContent className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white">
+											Lulus bila nilai {k.toUpperCase()} semua mata kuliah
+											minimal 60.
+										</TooltipContent>
+									</Tooltip>
+								</dt>
+								<dd className="text-lg font-semibold text-slate-900">
+									{examLabel(
+										summaryData?.[`${k}Status`],
+										summaryData?.[
+											k === "uts" ? "evaluatedUtsCount" : "evaluatedUasCount"
+										],
+									)}
+								</dd>
+							</div>
+						))}
+					</dl>
 
-					<div className="flex items-center gap-2">
-						<span className="text-xs text-slate-500 font-medium bg-white px-2.5 py-1 rounded-lg border border-slate-200">
-							Bobot: P (10-15%) | T (20-25%) | Prak (40%) | UTS (15-30%) | UAS
-							(15-30%)
-						</span>
-					</div>
-				</CardHeader>
-
-				<CardContent className="p-0">
 					{grades.length === 0 ? (
-						<div className="p-10 text-center space-y-2">
-							<AlertCircle className="w-8 h-8 text-slate-400 mx-auto" />
+						<div className="border-t border-slate-100 px-4 py-12 text-center">
 							<p className="text-sm font-semibold text-slate-700">
-								Belum ada mata kuliah yang terdaftar untuk mahasiswa ini
+								Belum ada mata kuliah untuk semester ini.
 							</p>
-							<p className="text-xs text-slate-500 max-w-sm mx-auto">
-								Pastikan kurikulum dan jadwal mata kuliah untuk Kohort{" "}
-								{summaryData?.cohort} telah dibuka.
+							<p className="mt-1 text-sm text-slate-500">
+								Pastikan kurikulum dan jadwal Angkatan {summaryData?.cohort}{" "}
+								sudah dibuka.
 							</p>
 						</div>
 					) : (
-						<div className="overflow-x-auto">
-							<Table>
-								<TableHeader className="bg-slate-50/90 text-xs">
-									<TableRow>
-										<TableHead className="w-12 text-center font-bold">
-											No
-										</TableHead>
-										<TableHead className="w-24 font-bold">Kode</TableHead>
-										<TableHead className="font-bold min-w-[200px]">
-											Mata Kuliah
-										</TableHead>
-										<TableHead className="text-center font-bold w-14">
-											SKS
-										</TableHead>
-										<TableHead className="text-center font-bold w-20">
-											Presensi
-										</TableHead>
-										<TableHead className="text-center font-bold w-16">
-											Teori
-										</TableHead>
-										<TableHead className="text-center font-bold w-16">
-											Praktik
-										</TableHead>
-										<TableHead className="text-center font-bold w-16">
-											UTS
-										</TableHead>
-										<TableHead className="text-center font-bold w-16">
-											UAS
-										</TableHead>
-										<TableHead className="text-center font-bold w-20 bg-blue-50/50 text-[#0517B0]">
-											Nilai Akhir
-										</TableHead>
-										<TableHead className="text-center font-bold w-16 bg-blue-50/50 text-[#0517B0]">
-											Grade
-										</TableHead>
-										<TableHead className="text-center font-bold w-24">
-											Status
-										</TableHead>
-									</TableRow>
-								</TableHeader>
-								<TableBody>
-									{grades.map((item: any, idx: number) => {
-										const isA = item.grade?.startsWith("A");
-										const isB = item.grade?.startsWith("B");
-										const isC = item.grade?.startsWith("C");
-										const isFail = item.grade === "D" || item.grade === "E";
-
-										return (
-											<TableRow
-												key={item.courseId || idx}
-												className="hover:bg-slate-50/80 text-xs"
-											>
-												<TableCell className="text-center font-mono text-slate-500">
-													{idx + 1}
-												</TableCell>
-												<TableCell className="font-mono font-bold text-slate-700">
-													{item.code}
-												</TableCell>
-												<TableCell>
-													<div className="flex items-center gap-2 flex-wrap">
-														<span className="font-semibold text-slate-900">
+						<>
+							{/* Desktop & tablet: tabel ringkas */}
+							<div className="hidden overflow-x-auto border-t border-slate-100 md:block">
+								<Table>
+									<TableHeader className="bg-slate-50">
+										<TableRow className="hover:bg-transparent">
+											<TableHead className="py-3 pl-6 text-xs font-semibold text-slate-600">
+												Mata Kuliah
+											</TableHead>
+											<TableHead className="w-14 text-center text-xs font-semibold text-slate-600">
+												SKS
+											</TableHead>
+											<TableHead className="w-20 text-center text-xs font-semibold text-slate-600">
+												Presensi
+											</TableHead>
+											<TableHead className="w-14 text-center text-xs font-semibold text-slate-600">
+												UTS
+											</TableHead>
+											<TableHead className="w-14 text-center text-xs font-semibold text-slate-600">
+												UAS
+											</TableHead>
+											<TableHead className="w-28 text-center text-xs font-semibold text-slate-600">
+												<Tooltip>
+													<TooltipTrigger className="inline-flex items-center gap-1 rounded-sm">
+														Nilai akhir
+														<Info className="size-3.5 text-slate-400" />
+													</TooltipTrigger>
+													<TooltipContent className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white">
+														Bobot: presensi 10–15%, teori 20–25%, praktik 40%,
+														UTS 15–30%, UAS 15–30%.
+													</TooltipContent>
+												</Tooltip>
+											</TableHead>
+											<TableHead className="w-28 text-xs font-semibold text-slate-600">
+												Status
+											</TableHead>
+											<TableHead className="w-28 pr-6">
+												<span className="sr-only">Rincian</span>
+											</TableHead>
+										</TableRow>
+									</TableHeader>
+									<TableBody>
+										{grades.map((item: any, idx: number) => {
+											const key = item.courseId || idx;
+											const st = courseStatus(item);
+											return [
+												<TableRow
+													key={key}
+													className="border-slate-100 hover:bg-slate-50/60"
+												>
+													<TableCell className="py-3 pl-6 whitespace-normal">
+														<span className="block text-sm font-medium text-slate-900">
 															{item.name}
 														</span>
-														{item.isCustomEnrollment && (
-															<Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[10px] px-1.5 py-0 font-bold">
-																Peserta Tambahan
-															</Badge>
-														)}
-													</div>
-													<div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5">
-														<span className="capitalize text-slate-600">
-															{item.type}
-														</span>
-														<span>•</span>
-														<span>{item.dosenName || "Dosen Pengampu"}</span>
-														{item.enrollmentNotes && (
-															<span className="italic text-slate-400">
-																({item.enrollmentNotes})
-															</span>
-														)}
-													</div>
-												</TableCell>
-												<TableCell className="text-center font-mono font-bold text-slate-800">
-													{item.sks}
-												</TableCell>
-												<TableCell className="text-center font-mono">
-													<span
-														className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${
-															item.attendanceRate >= 80
-																? "text-emerald-700 bg-emerald-50"
-																: "text-rose-700 bg-rose-50"
-														}`}
+														{metaLine(item)}
+													</TableCell>
+													<TableCell className="text-center text-sm tabular-nums text-slate-700">
+														{item.sks}
+													</TableCell>
+													<TableCell
+														className={`text-center text-sm tabular-nums ${item.attendanceRate >= 80 ? "text-slate-700" : "text-rose-700"}`}
 													>
 														{item.attendanceRate}%
-													</span>
-													<div className="text-[10px] text-slate-400 mt-0.5">
-														{item.attendancePresent}/16
-													</div>
-												</TableCell>
-												<TableCell className="text-center font-mono text-slate-700">
-													{item.theoryScore !== null &&
-													item.theoryScore !== undefined
-														? item.theoryScore
-														: "-"}
-												</TableCell>
-												<TableCell className="text-center font-mono text-slate-700">
-													{item.practicalScore !== null &&
-													item.practicalScore !== undefined
-														? item.practicalScore
-														: "-"}
-												</TableCell>
-												<TableCell className="text-center font-mono text-slate-700">
-													{item.utsScore !== null && item.utsScore !== undefined
-														? item.utsScore
-														: "-"}
-												</TableCell>
-												<TableCell className="text-center font-mono text-slate-700">
-													{item.uasScore !== null && item.uasScore !== undefined
-														? item.uasScore
-														: "-"}
-												</TableCell>
-												<TableCell className="text-center font-mono font-bold text-sm bg-blue-50/30 text-blue-950">
-													{item.grade &&
-													item.grade !== "-" &&
-													item.status !== "BELUM_DINILAI"
-														? item.finalScore
-														: "-"}
-												</TableCell>
-												<TableCell className="text-center bg-blue-50/30">
-													{item.grade &&
-													item.grade !== "-" &&
-													item.status !== "BELUM_DINILAI" ? (
-														<Badge
-															className={`font-black text-xs px-2 py-0.5 ${
-																isA
-																	? "bg-emerald-100 text-emerald-800 border-emerald-300"
-																	: isB
-																		? "bg-blue-100 text-blue-800 border-blue-300"
-																		: isC
-																			? "bg-amber-100 text-amber-800 border-amber-300"
-																			: "bg-rose-100 text-rose-800 border-rose-300"
-															}`}
-														>
-															{item.grade}
-														</Badge>
-													) : (
-														<span className="text-slate-400 font-mono text-xs">
-															-
-														</span>
-													)}
-												</TableCell>
-												<TableCell className="text-center">
-													{!item.grade ||
-													item.grade === "-" ||
-													item.status === "BELUM_DINILAI" ? (
-														<Badge className="bg-slate-100 text-slate-600 border-slate-200 text-[10px]">
-															Belum Dinilai
-														</Badge>
-													) : item.isPassed ? (
-														<Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px]">
-															Lulus
-														</Badge>
-													) : (
-														<Badge className="bg-rose-50 text-rose-700 border-rose-200 text-[10px]">
-															Tidak Lulus
-														</Badge>
-													)}
-												</TableCell>
-											</TableRow>
-										);
-									})}
+													</TableCell>
+													<TableCell className="text-center text-sm tabular-nums text-slate-700">
+														{score(item.utsScore)}
+													</TableCell>
+													<TableCell className="text-center text-sm tabular-nums text-slate-700">
+														{score(item.uasScore)}
+													</TableCell>
+													<TableCell className="text-center text-sm tabular-nums text-slate-900">
+														{isGraded(item) ? (
+															<span className="font-semibold">
+																{item.finalScore} · {item.grade}
+															</span>
+														) : (
+															<span className="text-slate-400">-</span>
+														)}
+													</TableCell>
+													<TableCell className={`text-sm ${st.cls}`}>
+														{st.label}
+													</TableCell>
+													<TableCell className="pr-4 text-right">
+														{toggleButton(item, idx)}
+													</TableCell>
+												</TableRow>,
+												openRow === key && (
+													<TableRow
+														key={`${key}-rincian`}
+														id={`rincian-${key}`}
+														className="border-slate-100 bg-slate-50/60 hover:bg-slate-50/60"
+													>
+														<TableCell colSpan={8} className="px-6 py-3">
+															{rowDetail(item)}
+														</TableCell>
+													</TableRow>
+												),
+											];
+										})}
+									</TableBody>
+								</Table>
+							</div>
 
-									{/* Total & Rata-rata Footer */}
-									<TableRow className="bg-slate-100/90 font-bold text-xs border-t-2 border-slate-300">
-										<TableCell
-											colSpan={3}
-											className="text-right uppercase tracking-wider text-slate-800"
-										>
-											Total SKS Semester {selectedSemester}:
-										</TableCell>
-										<TableCell className="text-center font-mono text-blue-950 text-sm">
-											{totalSksTaken} SKS
-										</TableCell>
-										<TableCell
-											colSpan={6}
-											className="text-right text-slate-700"
-										>
-											Total SKS Lulus:{" "}
-											<span className="font-mono text-emerald-800">
-												{totalSksPassed} SKS
+							{/* Ponsel: daftar per mata kuliah, tanpa geser ke samping */}
+							<ul className="divide-y divide-slate-100 border-t border-slate-100 md:hidden">
+								{grades.map((item: any, idx: number) => {
+									const key = item.courseId || idx;
+									const st = courseStatus(item);
+									return (
+										<li key={key} className="space-y-1.5 p-4">
+											<span className="block text-base font-medium text-slate-900">
+												{item.name}
 											</span>
-										</TableCell>
-										<TableCell className="text-center font-mono font-bold text-sm text-[#0517B0]">
-											IPS: {gpaDisplay}
-										</TableCell>
-										<TableCell />
-									</TableRow>
-								</TableBody>
-							</Table>
-						</div>
+											{metaLine(item)}
+											<div className="flex flex-wrap items-center justify-between gap-x-3">
+												<span className="text-sm text-slate-700">
+													{item.sks} SKS · Nilai{" "}
+													<span className="font-semibold tabular-nums text-slate-900">
+														{isGraded(item)
+															? `${item.finalScore} · ${item.grade}`
+															: "-"}
+													</span>{" "}
+													· <span className={st.cls}>{st.label}</span>
+												</span>
+												{toggleButton(item, idx, "-mr-2")}
+											</div>
+											{openRow === key && (
+												<div id={`rincian-${key}`} className="pt-1">
+													<p className="mb-2 text-sm text-slate-600">
+														Presensi {item.attendanceRate}% · UTS{" "}
+														{score(item.utsScore)} · UAS {score(item.uasScore)}
+													</p>
+													{rowDetail(item)}
+												</div>
+											)}
+										</li>
+									);
+								})}
+							</ul>
+
+							{/* Total */}
+							<p className="flex flex-wrap justify-end gap-x-6 gap-y-1 border-t border-slate-100 px-4 py-4 text-sm text-slate-600 sm:px-6">
+								<span>
+									Total{" "}
+									<span className="font-semibold tabular-nums text-slate-900">
+										{totalSksTaken} SKS
+									</span>
+								</span>
+								<span>
+									Lulus{" "}
+									<span className="font-semibold tabular-nums text-slate-900">
+										{totalSksPassed} SKS
+									</span>
+								</span>
+								<span>
+									IPS{" "}
+									<span className="font-semibold tabular-nums text-slate-900">
+										{ipsDisplay}
+									</span>
+								</span>
+							</p>
+						</>
 					)}
-				</CardContent>
-			</Card>
-		</div>
+				</div>
+			</div>
+		</TooltipProvider>
 	);
 }

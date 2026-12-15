@@ -10,10 +10,10 @@ import {
 	ShieldCheck,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
+import { KopSurat } from "@/components/common/KopSurat";
 import { Button } from "@/components/ui/button";
 import { API_URL, getToken } from "@/lib/eden";
 
@@ -22,6 +22,11 @@ export default function StudentTranscriptPrintPage() {
 	const router = useRouter();
 
 	const studentId = Number(params.id);
+	// Halaman ini juga dipakai portal mahasiswa (/mahasiswa/kuliah/[id]/...).
+	const isPortal = usePathname().startsWith("/mahasiswa");
+	const backHref = isPortal
+		? "/mahasiswa/kuliah"
+		: `/dashboard/students/${studentId}?tab=akademik&subtab=nilai-khs`;
 
 	const [isLoading, setIsLoading] = useState(true);
 	const [summaryData, setSummaryData] = useState<any>(null);
@@ -134,18 +139,16 @@ export default function StudentTranscriptPrintPage() {
 			/>
 
 			{/* Top Control Bar - Hidden in Print */}
-			<div className="max-w-4xl mx-auto mb-6 flex items-center justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-xs print:hidden">
+			<div className="max-w-4xl mx-auto mb-6 flex flex-wrap items-center justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-xs print:hidden">
 				<div className="flex items-center gap-3">
-					<Link
-						href={`/dashboard/students/${studentId}?tab=akademik&subtab=nilai-khs`}
-					>
+					<Link href={backHref}>
 						<Button
 							variant="outline"
 							size="sm"
 							className="gap-1.5 text-xs text-slate-600 hover:text-slate-900 border-slate-200"
 						>
 							<ArrowLeft className="w-3.5 h-3.5" />
-							Kembali ke Panel Akademik
+							{isPortal ? "Kembali ke Kuliah" : "Kembali ke Panel Akademik"}
 						</Button>
 					</Link>
 				</div>
@@ -171,48 +174,8 @@ export default function StudentTranscriptPrintPage() {
 					</p>
 				</div>
 			) : (
-				<div className="printable-area max-w-4xl mx-auto bg-white p-8 sm:p-12 rounded-xl border border-slate-200 shadow-sm print:shadow-none print:border-none print:p-0 space-y-5">
-					{/* Kop Surat Lembaga Resmi Nusadaya */}
-					<div className="flex items-center justify-between pb-2">
-						<div className="flex items-center gap-4">
-							<img
-								src="/logonusadaya.png"
-								alt="Logo Nusadaya Academy"
-								className="h-16 w-auto object-contain shrink-0"
-							/>
-							<div>
-								<h2 className="text-lg sm:text-xl font-black uppercase text-black font-serif leading-tight">
-									NUSADAYA ACADEMY
-								</h2>
-								<p className="text-xs font-bold text-neutral-900 tracking-wide mt-0.5">
-									Lembaga Pendidikan & Pelatihan Kerja Perhotelan & Kapal Pesiar
-								</p>
-								<p className="text-[10px] text-neutral-600 mt-0.5 leading-snug">
-									Kampus Utama: Jl. Raya Dalung No. 88, Kuta Utara, Badung, Bali
-									| Telp: (0361) 900-8888
-								</p>
-								<p className="text-[9.5px] text-neutral-500 leading-snug">
-									Website: nusadayaacademy.sch.id | Email:
-									akademik@nusadayaacademy.sch.id
-								</p>
-							</div>
-						</div>
-						<div className="text-right hidden sm:block shrink-0">
-							<Badge
-								variant="outline"
-								className="border-slate-800 bg-neutral-100 text-slate-900 text-[10px] font-bold px-2.5 py-0.5"
-							>
-								TRANSKRIP RESMI
-							</Badge>
-							<p className="text-[10px] text-slate-500 font-mono mt-1">
-								Doc: AKD-TRX/VER-2026
-							</p>
-						</div>
-					</div>
-
-					{/* Double-Line Separator Garis Kop Formal */}
-					<div className="border-b-[2px] border-black mt-1 mb-[1.5px]" />
-					<div className="border-b-[0.75px] border-black mb-4" />
+				<div className="font-dokumen printable-area max-w-4xl mx-auto bg-white p-8 sm:p-12 rounded-xl border border-slate-200 shadow-sm print:shadow-none print:border-none print:p-0 space-y-5">
+					<KopSurat />
 
 					{/* Judul Dokumen */}
 					<div className="text-center space-y-1">
@@ -281,8 +244,8 @@ export default function StudentTranscriptPrintPage() {
 					</div>
 
 					{/* Tabel Transkrip Lengkap (Clean A4 Table - Tanpa Scrollbar & Tanpa Bobot/Mutu) */}
-					<div className="border border-slate-300 rounded-lg overflow-hidden w-full">
-						<table className="w-full text-xs border-collapse">
+					<div className="border border-slate-300 rounded-lg overflow-x-auto print:overflow-hidden w-full">
+						<table className="table-zebra w-full text-xs border-collapse">
 							<thead className="bg-slate-100 font-bold text-slate-900 border-b border-slate-300">
 								<tr>
 									<th className="w-10 text-center font-bold text-slate-900 py-2.5 px-2">
