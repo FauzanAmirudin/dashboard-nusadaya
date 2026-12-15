@@ -1,20 +1,6 @@
 "use client";
 
-import {
-	BookMarked,
-	Calendar,
-	Edit2,
-	Eye,
-	HelpCircle,
-	Loader2,
-	MessageSquare,
-	Plus,
-	Save,
-	Sparkles,
-	Tag,
-	Trash2,
-	X,
-} from "lucide-react";
+import { Edit2, Loader2, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -27,9 +13,7 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
 	Dialog,
 	DialogContent,
@@ -54,8 +38,8 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import { Textarea } from "@/components/ui/textarea";
 import { API_URL, getToken } from "@/lib/eden";
+import { cn } from "@/lib/utils";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -101,16 +85,6 @@ const LANGUAGE_LABELS: Record<string, string> = {
 	lainnya: "Bahasa Lainnya",
 };
 
-const LANGUAGE_COLORS: Record<string, string> = {
-	inggris: "bg-blue-50 text-blue-700 border-blue-200",
-	mandarin: "bg-red-50 text-red-700 border-red-200",
-	jepang: "bg-rose-50 text-rose-700 border-rose-200",
-	jerman: "bg-amber-50 text-amber-700 border-amber-200",
-	arab: "bg-emerald-50 text-emerald-700 border-emerald-200",
-	korea: "bg-indigo-50 text-indigo-700 border-indigo-200",
-	lainnya: "bg-slate-100 text-slate-600 border-slate-200",
-};
-
 function getLanguageLabel(session: {
 	language: string;
 	languageCustom?: string | null;
@@ -122,9 +96,10 @@ function getLanguageLabel(session: {
 	return LANGUAGE_LABELS[key] ?? session.language;
 }
 
-function getLanguageBadgeClass(language: string): string {
-	return LANGUAGE_COLORS[language] ?? LANGUAGE_COLORS.lainnya;
-}
+const fieldClass = "h-11 bg-white text-sm sm:h-9";
+const labelClass = "text-xs font-medium text-slate-600";
+const primaryClass =
+	"h-11 gap-2 bg-[#0517B0] px-4 text-white hover:bg-[#0517B0]/90 sm:h-9";
 
 // ── Initial Form State ────────────────────────────────────────────────────────
 
@@ -491,979 +466,329 @@ export function TabHafalan({ studentId, canEdit }: Props) {
 
 	// ── Render ─────────────────────────────────────────────────────────────────
 
+	const resetAddForm = () => {
+		setShowAddForm(false);
+		setAddForm(INITIAL_FORM);
+		setInputAddVocab("");
+		setInputAddSentence("");
+	};
+
 	return (
 		<>
-			<div className="space-y-5">
-				{/* Summary Cards */}
-				<div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-					<Card className="bg-white border border-slate-200/90 shadow-2xs rounded-2xl overflow-hidden hover:border-slate-300 transition-all">
-						<CardContent className="p-4 sm:p-5 flex items-center gap-4">
-							<div className="w-11 h-11 rounded-xl bg-blue-50 text-[#0517B0] flex items-center justify-center shrink-0 shadow-2xs">
-								<BookMarked className="w-5 h-5" />
-							</div>
-							<div className="space-y-0.5">
-								<p className="text-xs text-slate-500 font-medium">
-									Total Sesi Setoran
-								</p>
-								<p className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-									{sessions.length}{" "}
-									<span className="text-xs font-semibold text-slate-400 font-normal">
-										Sesi
-									</span>
-								</p>
-							</div>
-						</CardContent>
-					</Card>
-
-					<Card className="bg-white border border-slate-200/90 shadow-2xs rounded-2xl overflow-hidden hover:border-slate-300 transition-all">
-						<CardContent className="p-4 sm:p-5 flex items-center gap-4">
-							<div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 shadow-2xs">
-								<Tag className="w-5 h-5" />
-							</div>
-							<div className="space-y-0.5">
-								<p className="text-xs text-slate-500 font-medium">
-									Total Kosakata
-								</p>
-								<p className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-									{totalVocab.toLocaleString("id-ID")}{" "}
-									<span className="text-xs font-semibold text-slate-400 font-normal">
-										Kata
-									</span>
-								</p>
-							</div>
-						</CardContent>
-					</Card>
-
-					<Card className="bg-white border border-slate-200/90 shadow-2xs rounded-2xl overflow-hidden hover:border-slate-300 transition-all">
-						<CardContent className="p-4 sm:p-5 flex items-center gap-4">
-							<div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 shadow-2xs">
-								<MessageSquare className="w-5 h-5" />
-							</div>
-							<div className="space-y-0.5">
-								<p className="text-xs text-slate-500 font-medium">
-									Total Kalimat
-								</p>
-								<p className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-									{totalSentence.toLocaleString("id-ID")}{" "}
-									<span className="text-xs font-semibold text-slate-400 font-normal">
-										Kalimat
-									</span>
-								</p>
-							</div>
-						</CardContent>
-					</Card>
+			<section className="rounded-xl border border-slate-200 bg-white">
+				<div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+					<div className="min-w-0">
+						<h3 className="text-base font-semibold text-slate-900">
+							Setoran hafalan
+						</h3>
+						<p className="mt-0.5 text-sm text-slate-500 tabular-nums">
+							{sessions.length} sesi · {totalVocab.toLocaleString("id-ID")} kata
+							· {totalSentence.toLocaleString("id-ID")} kalimat
+						</p>
+					</div>
+					{canEdit && !showAddForm && (
+						<Button
+							onClick={() => setShowAddForm(true)}
+							className={cn(primaryClass, "w-full sm:w-auto")}
+						>
+							Tambah hafalan
+						</Button>
+					)}
 				</div>
 
-				{/* Main Card */}
-				<Card className="bg-white border border-slate-200/90 shadow-2xs rounded-2xl overflow-hidden">
-					<CardHeader className="p-4 sm:p-5 border-b border-slate-100 bg-white">
-						<div className="flex items-center justify-between">
-							<div className="flex items-center gap-3">
-								<div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0517B0] flex items-center justify-center shrink-0 shadow-2xs">
-									<BookMarked className="w-5 h-5" />
-								</div>
-								<div>
-									<CardTitle className="text-sm sm:text-base font-bold text-slate-800">
-										Riwayat Setoran Hafalan
-									</CardTitle>
-									<p className="text-xs text-slate-500 mt-0.5">
-										Pemantauan progres penguasaan bahasa asing mahasiswa
-									</p>
-								</div>
-							</div>
-							{canEdit && !showAddForm && (
-								<Button
-									size="sm"
-									onClick={() => setShowAddForm(true)}
-									className="h-8 text-xs gap-1.5 text-white bg-[#0517B0] hover:bg-[#0517B0]/90 shadow-2xs font-semibold"
-								>
-									<Plus className="w-3.5 h-3.5" />
-									<span>Tambah Hafalan</span>
-								</Button>
-							)}
-						</div>
-					</CardHeader>
-					<CardContent className="p-5 space-y-4">
-						{/* Add Form */}
-						{canEdit && showAddForm && (
-							<div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 sm:p-5 space-y-4 shadow-xs">
-								<div className="flex items-center justify-between border-b border-blue-200/80 pb-2.5">
-									<p className="text-sm font-bold text-slate-800 flex items-center gap-2">
-										<Sparkles className="w-4 h-4 text-[#0517B0]" />
-										Tambah Setoran Hafalan Baru
-									</p>
-									<Badge
-										variant="outline"
-										className="bg-white text-[#0517B0] border-blue-200 text-xs font-semibold"
-									>
-										Tag Mode Aktif
-									</Badge>
-								</div>
-
-								{/* Top Inputs: Tanggal & Bahasa */}
-								<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-									<div className="space-y-1.5">
-										<Label className="text-xs font-medium text-slate-700">
-											Tanggal Setoran *
-										</Label>
-										<Input
-											type="date"
-											value={
-												addForm.date || new Date().toISOString().split("T")[0]
-											}
-											onChange={(e) =>
-												setAddForm((p) => ({
-													...p,
-													date: e.target.value,
-												}))
-											}
-											className="h-9 text-sm bg-white"
-										/>
-									</div>
-									<div className="space-y-1.5">
-										<Label className="text-xs font-medium text-slate-700">
-											Bahasa
-										</Label>
-										<Select
-											value={addForm.language}
-											onValueChange={(v) =>
-												setAddForm((p) => ({
-													...p,
-													language: v ?? "inggris",
-													languageCustom: "",
-												}))
-											}
-										>
-											<SelectTrigger className="h-9 text-sm bg-white">
-												<SelectValue placeholder="Pilih Bahasa">
-													{LANGUAGE_LABELS[addForm.language] ||
-														addForm.language}
-												</SelectValue>
-											</SelectTrigger>
-											<SelectContent>
-												<SelectItem value="inggris">Bahasa Inggris</SelectItem>
-												<SelectItem value="mandarin">
-													Bahasa Mandarin
-												</SelectItem>
-												<SelectItem value="jepang">Bahasa Jepang</SelectItem>
-												<SelectItem value="jerman">Bahasa Jerman</SelectItem>
-												<SelectItem value="arab">Bahasa Arab</SelectItem>
-												<SelectItem value="korea">Bahasa Korea</SelectItem>
-												<SelectItem value="lainnya">
-													Bahasa Lainnya...
-												</SelectItem>
-											</SelectContent>
-										</Select>
-									</div>
-									{addForm.language === "lainnya" && (
-										<div className="space-y-1.5 sm:col-span-2">
-											<Label className="text-xs font-medium text-slate-700">
-												Nama Bahasa Lainnya *
-											</Label>
-											<Input
-												placeholder="Contoh: Prancis, Spanyol..."
-												value={addForm.languageCustom}
-												onChange={(e) =>
-													setAddForm((p) => ({
-														...p,
-														languageCustom: e.target.value,
-													}))
-												}
-												className="h-9 text-sm bg-white"
-											/>
-										</div>
-									)}
-								</div>
-
-								{/* Tag Section 1: Kosakata (Per Kata) */}
-								<div className="space-y-2 bg-white/90 p-3.5 rounded-xl border border-blue-100 shadow-2xs">
-									<div className="flex items-center justify-between">
-										<Label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-											<Tag className="w-3.5 h-3.5 text-blue-600" />
-											Catat Kosakata yang Dihafal (Per Kata)
-										</Label>
-										<Badge
-											variant="secondary"
-											className="bg-blue-50 text-blue-700 font-semibold text-xs border border-blue-200"
-										>
-											{addForm.vocabList.length} kata
-										</Badge>
-									</div>
-
-									{/* Input box */}
-									<div className="flex gap-2">
-										<Input
-											placeholder="Ketik kata lalu tekan Enter atau koma (contoh: apple, spoon, kitchen)..."
-											value={inputAddVocab}
-											onChange={(e) => setInputAddVocab(e.target.value)}
-											onKeyDown={(e) => {
-												if (e.key === "Enter" || e.key === ",") {
-													e.preventDefault();
-													handleAddVocabTags(inputAddVocab, false);
-												}
-											}}
-											className="h-9 text-sm bg-white"
-										/>
-										<Button
-											type="button"
-											variant="outline"
-											size="sm"
-											onClick={() => handleAddVocabTags(inputAddVocab, false)}
-											disabled={!inputAddVocab.trim()}
-											className="h-9 px-3 text-xs bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200 shrink-0 font-semibold"
-										>
-											<Plus className="w-3.5 h-3.5 mr-1" />
-											Tambah
-										</Button>
-									</div>
-
-									{/* Tags chips container */}
-									{addForm.vocabList.length > 0 ? (
-										<div className="flex flex-wrap gap-1.5 pt-1.5 max-h-36 overflow-y-auto pr-1">
-											{addForm.vocabList.map((word, idx) => (
-												<span
-													key={idx}
-													className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200/90 shadow-2xs group animate-in fade-in zoom-in-95 duration-150"
-												>
-													<span>{word}</span>
-													<button
-														type="button"
-														onClick={() => handleRemoveVocabTag(idx, false)}
-														className="text-blue-500 hover:text-blue-900 rounded p-0.5 hover:bg-blue-200/50 transition-colors"
-														title="Hapus kata"
-													>
-														<X className="w-3 h-3" />
-													</button>
-												</span>
-											))}
-										</div>
-									) : (
-										<p className="text-[11px] text-slate-400 italic pt-0.5">
-											Belum ada kosakata yang dicatat. Ketik kata di atas untuk
-											menambahkan tag kata.
-										</p>
-									)}
-								</div>
-
-								{/* Tag Section 2: Kalimat (Per Kalimat) */}
-								<div className="space-y-2 bg-white/90 p-3.5 rounded-xl border border-amber-100 shadow-2xs">
-									<div className="flex items-center justify-between">
-										<Label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-											<MessageSquare className="w-3.5 h-3.5 text-amber-600" />
-											Catat Kalimat yang Dihafal (Per Kalimat)
-										</Label>
-										<Badge
-											variant="secondary"
-											className="bg-amber-50 text-amber-800 font-semibold text-xs border border-amber-200"
-										>
-											{addForm.sentenceList.length} kalimat
-										</Badge>
-									</div>
-
-									{/* Input box */}
-									<div className="flex gap-2">
-										<Input
-											placeholder="Ketik kalimat lengkap lalu tekan Enter (contoh: I would like to order a glass of water)..."
-											value={inputAddSentence}
-											onChange={(e) => setInputAddSentence(e.target.value)}
-											onKeyDown={(e) => {
-												if (e.key === "Enter") {
-													e.preventDefault();
-													handleAddSentenceTag(inputAddSentence, false);
-												}
-											}}
-											className="h-9 text-sm bg-white"
-										/>
-										<Button
-											type="button"
-											variant="outline"
-											size="sm"
-											onClick={() =>
-												handleAddSentenceTag(inputAddSentence, false)
-											}
-											disabled={!inputAddSentence.trim()}
-											className="h-9 px-3 text-xs bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200 shrink-0 font-semibold"
-										>
-											<Plus className="w-3.5 h-3.5 mr-1" />
-											Tambah
-										</Button>
-									</div>
-
-									{/* Tags chips container */}
-									{addForm.sentenceList.length > 0 ? (
-										<div className="flex flex-col gap-1.5 pt-1.5 max-h-40 overflow-y-auto pr-1">
-											{addForm.sentenceList.map((sentence, idx) => (
-												<div
-													key={idx}
-													className="inline-flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs bg-amber-50/90 text-amber-950 border border-amber-200 shadow-2xs animate-in fade-in zoom-in-95 duration-150"
-												>
-													<div className="flex items-start gap-2">
-														<span className="font-bold text-amber-700 shrink-0">
-															#{idx + 1}
-														</span>
-														<span className="font-medium">{sentence}</span>
-													</div>
-													<button
-														type="button"
-														onClick={() => handleRemoveSentenceTag(idx, false)}
-														className="text-amber-600 hover:text-amber-950 rounded p-0.5 hover:bg-amber-200/50 transition-colors shrink-0"
-														title="Hapus kalimat"
-													>
-														<X className="w-3.5 h-3.5" />
-													</button>
-												</div>
-											))}
-										</div>
-									) : (
-										<p className="text-[11px] text-slate-400 italic pt-0.5">
-											Belum ada kalimat yang dicatat. Ketik kalimat di atas
-											untuk menambahkan tag kalimat.
-										</p>
-									)}
-								</div>
-
-								{/* Section 3: Catatan Tambahan (Opsional) */}
-								<div className="space-y-1.5">
-									<Label className="text-xs font-medium text-slate-700">
-										Catatan Evaluasi / Keterangan (Opsional)
-									</Label>
-									<Input
-										placeholder="Catatan tambahan seputar kelancaran pengucapan atau intonasi..."
-										value={addForm.notes}
-										onChange={(e) =>
-											setAddForm((p) => ({ ...p, notes: e.target.value }))
-										}
-										className="h-9 text-sm bg-white"
+				{canEdit && showAddForm && (
+					<div className="space-y-4 border-t border-slate-100 p-4 sm:p-6">
+						<p className="text-sm font-medium text-slate-900">
+							Setoran hafalan baru
+						</p>
+						<HafalanFields
+							idPrefix="add"
+							form={addForm}
+							setForm={setAddForm}
+							vocabInput={inputAddVocab}
+							setVocabInput={setInputAddVocab}
+							sentenceInput={inputAddSentence}
+							setSentenceInput={setInputAddSentence}
+							onAddVocab={() => handleAddVocabTags(inputAddVocab, false)}
+							onRemoveVocab={(idx) => handleRemoveVocabTag(idx, false)}
+							onAddSentence={() =>
+								handleAddSentenceTag(inputAddSentence, false)
+							}
+							onRemoveSentence={(idx) => handleRemoveSentenceTag(idx, false)}
+						/>
+						<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+							<Button
+								variant="outline"
+								onClick={resetAddForm}
+								className="h-11 px-4 sm:h-9"
+							>
+								Batal
+							</Button>
+							<Button
+								onClick={handleAdd}
+								disabled={isAdding}
+								className={primaryClass}
+							>
+								{isAdding && (
+									<Loader2
+										className="h-4 w-4 animate-spin"
+										aria-hidden="true"
 									/>
-								</div>
-
-								{/* Action Buttons */}
-								<div className="flex justify-end gap-2 pt-2 border-t border-blue-200/60">
-									<Button
-										size="sm"
-										variant="outline"
-										onClick={() => {
-											setShowAddForm(false);
-											setAddForm(INITIAL_FORM);
-											setInputAddVocab("");
-											setInputAddSentence("");
-										}}
-										className="h-8 text-xs gap-1"
-									>
-										<X className="w-3.5 h-3.5" />
-										Batal
-									</Button>
-									<Button
-										size="sm"
-										onClick={handleAdd}
-										disabled={isAdding}
-										className="h-8 text-xs gap-1.5 text-white"
-										style={{ backgroundColor: "#0517B0" }}
-									>
-										{isAdding ? (
-											<Loader2 className="w-3.5 h-3.5 animate-spin" />
-										) : (
-											<Save className="w-3.5 h-3.5" />
-										)}
-										Simpan
-									</Button>
-								</div>
-							</div>
-						)}
-
-						{/* Table */}
-						{isLoading ? (
-							<div className="flex items-center justify-center py-12 gap-2 text-slate-400">
-								<Loader2 className="w-5 h-5 animate-spin" />
-								<span className="text-sm">Memuat data...</span>
-							</div>
-						) : sessions.length === 0 ? (
-							<div className="text-center py-12 text-slate-400">
-								<BookMarked className="w-10 h-10 mx-auto mb-3 text-slate-300" />
-								<p className="text-sm font-medium text-slate-500">
-									Belum ada setoran hafalan
-								</p>
-								{canEdit && (
-									<p className="text-xs text-slate-400 mt-1">
-										Klik "Tambah Hafalan" untuk menambahkan setoran pertama
-										beserta catatan kosakata & kalimat
-									</p>
 								)}
-							</div>
-						) : (
-							<div className="rounded-xl border border-slate-200 overflow-x-auto shadow-2xs">
-								<Table>
-									<TableHeader>
-										<TableRow className="bg-slate-50/80">
-											<TableHead className="text-xs font-semibold text-slate-700 min-w-[150px]">
-												Bahasa & Tanggal
-											</TableHead>
-											<TableHead className="text-xs font-semibold text-slate-700 min-w-[220px]">
-												Kosakata Dihafal
-											</TableHead>
-											<TableHead className="text-xs font-semibold text-slate-700 min-w-[260px]">
-												Kalimat Dihafal
-											</TableHead>
-											<TableHead className="text-xs font-semibold text-slate-700 min-w-[160px]">
-												Catatan / Evaluasi
-											</TableHead>
-											<TableHead className="text-xs font-semibold text-slate-700 text-center w-[100px]">
-												Aksi
-											</TableHead>
-										</TableRow>
-									</TableHeader>
-									<TableBody>
-										{sessions.map((session) => {
-											const vocabList = Array.isArray(session.vocabList)
-												? session.vocabList
-												: [];
-											const sentenceList = Array.isArray(session.sentenceList)
-												? session.sentenceList
-												: [];
-											const rawDate = session.date || session.createdAt;
-											const formattedDate = new Date(
-												rawDate,
-											).toLocaleDateString("id-ID", {
-												day: "numeric",
-												month: "short",
-												year: "numeric",
-											});
+								Simpan
+							</Button>
+						</div>
+					</div>
+				)}
 
-											return (
-												<TableRow
-													key={session.id}
-													className="hover:bg-slate-50/60 transition-colors"
+				{isLoading ? (
+					<div
+						className="flex items-center justify-center gap-2 border-t border-slate-100 px-4 py-12 text-sm text-slate-500"
+						role="status"
+					>
+						<Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+						Memuat setoran hafalan…
+					</div>
+				) : sessions.length === 0 ? (
+					<p className="border-t border-slate-100 px-4 py-12 text-center text-sm text-slate-500">
+						Belum ada setoran hafalan.
+						{canEdit && " Klik “Tambah hafalan” untuk mencatat yang pertama."}
+					</p>
+				) : (
+					<Table>
+						<TableHeader className="hidden bg-slate-50 md:table-header-group">
+							<TableRow className="hover:bg-transparent">
+								<TableHead className="px-4 text-xs font-semibold text-slate-600 sm:px-6">
+									Sesi
+								</TableHead>
+								<TableHead className="hidden text-xs font-semibold text-slate-600 md:table-cell">
+									Hafalan
+								</TableHead>
+								<TableHead className="px-4 sm:px-6">
+									<span className="sr-only">Aksi</span>
+								</TableHead>
+							</TableRow>
+						</TableHeader>
+						<TableBody>
+							{sessions.map((session) => {
+								const vocabList = Array.isArray(session.vocabList)
+									? session.vocabList
+									: [];
+								const sentenceList = Array.isArray(session.sentenceList)
+									? session.sentenceList
+									: [];
+								const rawDate = session.date || session.createdAt;
+								const formattedDate = new Date(rawDate).toLocaleDateString(
+									"id-ID",
+									{ day: "numeric", month: "short", year: "numeric" },
+								);
+								const summary = `${session.vocabCount.toLocaleString("id-ID")} kata · ${session.sentenceCount.toLocaleString("id-ID")} kalimat`;
+								const preview = vocabList.slice(0, 3).join(", ");
+
+								return (
+									<TableRow key={session.id}>
+										<TableCell className="max-w-0 px-4 py-3 whitespace-normal sm:px-6 md:max-w-none">
+											<p className="truncate text-sm font-semibold text-slate-900">
+												{getLanguageLabel(session)}
+											</p>
+											<p className="mt-0.5 truncate text-xs text-slate-500">
+												{formattedDate}
+												<span className="md:hidden"> · {summary}</span>
+											</p>
+										</TableCell>
+										<TableCell className="hidden py-3 whitespace-normal md:table-cell">
+											<p className="text-sm text-slate-900 tabular-nums">
+												{summary}
+											</p>
+											{preview && (
+												<p className="mt-0.5 line-clamp-1 text-xs text-slate-500">
+													{preview}
+													{vocabList.length > 3 && ", …"}
+												</p>
+											)}
+										</TableCell>
+										<TableCell className="w-px px-4 sm:px-6">
+											<div className="flex items-center justify-end gap-1">
+												<Button
+													variant="outline"
+													onClick={() => setViewSessionDetail(session)}
+													className="h-11 px-4 sm:h-8"
 												>
-													{/* Bahasa & Tanggal */}
-													<TableCell className="align-top">
-														<Badge
-															variant="outline"
-															className={`${getLanguageBadgeClass(session.language)} border text-xs font-semibold px-2.5 py-1 rounded-md`}
+													Lihat
+												</Button>
+												{canEdit && (
+													<>
+														<Button
+															variant="ghost"
+															size="icon"
+															onClick={() => handleStartEdit(session)}
+															aria-label={`Ubah setoran ${formattedDate}`}
+															title="Ubah"
+															className="h-11 w-11 text-slate-500 hover:text-slate-900 sm:h-8 sm:w-8"
 														>
-															{getLanguageLabel(session)}
-														</Badge>
-														<p className="text-xs text-slate-500 font-medium mt-1.5 flex items-center gap-1.5">
-															<Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-															<span>{formattedDate}</span>
-														</p>
-													</TableCell>
+															<Edit2 className="h-4 w-4" aria-hidden="true" />
+														</Button>
+														<Button
+															variant="ghost"
+															size="icon"
+															onClick={() => {
+																setPendingDeleteId(session.id);
+																setShowDeleteDialog(true);
+															}}
+															aria-label={`Hapus setoran ${formattedDate}`}
+															title="Hapus"
+															className="h-11 w-11 text-slate-400 hover:text-rose-600 sm:h-8 sm:w-8"
+														>
+															<Trash2 className="h-4 w-4" aria-hidden="true" />
+														</Button>
+													</>
+												)}
+											</div>
+										</TableCell>
+									</TableRow>
+								);
+							})}
+						</TableBody>
+					</Table>
+				)}
+			</section>
 
-													{/* Kosakata */}
-													<TableCell className="align-top">
-														<div className="space-y-1.5">
-															<div className="flex items-center gap-1.5">
-																<span className="text-sm font-bold text-slate-900">
-																	{session.vocabCount.toLocaleString("id-ID")}
-																</span>
-																<span className="text-xs text-slate-500">
-																	kata
-																</span>
-															</div>
-
-															{vocabList.length > 0 && (
-																<div className="flex flex-wrap gap-1 max-w-sm">
-																	{vocabList.slice(0, 5).map((word, wIdx) => (
-																		<span
-																			key={wIdx}
-																			className="inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200"
-																		>
-																			{word}
-																		</span>
-																	))}
-																	{vocabList.length > 5 && (
-																		<button
-																			type="button"
-																			onClick={() =>
-																				setViewSessionDetail(session)
-																			}
-																			className="inline-block px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors"
-																		>
-																			+{vocabList.length - 5} lainnya
-																		</button>
-																	)}
-																</div>
-															)}
-														</div>
-													</TableCell>
-
-													{/* Kalimat */}
-													<TableCell className="align-top">
-														<div className="space-y-1.5">
-															<div className="flex items-center gap-1.5">
-																<span className="text-sm font-bold text-slate-900">
-																	{session.sentenceCount.toLocaleString(
-																		"id-ID",
-																	)}
-																</span>
-																<span className="text-xs text-slate-500">
-																	kalimat
-																</span>
-															</div>
-
-															{sentenceList.length > 0 && (
-																<div className="flex flex-col gap-1 max-w-md">
-																	{sentenceList
-																		.slice(0, 2)
-																		.map((sentence, sIdx) => (
-																			<div
-																				key={sIdx}
-																				className="text-[11px] font-medium bg-amber-50 text-amber-900 border border-amber-200 rounded-md px-2 py-1 leading-snug line-clamp-1"
-																				title={sentence}
-																			>
-																				<span className="font-bold text-amber-700 mr-1">
-																					#{sIdx + 1}
-																				</span>
-																				{sentence}
-																			</div>
-																		))}
-																	{sentenceList.length > 2 && (
-																		<button
-																			type="button"
-																			onClick={() =>
-																				setViewSessionDetail(session)
-																			}
-																			className="text-left text-[11px] font-bold text-[#0517B0] hover:underline"
-																		>
-																			+{sentenceList.length - 2} kalimat
-																			lainnya...
-																		</button>
-																	)}
-																</div>
-															)}
-														</div>
-													</TableCell>
-
-													{/* Catatan */}
-													<TableCell className="align-top">
-														{session.notes ? (
-															<p className="text-xs text-slate-700 leading-relaxed font-normal bg-slate-50 p-2 rounded-lg border border-slate-200">
-																{session.notes}
-															</p>
-														) : (
-															<span className="text-xs text-slate-400 italic">
-																-
-															</span>
-														)}
-													</TableCell>
-
-													{/* Aksi */}
-													<TableCell className="align-top text-center">
-														<div className="flex items-center justify-center gap-1">
-															{(vocabList.length > 0 ||
-																sentenceList.length > 0) && (
-																<button
-																	type="button"
-																	onClick={() => setViewSessionDetail(session)}
-																	className="p-1.5 rounded-md hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 transition-colors"
-																	title="Lihat Rincian Lengkap"
-																>
-																	<Eye className="w-3.5 h-3.5" />
-																</button>
-															)}
-															{canEdit && (
-																<>
-																	<button
-																		type="button"
-																		onClick={() => handleStartEdit(session)}
-																		className="p-1.5 rounded-md hover:bg-blue-50 text-slate-400 hover:text-[#0517B0] transition-colors"
-																		title="Edit"
-																	>
-																		<Edit2 className="w-3.5 h-3.5" />
-																	</button>
-																	<button
-																		type="button"
-																		onClick={() => {
-																			setPendingDeleteId(session.id);
-																			setShowDeleteDialog(true);
-																		}}
-																		className="p-1.5 rounded-md hover:bg-rose-50 text-slate-400 hover:text-rose-500 transition-colors"
-																		title="Hapus"
-																	>
-																		<Trash2 className="w-3.5 h-3.5" />
-																	</button>
-																</>
-															)}
-														</div>
-													</TableCell>
-												</TableRow>
-											);
-										})}
-									</TableBody>
-								</Table>
-							</div>
-						)}
-					</CardContent>
-				</Card>
-			</div>
-
-			{/* Edit Dialog */}
+			{/* Dialog ubah */}
 			{editingSession && (
 				<Dialog
 					open={!!editingSession}
 					onOpenChange={(o) => !o && setEditingSession(null)}
 				>
-					<DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+					<DialogContent className="max-h-[90vh] w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-2xl">
 						<DialogHeader>
-							<DialogTitle className="flex items-center gap-2 text-base">
-								<Edit2 className="w-4 h-4 text-[#0517B0]" />
-								Edit Setoran Hafalan & Daftar Tag
+							<DialogTitle className="text-base font-semibold text-slate-900">
+								Ubah setoran hafalan
 							</DialogTitle>
 						</DialogHeader>
 
-						<div className="space-y-4 py-2">
-							<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-								<div className="space-y-1.5">
-									<Label className="text-xs font-medium text-slate-700">
-										Tanggal Setoran *
-									</Label>
-									<Input
-										type="date"
-										value={
-											editForm.date || new Date().toISOString().split("T")[0]
-										}
-										onChange={(e) =>
-											setEditForm((p) => ({
-												...p,
-												date: e.target.value,
-											}))
-										}
-										className="h-9 text-sm"
-									/>
-								</div>
-								<div className="space-y-1.5">
-									<Label className="text-xs font-medium text-slate-700">
-										Bahasa
-									</Label>
-									<Select
-										value={editForm.language}
-										onValueChange={(v) =>
-											setEditForm((p) => ({
-												...p,
-												language: v ?? "inggris",
-												languageCustom: "",
-											}))
-										}
-									>
-										<SelectTrigger className="h-9 text-sm">
-											<SelectValue placeholder="Pilih Bahasa">
-												{LANGUAGE_LABELS[editForm.language] ||
-													editForm.language}
-											</SelectValue>
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="inggris">Bahasa Inggris</SelectItem>
-											<SelectItem value="mandarin">Bahasa Mandarin</SelectItem>
-											<SelectItem value="jepang">Bahasa Jepang</SelectItem>
-											<SelectItem value="jerman">Bahasa Jerman</SelectItem>
-											<SelectItem value="arab">Bahasa Arab</SelectItem>
-											<SelectItem value="korea">Bahasa Korea</SelectItem>
-											<SelectItem value="lainnya">Bahasa Lainnya...</SelectItem>
-										</SelectContent>
-									</Select>
-								</div>
-								{editForm.language === "lainnya" && (
-									<div className="space-y-1.5 sm:col-span-2">
-										<Label className="text-xs font-medium text-slate-700">
-											Nama Bahasa *
-										</Label>
-										<Input
-											placeholder="Contoh: Prancis, Spanyol..."
-											value={editForm.languageCustom}
-											onChange={(e) =>
-												setEditForm((p) => ({
-													...p,
-													languageCustom: e.target.value,
-												}))
-											}
-											className="h-9 text-sm"
-										/>
-									</div>
-								)}
-							</div>
+						<HafalanFields
+							idPrefix="edit"
+							form={editForm}
+							setForm={setEditForm}
+							vocabInput={inputEditVocab}
+							setVocabInput={setInputEditVocab}
+							sentenceInput={inputEditSentence}
+							setSentenceInput={setInputEditSentence}
+							onAddVocab={() => handleAddVocabTags(inputEditVocab, true)}
+							onRemoveVocab={(idx) => handleRemoveVocabTag(idx, true)}
+							onAddSentence={() =>
+								handleAddSentenceTag(inputEditSentence, true)
+							}
+							onRemoveSentence={(idx) => handleRemoveSentenceTag(idx, true)}
+						/>
 
-							{/* Edit Vocab Tags */}
-							<div className="space-y-2 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-								<div className="flex items-center justify-between">
-									<Label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-										<Tag className="w-3.5 h-3.5 text-blue-600" />
-										Daftar Kosakata (Per Kata)
-									</Label>
-									<Badge
-										variant="secondary"
-										className="bg-blue-50 text-blue-700 font-semibold text-xs border border-blue-200"
-									>
-										{editForm.vocabList.length} kata
-									</Badge>
-								</div>
-
-								<div className="flex gap-2">
-									<Input
-										placeholder="Ketik kata lalu tekan Enter atau koma..."
-										value={inputEditVocab}
-										onChange={(e) => setInputEditVocab(e.target.value)}
-										onKeyDown={(e) => {
-											if (e.key === "Enter" || e.key === ",") {
-												e.preventDefault();
-												handleAddVocabTags(inputEditVocab, true);
-											}
-										}}
-										className="h-9 text-sm bg-white"
-									/>
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										onClick={() => handleAddVocabTags(inputEditVocab, true)}
-										disabled={!inputEditVocab.trim()}
-										className="h-9 px-3 text-xs bg-blue-50 text-blue-700 border-blue-200 shrink-0 font-semibold"
-									>
-										<Plus className="w-3.5 h-3.5 mr-1" />
-										Tambah
-									</Button>
-								</div>
-
-								{editForm.vocabList.length > 0 ? (
-									<div className="flex flex-wrap gap-1.5 pt-1 max-h-32 overflow-y-auto">
-										{editForm.vocabList.map((word, idx) => (
-											<span
-												key={idx}
-												className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200 shadow-2xs"
-											>
-												<span>{word}</span>
-												<button
-													type="button"
-													onClick={() => handleRemoveVocabTag(idx, true)}
-													className="text-blue-500 hover:text-blue-900 rounded p-0.5 hover:bg-blue-200/50 transition-colors"
-												>
-													<X className="w-3 h-3" />
-												</button>
-											</span>
-										))}
-									</div>
-								) : (
-									<p className="text-[11px] text-slate-400 italic">
-										Belum ada tag kosakata
-									</p>
-								)}
-							</div>
-
-							{/* Edit Sentence Tags */}
-							<div className="space-y-2 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-								<div className="flex items-center justify-between">
-									<Label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-										<MessageSquare className="w-3.5 h-3.5 text-amber-600" />
-										Daftar Kalimat (Per Kalimat)
-									</Label>
-									<Badge
-										variant="secondary"
-										className="bg-amber-50 text-amber-800 font-semibold text-xs border border-amber-200"
-									>
-										{editForm.sentenceList.length} kalimat
-									</Badge>
-								</div>
-
-								<div className="flex gap-2">
-									<Input
-										placeholder="Ketik kalimat lalu tekan Enter..."
-										value={inputEditSentence}
-										onChange={(e) => setInputEditSentence(e.target.value)}
-										onKeyDown={(e) => {
-											if (e.key === "Enter") {
-												e.preventDefault();
-												handleAddSentenceTag(inputEditSentence, true);
-											}
-										}}
-										className="h-9 text-sm bg-white"
-									/>
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										onClick={() =>
-											handleAddSentenceTag(inputEditSentence, true)
-										}
-										disabled={!inputEditSentence.trim()}
-										className="h-9 px-3 text-xs bg-amber-50 text-amber-800 border-amber-200 shrink-0 font-semibold"
-									>
-										<Plus className="w-3.5 h-3.5 mr-1" />
-										Tambah
-									</Button>
-								</div>
-
-								{editForm.sentenceList.length > 0 ? (
-									<div className="flex flex-col gap-1.5 pt-1 max-h-36 overflow-y-auto">
-										{editForm.sentenceList.map((sentence, idx) => (
-											<div
-												key={idx}
-												className="inline-flex items-center justify-between gap-2 px-3 py-1.5 rounded-md text-xs bg-amber-50/90 text-amber-950 border border-amber-200 shadow-2xs"
-											>
-												<div className="flex items-start gap-2">
-													<span className="font-bold text-amber-700 shrink-0">
-														#{idx + 1}
-													</span>
-													<span className="font-medium">{sentence}</span>
-												</div>
-												<button
-													type="button"
-													onClick={() => handleRemoveSentenceTag(idx, true)}
-													className="text-amber-600 hover:text-amber-950 rounded p-0.5 hover:bg-amber-200/50 transition-colors"
-												>
-													<X className="w-3.5 h-3.5" />
-												</button>
-											</div>
-										))}
-									</div>
-								) : (
-									<p className="text-[11px] text-slate-400 italic">
-										Belum ada tag kalimat
-									</p>
-								)}
-							</div>
-
-							{/* Edit Notes */}
-							<div className="space-y-1.5">
-								<Label className="text-xs font-medium text-slate-700">
-									Catatan Evaluasi / Keterangan (Opsional)
-								</Label>
-								<Input
-									placeholder="Catatan evaluasi..."
-									value={editForm.notes}
-									onChange={(e) =>
-										setEditForm((p) => ({ ...p, notes: e.target.value }))
-									}
-									className="h-9 text-sm"
-								/>
-							</div>
-						</div>
-
-						<div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+						<div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
 							<Button
 								variant="outline"
-								size="sm"
 								onClick={() => setEditingSession(null)}
 								disabled={isSavingEdit}
+								className="h-11 px-4 sm:h-9"
 							>
 								Batal
 							</Button>
 							<Button
-								size="sm"
 								onClick={handleSaveEdit}
 								disabled={isSavingEdit}
-								className="text-white"
-								style={{ backgroundColor: "#0517B0" }}
+								className={primaryClass}
 							>
 								{isSavingEdit && (
-									<Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+									<Loader2
+										className="h-4 w-4 animate-spin"
+										aria-hidden="true"
+									/>
 								)}
-								Simpan Perubahan
+								Simpan perubahan
 							</Button>
 						</div>
 					</DialogContent>
 				</Dialog>
 			)}
 
-			{/* View Full Detail Dialog */}
+			{/* Dialog rincian */}
 			{viewSessionDetail && (
 				<Dialog
 					open={!!viewSessionDetail}
 					onOpenChange={(o) => !o && setViewSessionDetail(null)}
 				>
-					<DialogContent className="max-w-xl max-h-[85vh] overflow-y-auto">
+					<DialogContent className="max-h-[85vh] w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-xl">
 						<DialogHeader>
-							<DialogTitle className="flex items-center gap-2 text-base">
-								<BookMarked className="w-4 h-4 text-[#0517B0]" />
-								Rincian Setoran Hafalan — {getLanguageLabel(viewSessionDetail)}
+							<DialogTitle className="text-base font-semibold text-slate-900">
+								{getLanguageLabel(viewSessionDetail)}
 							</DialogTitle>
-							<DialogDescription className="text-xs">
-								Tanggal Setoran:{" "}
-								{new Date(viewSessionDetail.createdAt).toLocaleDateString(
-									"id-ID",
-									{
-										weekday: "long",
-										day: "numeric",
-										month: "long",
-										year: "numeric",
-									},
-								)}
+							<DialogDescription className="text-sm text-slate-500">
+								{new Date(
+									viewSessionDetail.date || viewSessionDetail.createdAt,
+								).toLocaleDateString("id-ID", {
+									weekday: "long",
+									day: "numeric",
+									month: "long",
+									year: "numeric",
+								})}
 							</DialogDescription>
 						</DialogHeader>
 
-						<div className="space-y-4 py-2">
-							{/* Vocab List */}
-							<div className="space-y-2 bg-blue-50/40 p-4 rounded-xl border border-blue-100">
-								<div className="flex items-center justify-between">
-									<p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-										<Tag className="w-3.5 h-3.5 text-blue-600" />
-										Daftar Kosakata ({viewSessionDetail.vocabCount} kata)
-									</p>
-								</div>
+						<div className="space-y-5">
+							<div className="space-y-2">
+								<p className="text-sm font-medium text-slate-900">
+									Kosakata ({viewSessionDetail.vocabCount})
+								</p>
 								{Array.isArray(viewSessionDetail.vocabList) &&
 								viewSessionDetail.vocabList.length > 0 ? (
-									<div className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto pr-1">
+									<ul className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
 										{viewSessionDetail.vocabList.map((w, i) => (
-											<span
+											<li
 												key={i}
-												className="px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200"
+												className="rounded-md bg-slate-100 px-2.5 py-1 text-sm text-slate-800"
 											>
 												{w}
-											</span>
+											</li>
 										))}
-									</div>
+									</ul>
 								) : (
-									<p className="text-xs text-slate-400 italic">
-										Tidak ada rincian tag kata tersimpan
+									<p className="text-sm text-slate-500">
+										Tidak ada rincian kata tersimpan.
 									</p>
 								)}
 							</div>
 
-							{/* Sentence List */}
-							<div className="space-y-2 bg-amber-50/40 p-4 rounded-xl border border-amber-100">
-								<div className="flex items-center justify-between">
-									<p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-										<MessageSquare className="w-3.5 h-3.5 text-amber-600" />
-										Daftar Kalimat ({viewSessionDetail.sentenceCount} kalimat)
-									</p>
-								</div>
+							<div className="space-y-2">
+								<p className="text-sm font-medium text-slate-900">
+									Kalimat ({viewSessionDetail.sentenceCount})
+								</p>
 								{Array.isArray(viewSessionDetail.sentenceList) &&
 								viewSessionDetail.sentenceList.length > 0 ? (
-									<div className="flex flex-col gap-1.5 max-h-60 overflow-y-auto pr-1">
+									<ol className="max-h-60 list-decimal space-y-1.5 overflow-y-auto pl-5 text-sm text-slate-800">
 										{viewSessionDetail.sentenceList.map((s, i) => (
-											<div
-												key={i}
-												className="text-xs font-medium bg-amber-50/90 text-amber-950 border border-amber-200 rounded-md p-2"
-											>
-												<span className="font-bold text-amber-700 mr-1.5">
-													#{i + 1}
-												</span>
-												{s}
-											</div>
+											<li key={i}>{s}</li>
 										))}
-									</div>
+									</ol>
 								) : (
-									<p className="text-xs text-slate-400 italic">
-										Tidak ada rincian tag kalimat tersimpan
+									<p className="text-sm text-slate-500">
+										Tidak ada rincian kalimat tersimpan.
 									</p>
 								)}
 							</div>
 
-							{/* Notes */}
 							{viewSessionDetail.notes && (
-								<div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
-									<p className="text-xs font-semibold text-slate-600">
-										Catatan Evaluasi:
-									</p>
-									<p className="text-xs text-slate-800">
+								<div className="space-y-1">
+									<p className="text-sm font-medium text-slate-900">Catatan</p>
+									<p className="text-sm text-slate-700">
 										{viewSessionDetail.notes}
 									</p>
 								</div>
 							)}
 						</div>
 
-						<div className="flex justify-end pt-2 border-t border-slate-100">
+						<div className="flex justify-end pt-2">
 							<Button
 								variant="outline"
-								size="sm"
 								onClick={() => setViewSessionDetail(null)}
+								className="h-11 w-full px-4 sm:h-9 sm:w-auto"
 							>
 								Tutup
 							</Button>
@@ -1472,14 +797,14 @@ export function TabHafalan({ studentId, canEdit }: Props) {
 				</Dialog>
 			)}
 
-			{/* Delete Dialog */}
+			{/* Dialog hapus */}
 			<AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle>Hapus Setoran Hafalan?</AlertDialogTitle>
+						<AlertDialogTitle>Hapus setoran hafalan?</AlertDialogTitle>
 						<AlertDialogDescription>
-							Data setoran hafalan beserta seluruh catatan tag kata dan kalimat
-							ini akan dihapus secara permanen.
+							Data setoran hafalan beserta seluruh catatan kata dan kalimat ini
+							akan dihapus permanen.
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
@@ -1487,10 +812,13 @@ export function TabHafalan({ studentId, canEdit }: Props) {
 						<AlertDialogAction
 							onClick={handleDelete}
 							disabled={isDeleting}
-							className="bg-rose-600 hover:bg-rose-700 text-white"
+							className="bg-rose-600 text-white hover:bg-rose-700"
 						>
 							{isDeleting && (
-								<Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+								<Loader2
+									className="mr-1.5 h-4 w-4 animate-spin"
+									aria-hidden="true"
+								/>
 							)}
 							Hapus
 						</AlertDialogAction>
@@ -1498,5 +826,241 @@ export function TabHafalan({ studentId, canEdit }: Props) {
 				</AlertDialogContent>
 			</AlertDialog>
 		</>
+	);
+}
+
+// ── Form fields (dipakai form tambah & dialog ubah) ──────────────────────────
+
+const LANGUAGE_OPTIONS = [
+	["inggris", "Bahasa Inggris"],
+	["mandarin", "Bahasa Mandarin"],
+	["jepang", "Bahasa Jepang"],
+	["jerman", "Bahasa Jerman"],
+	["arab", "Bahasa Arab"],
+	["korea", "Bahasa Korea"],
+	["lainnya", "Bahasa Lainnya..."],
+] as const;
+
+function HafalanFields({
+	idPrefix,
+	form,
+	setForm,
+	vocabInput,
+	setVocabInput,
+	sentenceInput,
+	setSentenceInput,
+	onAddVocab,
+	onRemoveVocab,
+	onAddSentence,
+	onRemoveSentence,
+}: {
+	idPrefix: string;
+	form: HafalanForm;
+	setForm: React.Dispatch<React.SetStateAction<HafalanForm>>;
+	vocabInput: string;
+	setVocabInput: (v: string) => void;
+	sentenceInput: string;
+	setSentenceInput: (v: string) => void;
+	onAddVocab: () => void;
+	onRemoveVocab: (idx: number) => void;
+	onAddSentence: () => void;
+	onRemoveSentence: (idx: number) => void;
+}) {
+	const id = (name: string) => `hafalan-${idPrefix}-${name}`;
+
+	return (
+		<div className="space-y-5">
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+				<div className="space-y-1.5">
+					<Label htmlFor={id("date")} className={labelClass}>
+						Tanggal setoran *
+					</Label>
+					<Input
+						id={id("date")}
+						type="date"
+						value={form.date || new Date().toISOString().split("T")[0]}
+						onChange={(e) => setForm((p) => ({ ...p, date: e.target.value }))}
+						className={fieldClass}
+					/>
+				</div>
+				<div className="space-y-1.5">
+					<Label htmlFor={id("language")} className={labelClass}>
+						Bahasa
+					</Label>
+					<Select
+						value={form.language}
+						onValueChange={(v) =>
+							setForm((p) => ({
+								...p,
+								language: v ?? "inggris",
+								languageCustom: "",
+							}))
+						}
+					>
+						<SelectTrigger
+							id={id("language")}
+							className={cn(fieldClass, "w-full")}
+						>
+							<SelectValue placeholder="Pilih Bahasa">
+								{LANGUAGE_LABELS[form.language] || form.language}
+							</SelectValue>
+						</SelectTrigger>
+						<SelectContent className="w-auto min-w-(--anchor-width)">
+							{LANGUAGE_OPTIONS.map(([value, label]) => (
+								<SelectItem key={value} value={value}>
+									{label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+				{form.language === "lainnya" && (
+					<div className="space-y-1.5 sm:col-span-2">
+						<Label htmlFor={id("custom")} className={labelClass}>
+							Nama bahasa lainnya *
+						</Label>
+						<Input
+							id={id("custom")}
+							placeholder="Contoh: Prancis, Spanyol"
+							value={form.languageCustom}
+							onChange={(e) =>
+								setForm((p) => ({ ...p, languageCustom: e.target.value }))
+							}
+							className={fieldClass}
+						/>
+					</div>
+				)}
+			</div>
+
+			{/* Kosakata */}
+			<div className="space-y-2">
+				<div className="flex items-baseline justify-between gap-2">
+					<Label htmlFor={id("vocab")} className={labelClass}>
+						Kosakata yang dihafal
+					</Label>
+					<span className="text-xs text-slate-500 tabular-nums">
+						{form.vocabList.length} kata
+					</span>
+				</div>
+				<div className="flex gap-2">
+					<Input
+						id={id("vocab")}
+						placeholder="Ketik kata, tekan Enter atau koma"
+						value={vocabInput}
+						onChange={(e) => setVocabInput(e.target.value)}
+						onKeyDown={(e) => {
+							if (e.key === "Enter" || e.key === ",") {
+								e.preventDefault();
+								onAddVocab();
+							}
+						}}
+						className={cn(fieldClass, "min-w-0 flex-1")}
+					/>
+					<Button
+						type="button"
+						variant="outline"
+						onClick={onAddVocab}
+						disabled={!vocabInput.trim()}
+						className="h-11 shrink-0 px-4 sm:h-9"
+					>
+						Tambah
+					</Button>
+				</div>
+				{form.vocabList.length > 0 && (
+					<ul className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pt-1">
+						{form.vocabList.map((word, idx) => (
+							<li
+								key={idx}
+								className="inline-flex items-center gap-0.5 rounded-md bg-slate-100 py-0.5 pr-0.5 pl-2.5 text-sm text-slate-800"
+							>
+								{word}
+								<button
+									type="button"
+									onClick={() => onRemoveVocab(idx)}
+									aria-label={`Hapus kata ${word}`}
+									className="flex h-11 w-11 items-center sm:h-8 sm:w-8 justify-center rounded text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+								>
+									<X className="h-3.5 w-3.5" aria-hidden="true" />
+								</button>
+							</li>
+						))}
+					</ul>
+				)}
+			</div>
+
+			{/* Kalimat */}
+			<div className="space-y-2">
+				<div className="flex items-baseline justify-between gap-2">
+					<Label htmlFor={id("sentence")} className={labelClass}>
+						Kalimat yang dihafal
+					</Label>
+					<span className="text-xs text-slate-500 tabular-nums">
+						{form.sentenceList.length} kalimat
+					</span>
+				</div>
+				<div className="flex gap-2">
+					<Input
+						id={id("sentence")}
+						placeholder="Ketik kalimat lengkap, tekan Enter"
+						value={sentenceInput}
+						onChange={(e) => setSentenceInput(e.target.value)}
+						onKeyDown={(e) => {
+							if (e.key === "Enter") {
+								e.preventDefault();
+								onAddSentence();
+							}
+						}}
+						className={cn(fieldClass, "min-w-0 flex-1")}
+					/>
+					<Button
+						type="button"
+						variant="outline"
+						onClick={onAddSentence}
+						disabled={!sentenceInput.trim()}
+						className="h-11 shrink-0 px-4 sm:h-9"
+					>
+						Tambah
+					</Button>
+				</div>
+				{form.sentenceList.length > 0 && (
+					<ol className="max-h-40 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
+						{form.sentenceList.map((sentence, idx) => (
+							<li
+								key={idx}
+								className="flex items-start justify-between gap-2 py-1 pr-1 pl-3 text-sm text-slate-800"
+							>
+								<span className="py-1.5">
+									<span className="mr-1.5 text-slate-500 tabular-nums">
+										{idx + 1}.
+									</span>
+									{sentence}
+								</span>
+								<button
+									type="button"
+									onClick={() => onRemoveSentence(idx)}
+									aria-label={`Hapus kalimat ${idx + 1}`}
+									className="flex h-11 w-11 shrink-0 sm:h-8 sm:w-8 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+								>
+									<X className="h-3.5 w-3.5" aria-hidden="true" />
+								</button>
+							</li>
+						))}
+					</ol>
+				)}
+			</div>
+
+			<div className="space-y-1.5">
+				<Label htmlFor={id("notes")} className={labelClass}>
+					Catatan evaluasi (opsional)
+				</Label>
+				<Input
+					id={id("notes")}
+					placeholder="Kelancaran pengucapan atau intonasi"
+					value={form.notes}
+					onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
+					className={fieldClass}
+				/>
+			</div>
+		</div>
 	);
 }

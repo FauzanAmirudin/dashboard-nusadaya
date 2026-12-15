@@ -1,33 +1,15 @@
 "use client";
 
-import {
-	CheckCircle,
-	CheckCircle2,
-	Clock,
-	Eye,
-	HeartHandshake,
-	HelpCircle,
-	MessageCircle,
-	RotateCcw,
-	Search,
-	ShieldAlert,
-	ShieldCheck,
-	User,
-	UserCheck,
-	Users,
-	XCircle,
-} from "lucide-react";
+import { ChevronRight, Search } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { StatusRequestList } from "@/components/panels/akademik/StatusRequestList";
+import { KrsApprovalList } from "@/components/panels/pa/KrsApprovalList";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NeumorphicStatCard } from "@/components/ui/NeumorphicStatCard";
 import { PanelStatusBadge } from "@/components/ui/PanelStatusBadge";
 import { PeminatanBadge } from "@/components/ui/PeminatanBadge";
-import { Progress } from "@/components/ui/progress";
 import {
 	Select,
 	SelectContent,
@@ -50,12 +32,11 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import {
-	calculateCohortFromYear,
-	getAcademicYearFromCohort,
-} from "@/lib/cohort-generator";
+import { calculateCohortFromYear } from "@/lib/cohort-generator";
 import { api } from "@/lib/eden";
+import { cn } from "@/lib/utils";
 import { hasRole, useAuthStore } from "@/store";
+import { hasLowGpa } from "@/utils/panel-logic";
 import { normalizeStatus } from "@/utils/status";
 
 function formatWhatsAppUrl(phone: string | null | undefined) {
@@ -220,119 +201,203 @@ export function PaDashboard({ user: propUser, data = [], onUpdate }: any) {
 		};
 	};
 
-	return (
-		<div className="space-y-6 pb-12">
-			{/* Top Header */}
-			<div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-				<div>
-					<div className="flex items-center gap-3">
-						<div className="p-2.5 bg-teal-50 text-teal-600 rounded-lg border border-teal-100">
-							<HeartHandshake className="w-6 h-6" />
-						</div>
-						<div>
-							<div className="flex items-center gap-2">
-								<h1 className="text-2xl font-bold text-slate-900">
-									Dashboard Pembimbing Akademik (PA)
-								</h1>
-								{hasPaRole && (
-									<Badge className="bg-teal-50 text-teal-700 border-teal-200 text-xs">
-										Dosen PA
-									</Badge>
-								)}
+	const hasFilter =
+		searchQuery.trim() !== "" ||
+		selectedCohort !== "all" ||
+		selectedStatus !== "all";
+
+	const cohortText = (s: any) =>
+		s.student.cohort ? `Angkatan ${s.student.cohort}` : null;
+
+	// Tanda bahaya akademik: tetap tampil karena krusial bagi PA.
+	const renderWarnings = (s: any) => {
+		const total = s.academic?.attendanceTotal ?? 0;
+		const ratio = total > 0 ? (s.academic.attendancePresent ?? 0) / total : 1;
+		const lowGpa = hasLowGpa(s.academic?.gpa);
+		if (ratio >= 0.8 && !lowGpa) return null;
+		return (
+			<p className="mt-1 text-xs font-medium text-rose-700">
+				{[
+					// AKD-105: kehadiran kuliah < 80%
+					ratio < 0.8 && `Kehadiran ${Math.round(ratio * 100)}%`,
+					// AKD-173: peringatan akademik IPK < 2,00
+					lowGpa && `IPK ${(s.academic.gpa / 100).toFixed(2)}`,
+				]
+					.filter(Boolean)
+					.join(" · ")}
+			</p>
+		);
+	};
+
+	const renderProgress = (pa: any) => {
+		const { items, completed, total } = getPaChecklist(pa);
+		return (
+			<TooltipProvider>
+				<Tooltip>
+					<TooltipTrigger className="min-h-11 text-sm text-slate-600 tabular-nums underline decoration-dotted decoration-slate-300 underline-offset-4">
+						{completed}/{total} indikator
+					</TooltipTrigger>
+					<TooltipContent className="w-56 space-y-1.5 p-3 text-xs">
+						{items.map((it) => (
+							<div key={it.name} className="flex justify-between gap-3">
+								<span>{it.name}</span>
+								<span>{it.done ? "Selesai" : "Belum"}</span>
 							</div>
-							<p className="text-slate-500 text-xs sm:text-sm mt-0.5">
-								{hasPaRole && !isSuperadmin
-									? `Menampilkan daftar mahasiswa bimbingan dari: ${user?.fullName || "Anda"}`
-									: "Monitoring bimbingan konseling, rekap sesi wawancara 1-3, tripartite meeting, dan kelayakan mental/karakter."}
-							</p>
-						</div>
-					</div>
+						))}
+					</TooltipContent>
+				</Tooltip>
+			</TooltipProvider>
+		);
+	};
+
+	const renderStatus = (pa: any) => {
+		const { completed, total } = getPaChecklist(pa);
+		return (
+			<PanelStatusBadge
+				status={pa?.status}
+				isAcc={pa?.isAcc}
+				completed={completed}
+				total={total}
+				size="sm"
+			/>
+		);
+	};
+
+	// Pola PMB: nama = tautan profil, aksi hanya "Periksa".
+	const renderName = (s: any) => (
+		<Link
+			href={`/dashboard/students/${s.student.id}/profile`}
+			className="rounded-sm font-semibold text-slate-900 [overflow-wrap:anywhere] underline-offset-2 hover:text-[#0517B0] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40"
+			title="Lihat profil mahasiswa"
+		>
+			{s.student.name}
+		</Link>
+	);
+
+	const renderPeriksa = (s: any, className = "") => (
+		<Link
+			href={`/dashboard/students/${s.student.id}?tab=pa`}
+			className={cn(
+				buttonVariants({ variant: "outline" }),
+				"h-11 gap-1 border-blue-200 px-3 text-sm font-semibold text-[#0517B0] hover:bg-blue-50 hover:text-[#0517B0]",
+				className,
+			)}
+			title="Periksa modul PA"
+		>
+			Periksa
+			<ChevronRight aria-hidden className="size-4" />
+		</Link>
+	);
+
+	const renderWhatsApp = (s: any) => {
+		const waUrl = formatWhatsAppUrl(s.student?.phone);
+		if (!waUrl) return null;
+		return (
+			<a
+				href={waUrl}
+				target="_blank"
+				rel="noopener noreferrer"
+				className="inline-flex min-h-11 items-center text-sm text-slate-600 underline decoration-slate-300 underline-offset-4 hover:text-slate-900 sm:min-h-0"
+			>
+				WhatsApp
+			</a>
+		);
+	};
+
+	const emptyText =
+		paFilteredData.length === 0
+			? "Belum ada mahasiswa bimbingan."
+			: "Tidak ada mahasiswa yang cocok dengan filter.";
+
+	return (
+		<div className="space-y-8 pb-12">
+			{/* Judul + pilihan PA */}
+			<header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+				<div className="min-w-0">
+					<h1 className="text-xl font-semibold text-slate-900 sm:text-2xl">
+						Mahasiswa bimbingan
+					</h1>
+					<p className="mt-1 text-sm text-slate-500">
+						{hasPaRole && !isSuperadmin
+							? `Pembimbing: ${user?.fullName || "Anda"}`
+							: "Konseling, wawancara, tripartit, dan kelayakan mental/karakter."}
+					</p>
 				</div>
 
-				<div className="flex flex-wrap items-center gap-2.5">
-					{(isSuperadmin || isAcademicOnly) && (
-						<Select
-							value={selectedPaId}
-							onValueChange={(val) => setSelectedPaId(val || "all")}
+				{(isSuperadmin || isAcademicOnly) && (
+					<Select
+						value={selectedPaId}
+						onValueChange={(val) => setSelectedPaId(val || "all")}
+					>
+						<SelectTrigger
+							aria-label="Pembimbing PA"
+							className="h-11 w-full border-slate-200 bg-white text-base sm:text-sm lg:w-64"
 						>
-							<SelectTrigger className="w-[190px] h-9 text-xs bg-white border-slate-200 font-semibold text-slate-800">
-								<SelectValue placeholder="Semua Pembimbing PA" />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value="all">Semua Pembimbing PA</SelectItem>
-								{paList.map((pa) => (
-									<SelectItem key={pa.id} value={pa.id.toString()}>
-										PA: {pa.fullName}
-									</SelectItem>
-								))}
-								<SelectItem value="unassigned">Belum Ada PA</SelectItem>
-							</SelectContent>
-						</Select>
-					)}
-				</div>
-			</div>
+							<SelectValue placeholder="Semua Pembimbing PA">
+								{selectedPaId === "all"
+									? "Semua Pembimbing PA"
+									: selectedPaId === "unassigned"
+										? "Belum Ada PA"
+										: `PA: ${paList.find((p) => p.id.toString() === selectedPaId)?.fullName || "-"}`}
+							</SelectValue>
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="all">Semua Pembimbing PA</SelectItem>
+							{paList.map((pa) => (
+								<SelectItem key={pa.id} value={pa.id.toString()}>
+									PA: {pa.fullName}
+								</SelectItem>
+							))}
+							<SelectItem value="unassigned">Belum Ada PA</SelectItem>
+						</SelectContent>
+					</Select>
+				)}
+			</header>
 
-			{/* KPI Summary Cards */}
-			<div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
-				<NeumorphicStatCard
-					label="Total Mahasiswa"
-					value={totalStudents}
-					icon={<Users className="h-5 w-5" />}
-					color="blue"
-				/>
-				<NeumorphicStatCard
-					label="ACC Pembimbing"
-					value={countAcc}
-					icon={<ShieldCheck className="h-5 w-5" />}
-					color="sky"
-				/>
-				<NeumorphicStatCard
-					label="Status Aman"
-					value={countAman}
-					icon={<CheckCircle className="h-5 w-5" />}
-					color="green"
-				/>
-				<NeumorphicStatCard
-					label="Berproses"
-					value={countProses}
-					icon={<Clock className="h-5 w-5" />}
-					color="amber"
-				/>
-				<NeumorphicStatCard
-					label="Butuh Perhatian"
-					value={countPerhatian}
-					icon={<XCircle className="h-5 w-5" />}
-					color="rose"
-				/>
-				<NeumorphicStatCard
-					label="Konseling Selesai"
-					value={countKonselingSelesai}
-					icon={<UserCheck className="h-5 w-5" />}
-					color="indigo"
-				/>
-			</div>
+			{/* AKD-080: Persetujuan KRS mahasiswa bimbingan */}
+			<KrsApprovalList variant="pa" />
 
-			{/* Main Monitoring Table */}
-			<Card className="bg-white border-slate-200 shadow-sm overflow-hidden">
-				<CardHeader className="border-b border-slate-200 bg-slate-50/70 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+			{/* AKD-182: pertimbangan cuti mahasiswa bimbingan */}
+			<StatusRequestList variant="pa" />
+
+			<section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+				<div className="flex flex-col gap-4 p-4 sm:p-6">
+					{/* Ringkasan: hanya angka yang krusial */}
 					<div>
-						<CardTitle className="text-slate-900 text-base font-bold flex items-center gap-2">
-							<HeartHandshake className="w-4 h-4 text-[#0517B0]" />
-							Monitoring Bimbingan PA Mahasiswa
-						</CardTitle>
-						<p className="text-xs text-slate-500 mt-0.5">
-							Menampilkan {filteredData.length} dari {totalStudents} mahasiswa
-							terdaftar.
+						<h2 className="text-base font-semibold text-slate-900">
+							Monitoring bimbingan
+						</h2>
+						<p className="mt-1 text-sm text-slate-500">
+							<span className="font-semibold text-slate-900 tabular-nums">
+								{totalStudents}
+							</span>{" "}
+							mahasiswa ·{" "}
+							<span className="font-semibold text-slate-900 tabular-nums">
+								{countPerhatian}
+							</span>{" "}
+							butuh perhatian ·{" "}
+							<span className="font-semibold text-slate-900 tabular-nums">
+								{countAcc}
+							</span>{" "}
+							sudah ACC
+						</p>
+						<p className="sr-only">
+							Aman {countAman}, berproses {countProses}, konseling selesai{" "}
+							{countKonselingSelesai}.
 						</p>
 					</div>
 
 					{/* Search & Filter */}
-					<div className="flex flex-wrap items-center gap-2.5">
-						<div className="relative w-full sm:w-64">
-							<Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+					<div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center">
+						<div className="relative sm:col-span-2 lg:w-72">
+							<Search
+								aria-hidden
+								className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400"
+							/>
 							<Input
-								placeholder="Cari Nama, NIM, Peminatan, WA..."
-								className="pl-9 h-9 text-xs bg-white border-slate-200"
+								aria-label="Cari mahasiswa"
+								placeholder="Cari nama, NIM, peminatan, WA"
+								className="h-11 border-slate-200 bg-white pl-9 text-base sm:h-10 sm:text-sm"
 								value={searchQuery}
 								onChange={(e) => setSearchQuery(e.target.value)}
 							/>
@@ -342,7 +407,10 @@ export function PaDashboard({ user: propUser, data = [], onUpdate }: any) {
 							value={selectedCohort}
 							onValueChange={(val) => setSelectedCohort(val || "all")}
 						>
-							<SelectTrigger className="w-[140px] h-9 text-xs bg-white border-slate-200">
+							<SelectTrigger
+								aria-label="Angkatan"
+								className="h-11 w-full border-slate-200 bg-white text-base sm:h-10 sm:text-sm lg:w-44"
+							>
 								<SelectValue placeholder="Semua Angkatan">
 									{selectedCohort === "all"
 										? "Semua Angkatan"
@@ -363,7 +431,10 @@ export function PaDashboard({ user: propUser, data = [], onUpdate }: any) {
 							value={selectedStatus}
 							onValueChange={(val) => setSelectedStatus(val || "all")}
 						>
-							<SelectTrigger className="w-[155px] h-9 text-xs bg-white border-slate-200">
+							<SelectTrigger
+								aria-label="Status PA"
+								className="h-11 w-full border-slate-200 bg-white text-base sm:h-10 sm:text-sm lg:w-44"
+							>
 								<SelectValue placeholder="Status Filter">
 									{selectedStatus === "all"
 										? "Semua Status"
@@ -378,304 +449,142 @@ export function PaDashboard({ user: propUser, data = [], onUpdate }: any) {
 							</SelectTrigger>
 							<SelectContent>
 								<SelectItem value="all">Semua Status</SelectItem>
-								<SelectItem value="acc">Sudah ACC</SelectItem>
-								<SelectItem value="aman">Aman</SelectItem>
-								<SelectItem value="proses">Berproses</SelectItem>
-								<SelectItem value="butuh_perhatian">Butuh Perhatian</SelectItem>
+								<SelectItem value="acc">Sudah ACC ({countAcc})</SelectItem>
+								<SelectItem value="aman">Aman ({countAman})</SelectItem>
+								<SelectItem value="proses">
+									Berproses ({countProses})
+								</SelectItem>
+								<SelectItem value="butuh_perhatian">
+									Butuh Perhatian ({countPerhatian})
+								</SelectItem>
 							</SelectContent>
 						</Select>
 
-						{/* Reset Button Inline */}
-						{(searchQuery.trim() !== "" ||
-							selectedCohort !== "all" ||
-							selectedStatus !== "all") && (
+						{hasFilter && (
 							<Button
-								variant="outline"
-								size="sm"
+								variant="ghost"
 								onClick={() => {
 									setSearchQuery("");
 									setSelectedCohort("all");
 									setSelectedStatus("all");
 								}}
-								className="h-9 px-3 text-xs border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100 gap-1.5 font-medium transition-colors"
+								className="h-11 justify-self-start px-3 text-sm text-slate-600 hover:text-slate-900 sm:h-10"
 							>
-								<RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-								Reset
+								Reset filter
 							</Button>
 						)}
 					</div>
-				</CardHeader>
 
-				<CardContent className="p-0">
-					<div className="overflow-x-auto">
-						<Table>
-							<TableHeader className="bg-slate-50 sticky top-0 z-10">
-								<TableRow className="border-slate-200">
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs min-w-[180px]">
-										Nama Mahasiswa & NIM
-									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs text-center w-28">
-										Angkatan
-									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs text-center w-32">
-										Tahun Ajaran
-									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs min-w-[160px]">
-										Peminatan
-									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs min-w-[140px]">
-										No. WhatsApp
-									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs text-center w-36">
-										Progress (3)
-									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs text-center w-36">
-										Status PA
-									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs text-right pr-6 w-24">
-										Aksi
-									</TableHead>
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{paginatedData.map((s: any) => {
-									const { items, completed, total, isDone } = getPaChecklist(
-										s.pa,
-									);
-									const waUrl = formatWhatsAppUrl(s.student?.phone);
+					<p className="text-xs text-slate-500">
+						Menampilkan {filteredData.length} dari {totalStudents} mahasiswa.
+					</p>
+				</div>
 
-									return (
-										<TableRow
-											key={s.student.id}
-											className="border-slate-100 hover:bg-blue-50/40 transition-colors"
-										>
-											{/* Nama & NIM */}
-											<TableCell>
-												<div className="font-bold text-slate-900 text-sm">
-													{s.student.name}
-												</div>
-												<div className="flex items-center gap-1.5 mt-0.5">
-													<span className="font-mono text-xs font-semibold text-slate-500">
-														{s.student.nim || "Belum ada NIM"}
-													</span>
-													{s.student.nickname && (
-														<span className="text-[11px] text-slate-400">
-															({s.student.nickname})
-														</span>
-													)}
-												</div>
+				{filteredData.length === 0 ? (
+					<p className="border-t border-slate-100 px-4 py-12 text-center text-sm text-slate-500 sm:px-6">
+						{emptyText}
+					</p>
+				) : (
+					<>
+						{/* Mobile: daftar satu kolom */}
+						<ul className="divide-y divide-slate-100 border-t border-slate-100 md:hidden [&>li:nth-child(even)]:bg-(--row-stripe)">
+							{paginatedData.map((s: any) => (
+								<li key={s.student.id} className="space-y-2 px-4 py-4">
+									<div className="flex items-start justify-between gap-3">
+										<div className="min-w-0">
+											{renderName(s)}
+											<p className="mt-0.5 text-sm text-slate-500">
+												{[s.student.nim || "Belum ada NIM", cohortText(s)]
+													.filter(Boolean)
+													.join(" · ")}
+											</p>
+										</div>
+										<div className="shrink-0">{renderStatus(s.pa)}</div>
+									</div>
+									{renderWarnings(s)}
+									<div className="flex items-center gap-4">
+										{renderProgress(s.pa)}
+										{renderWhatsApp(s)}
+									</div>
+									{renderPeriksa(s, "w-full")}
+								</li>
+							))}
+						</ul>
+
+						{/* Desktop: tabel */}
+						<div className="hidden overflow-x-auto md:block">
+							<Table>
+								<TableHeader>
+									<TableRow className="border-slate-200">
+										<TableHead className="min-w-56 pl-6 text-xs font-semibold text-slate-600">
+											Mahasiswa
+										</TableHead>
+										<TableHead className="min-w-40 text-xs font-semibold text-slate-600">
+											Peminatan
+										</TableHead>
+										<TableHead className="text-xs font-semibold text-slate-600">
+											Indikator
+										</TableHead>
+										<TableHead className="text-xs font-semibold text-slate-600">
+											Status
+										</TableHead>
+										<TableHead className="pr-6 text-right text-xs font-semibold text-slate-600">
+											<span className="sr-only">Aksi</span>
+										</TableHead>
+									</TableRow>
+								</TableHeader>
+								<TableBody>
+									{paginatedData.map((s: any) => (
+										<TableRow key={s.student.id} className="border-slate-100">
+											<TableCell className="pl-6 align-top">
+												{renderName(s)}
+												<p className="mt-0.5 text-sm text-slate-500">
+													{[s.student.nim || "Belum ada NIM", cohortText(s)]
+														.filter(Boolean)
+														.join(" · ")}
+												</p>
+												{renderWarnings(s)}
 											</TableCell>
-
-											{/* Angkatan */}
-											<TableCell className="text-center">
-												<Badge
-													variant="outline"
-													className="text-xs font-bold text-slate-700 bg-slate-50 border-slate-200 px-2 py-0.5"
-												>
-													{s.student.cohort
-														? `Angkatan ${s.student.cohort}`
-														: "-"}
-												</Badge>
-											</TableCell>
-
-											{/* Tahun Ajaran */}
-											<TableCell className="text-center font-medium text-xs text-slate-700">
-												{s.student.academicYear ||
-													(s.student.cohort &&
-													!Number.isNaN(Number(s.student.cohort))
-														? getAcademicYearFromCohort(
-																Number(s.student.cohort),
-															)
-														: s.student.period || (
-																<span className="text-slate-400 italic">-</span>
-															))}
-											</TableCell>
-
-											{/* Peminatan with Country Flag */}
-											<TableCell>
-												<div className="flex flex-col gap-1 items-start">
-													<PeminatanBadge
-														subProgram={s.student.subProgram}
-														destinationCountry={s.student.destinationCountry}
-														program={s.student.program}
-													/>
-													{user?.role === "superadmin" && (
-														<span className="text-[10px] text-teal-700 bg-teal-50 px-1.5 py-0.2 rounded border border-teal-100 font-medium">
-															PA:{" "}
-															{paList.find((p) => p.id === s.student?.paId)
-																?.fullName || "Belum Ditentukan"}
-														</span>
-													)}
-												</div>
-											</TableCell>
-
-											{/* No. WhatsApp */}
-											<TableCell>
-												{s.student?.phone ? (
-													waUrl ? (
-														<a
-															href={waUrl}
-															target="_blank"
-															rel="noopener noreferrer"
-															className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:text-emerald-800 bg-emerald-50/80 hover:bg-emerald-100 border border-emerald-200 px-2 py-1 rounded-md transition-colors group"
-															title="Chat WhatsApp"
-														>
-															<MessageCircle className="w-3.5 h-3.5 text-emerald-600 group-hover:scale-110 transition-transform shrink-0" />
-															<span className="font-mono">
-																{s.student.phone}
-															</span>
-														</a>
-													) : (
-														<span className="text-xs font-mono text-slate-700">
-															{s.student.phone}
-														</span>
-													)
-												) : (
-													<span className="text-slate-400 text-xs italic">
-														-
-													</span>
-												)}
-											</TableCell>
-
-											{/* Checklist Progress with Tooltip */}
-											<TableCell className="text-center">
-												<TooltipProvider>
-													<Tooltip>
-														<TooltipTrigger className="w-full">
-															<div className="flex flex-col items-center gap-1">
-																<div className="flex items-center justify-between w-full text-[11px] font-bold text-slate-700 px-1">
-																	<span>
-																		{completed}/{total} Indikator
-																	</span>
-																	<span
-																		className={
-																			isDone
-																				? "text-emerald-600"
-																				: "text-slate-500"
-																		}
-																	>
-																		{Math.round((completed / total) * 100)}%
-																	</span>
-																</div>
-																<div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200/60">
-																	<div
-																		className={`h-full rounded-full transition-all duration-300 ${
-																			isDone
-																				? "bg-emerald-500"
-																				: completed >= 2
-																					? "bg-blue-500"
-																					: "bg-amber-500"
-																		}`}
-																		style={{
-																			width: `${(completed / total) * 100}%`,
-																		}}
-																	/>
-																</div>
-															</div>
-														</TooltipTrigger>
-														<TooltipContent className="w-64 p-3.5 bg-slate-950 text-white rounded-xl shadow-2xl border border-slate-800 text-xs flex flex-col space-y-2 z-50">
-															<div className="flex items-center justify-between border-b border-slate-800 pb-1.5 w-full">
-																<span className="font-bold text-slate-100 text-xs">
-																	Indikator PA (3):
-																</span>
-																<span className="text-[11px] font-mono text-emerald-400 font-bold">
-																	{completed}/{total} Selesai
-																</span>
-															</div>
-															<div className="flex flex-col space-y-1.5 w-full">
-																{items.map((it) => (
-																	<div
-																		key={it.name}
-																		className="flex items-center justify-between text-[11px] w-full"
-																	>
-																		<span className="text-slate-300 font-medium truncate max-w-[150px]">
-																			{it.name}
-																		</span>
-																		<span
-																			className={`font-semibold ${
-																				it.done
-																					? "text-emerald-400"
-																					: "text-slate-500"
-																			}`}
-																		>
-																			{it.done ? "✓ Selesai" : "Belum"}
-																		</span>
-																	</div>
-																))}
-															</div>
-														</TooltipContent>
-													</Tooltip>
-												</TooltipProvider>
-											</TableCell>
-
-											{/* Status PA */}
-											<TableCell className="text-center">
-												<PanelStatusBadge
-													status={s.pa?.status}
-													isAcc={s.pa?.isAcc}
-													completed={completed}
-													total={total}
-													size="sm"
+											<TableCell className="align-top">
+												<PeminatanBadge
+													subProgram={s.student.subProgram}
+													destinationCountry={s.student.destinationCountry}
+													program={s.student.program}
 												/>
+												{user?.role === "superadmin" && (
+													<p className="mt-1 text-xs text-slate-500">
+														PA:{" "}
+														{paList.find((p) => p.id === s.student?.paId)
+															?.fullName || "Belum Ditentukan"}
+													</p>
+												)}
+												<div className="mt-0.5">{renderWhatsApp(s)}</div>
 											</TableCell>
-
-											{/* Action */}
-											<TableCell className="text-right pr-6">
-												<div className="flex items-center justify-end gap-1.5">
-													<Link
-														href={`/dashboard/students/${s.student.id}/profile`}
-													>
-														<Button
-															size="sm"
-															variant="outline"
-															className="h-8 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-slate-900 gap-1 font-medium"
-														>
-															<User className="w-3.5 h-3.5 text-slate-500" />
-															Lihat
-														</Button>
-													</Link>
-													<Link
-														href={`/dashboard/students/${s.student.id}?tab=pa`}
-													>
-														<Button
-															size="sm"
-															variant="outline"
-															className="h-8 text-xs border-blue-200 text-[#0517B0] hover:bg-blue-50 hover:border-blue-300 gap-1 font-bold shadow-2xs"
-														>
-															<Eye className="w-3.5 h-3.5" />
-															Periksa
-														</Button>
-													</Link>
-												</div>
+											<TableCell className="align-top">
+												{renderProgress(s.pa)}
+											</TableCell>
+											<TableCell className="align-top pt-4">
+												{renderStatus(s.pa)}
+											</TableCell>
+											<TableCell className="pr-6 align-top">
+												{renderPeriksa(s, "sm:h-9")}
 											</TableCell>
 										</TableRow>
-									);
-								})}
-							</TableBody>
-						</Table>
+									))}
+								</TableBody>
+							</Table>
+						</div>
+					</>
+				)}
 
-						{filteredData.length === 0 && (
-							<div className="text-center py-12 text-slate-500">
-								<HelpCircle className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-								<p className="text-sm font-semibold">
-									Tidak ada data mahasiswa bimbingan PA ditemukan.
-								</p>
-								<p className="text-xs text-slate-400 mt-0.5">
-									Coba ubah kata kunci pencarian atau filter yang digunakan.
-								</p>
-							</div>
-						)}
-
-						<TablePagination
-							currentPage={currentPage}
-							totalItems={filteredData.length}
-							pageSize={pageSize}
-							onPageChange={setCurrentPage}
-							itemName="Mahasiswa PA"
-						/>
-					</div>
-				</CardContent>
-			</Card>
+				<TablePagination
+					currentPage={currentPage}
+					totalItems={filteredData.length}
+					pageSize={pageSize}
+					onPageChange={setCurrentPage}
+					itemName="Mahasiswa PA"
+				/>
+			</section>
 		</div>
 	);
 }

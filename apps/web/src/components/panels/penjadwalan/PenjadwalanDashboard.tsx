@@ -1,29 +1,27 @@
 "use client";
 
-import {
-	BookOpen,
-	CalendarDays,
-	Clock,
-	Megaphone,
-	ShieldCheck,
-} from "lucide-react";
+import { Building2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { TabJadwalBarisPagi } from "@/components/panels/penjadwalan/TabJadwalBarisPagi";
+import { KelolaRuanganDialog } from "@/components/panels/penjadwalan/rooms";
 import { TabJadwalKelas } from "@/components/panels/penjadwalan/TabJadwalKelas";
 import { TabJadwalPiket } from "@/components/panels/penjadwalan/TabJadwalPiket";
 import { TabJadwalPraktikum } from "@/components/panels/penjadwalan/TabJadwalPraktikum";
 import { TabPengumuman } from "@/components/panels/penjadwalan/TabPengumuman";
-import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuthStore } from "@/store";
 
-type PenjadwalanTabKey =
-	| "kelas"
-	| "baris-pagi"
-	| "praktikum"
-	| "piket"
-	| "pengumuman";
+// Jadwal Baris Pagi sudah tidak dipakai dan disembunyikan (AKD-048).
+// Data lama di database tetap disimpan.
+type PenjadwalanTabKey = "kelas" | "praktikum" | "piket" | "pengumuman";
+
+const TABS: { key: PenjadwalanTabKey; label: string; short: string }[] = [
+	{ key: "kelas", label: "Jadwal kelas", short: "Kelas" },
+	{ key: "praktikum", label: "Jadwal praktikum", short: "Praktikum" },
+	{ key: "piket", label: "Jadwal piket", short: "Piket" },
+	{ key: "pengumuman", label: "Pengumuman", short: "Pengumuman" },
+];
 
 export function PenjadwalanDashboard() {
 	const { user } = useAuthStore();
@@ -32,17 +30,12 @@ export function PenjadwalanDashboard() {
 	const searchParams = useSearchParams();
 
 	const tabQuery = searchParams.get("tab") as PenjadwalanTabKey | null;
-	const allowedTabs: PenjadwalanTabKey[] = [
-		"kelas",
-		"baris-pagi",
-		"praktikum",
-		"piket",
-		"pengumuman",
-	];
+	const allowedTabs = TABS.map((t) => t.key);
 	const initialTab: PenjadwalanTabKey =
 		tabQuery && allowedTabs.includes(tabQuery) ? tabQuery : "kelas";
 
 	const [activeTab, setActiveTab] = useState<PenjadwalanTabKey>(initialTab);
+	const [isRoomsOpen, setIsRoomsOpen] = useState(false);
 
 	useEffect(() => {
 		if (tabQuery && allowedTabs.includes(tabQuery)) {
@@ -57,109 +50,67 @@ export function PenjadwalanDashboard() {
 	};
 
 	return (
-		<div className="space-y-6">
-			{/* Executive Header Banner */}
-			<div className="no-print flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
-				<div className="flex items-center gap-3.5">
-					<div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#0517B0] to-blue-600 text-white flex items-center justify-center shadow-2xs ring-4 ring-blue-50 shrink-0">
-						<CalendarDays className="w-5 h-5" />
-					</div>
-					<div>
-						<div className="flex items-center gap-2.5">
-							<h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-								Penjadwalan & Info
-							</h1>
-							<Badge
-								variant="secondary"
-								className="bg-blue-50 text-[#0517B0] text-[11px] font-semibold px-2 py-0.5 rounded-full border border-blue-200/60"
-							>
-								Panel Akademik
-							</Badge>
-						</div>
-						<p className="text-xs text-slate-500 mt-0.5">
-							Pusat tata kelola jadwal perkuliahan, pembuatan jadwal baris pagi,
-							praktikum, piket harian, dan informasi pengumuman
-						</p>
-					</div>
+		<div className="space-y-6 pb-12">
+			<div className="no-print flex items-start justify-between gap-3">
+				<div className="min-w-0">
+					<h1 className="text-xl sm:text-2xl font-bold text-slate-900">
+						Penjadwalan & Pengumuman
+					</h1>
+					<p className="text-slate-500 text-xs sm:text-sm mt-0.5">
+						Jadwal kelas, praktikum, piket, dan pengumuman untuk mahasiswa.
+					</p>
 				</div>
+				{canEdit && (
+					<Button
+						variant="outline"
+						onClick={() => setIsRoomsOpen(true)}
+						aria-label="Kelola ruangan"
+						className="h-11 shrink-0 rounded-xl border-slate-200 px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:h-10"
+					>
+						<Building2 className="w-4 h-4 sm:mr-1.5" />
+						<span className="hidden sm:inline">Kelola ruangan</span>
+					</Button>
+				)}
 			</div>
 
-			{/* Subtab Segmented Navigation */}
+			<KelolaRuanganDialog
+				open={isRoomsOpen}
+				onClose={() => setIsRoomsOpen(false)}
+			/>
+
 			<Tabs
 				value={activeTab}
 				onValueChange={handleTabChange}
 				className="w-full space-y-6"
 			>
-				<TabsList className="no-print w-full bg-slate-100/90 p-1 rounded-2xl border border-slate-200/60 shadow-2xs grid grid-cols-2 sm:grid-cols-5 gap-1 h-auto">
-					<TabsTrigger
-						value="kelas"
-						className="data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-xs rounded-xl py-2.5 px-3 transition-all flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold cursor-pointer"
-					>
-						<BookOpen className="w-4 h-4 shrink-0" />
-						<span>Jadwal Kelas</span>
-					</TabsTrigger>
-					<TabsTrigger
-						value="baris-pagi"
-						className="data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-xs rounded-xl py-2.5 px-3 transition-all flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold cursor-pointer"
-					>
-						<ShieldCheck className="w-4 h-4 shrink-0" />
-						<span>Jadwal Baris Pagi</span>
-					</TabsTrigger>
-					<TabsTrigger
-						value="praktikum"
-						className="data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-xs rounded-xl py-2.5 px-3 transition-all flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold cursor-pointer"
-					>
-						<Clock className="w-4 h-4 shrink-0" />
-						<span>Jadwal Praktikum</span>
-					</TabsTrigger>
-					<TabsTrigger
-						value="piket"
-						className="data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-xs rounded-xl py-2.5 px-3 transition-all flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold cursor-pointer"
-					>
-						<CalendarDays className="w-4 h-4 shrink-0" />
-						<span>Jadwal Piket</span>
-					</TabsTrigger>
-					<TabsTrigger
-						value="pengumuman"
-						className="data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-xs rounded-xl py-2.5 px-3 transition-all flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold cursor-pointer"
-					>
-						<Megaphone className="w-4 h-4 shrink-0" />
-						<span>Pengumuman</span>
-					</TabsTrigger>
-				</TabsList>
-
-				<div>
-					<TabsContent
-						value="kelas"
-						className="animate-in fade-in-50 duration-200"
-					>
-						<TabJadwalKelas canEdit={canEdit} />
-					</TabsContent>
-					<TabsContent
-						value="baris-pagi"
-						className="animate-in fade-in-50 duration-200"
-					>
-						<TabJadwalBarisPagi canEdit={canEdit} />
-					</TabsContent>
-					<TabsContent
-						value="praktikum"
-						className="animate-in fade-in-50 duration-200"
-					>
-						<TabJadwalPraktikum canEdit={canEdit} />
-					</TabsContent>
-					<TabsContent
-						value="piket"
-						className="animate-in fade-in-50 duration-200"
-					>
-						<TabJadwalPiket canEdit={canEdit} />
-					</TabsContent>
-					<TabsContent
-						value="pengumuman"
-						className="animate-in fade-in-50 duration-200"
-					>
-						<TabPengumuman canEdit={canEdit} user={user} />
-					</TabsContent>
+				<div className="no-print">
+					{/* Ponsel: grid 2×2 berlabel pendek agar tidak terpotong */}
+					<TabsList className="grid h-auto w-full grid-cols-2 sm:inline-flex sm:w-auto">
+						{TABS.map((t) => (
+							<TabsTrigger
+								key={t.key}
+								value={t.key}
+								className="min-h-11 px-4 sm:min-h-10"
+							>
+								<span className="sm:hidden">{t.short}</span>
+								<span className="hidden sm:inline">{t.label}</span>
+							</TabsTrigger>
+						))}
+					</TabsList>
 				</div>
+
+				<TabsContent value="kelas">
+					<TabJadwalKelas canEdit={canEdit} />
+				</TabsContent>
+				<TabsContent value="praktikum">
+					<TabJadwalPraktikum canEdit={canEdit} />
+				</TabsContent>
+				<TabsContent value="piket">
+					<TabJadwalPiket canEdit={canEdit} />
+				</TabsContent>
+				<TabsContent value="pengumuman">
+					<TabPengumuman canEdit={canEdit} user={user} />
+				</TabsContent>
 			</Tabs>
 		</div>
 	);

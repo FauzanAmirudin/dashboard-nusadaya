@@ -1,28 +1,12 @@
 "use client";
 
-import {
-	ArrowLeft,
-	Building2,
-	ChevronRight,
-	Download,
-	GraduationCap,
-	Loader2,
-	MessageCircle,
-	Phone,
-	Search,
-	Sparkles,
-	UserCheck,
-	Users,
-	X,
-} from "lucide-react";
+import { ArrowLeft, Loader2, Search, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { PeminatanBadge } from "@/components/ui/PeminatanBadge";
 import {
 	Select,
 	SelectContent,
@@ -39,6 +23,7 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import { API_URL, getToken } from "@/lib/eden";
+import { cn } from "@/lib/utils";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -59,18 +44,6 @@ interface Student {
 
 interface Props {
 	paId: number;
-}
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function getInitials(name: string): string {
-	if (!name) return "PA";
-	const parts = name
-		.replace(/^(Drs\.|Dr\.|Prof\.|Ir\.|H\.|Hj\.)\s+/i, "")
-		.split(" ")
-		.filter(Boolean);
-	if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
-	return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -161,368 +134,246 @@ export function PADetailView({ paId }: Props) {
 		}
 	};
 
-	const paInitials = getInitials(pa?.fullName ?? "");
+	const hasFilter = cohortFilter !== "all" || searchQuery !== "";
+	const resetFilter = () => {
+		setCohortFilter("all");
+		setSearchQuery("");
+	};
 
 	return (
-		<div className="space-y-6 max-w-7xl mx-auto pb-10">
-			{/* Breadcrumb & Navigation Bar */}
-			<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-				<div className="flex items-center gap-2">
-					<Button
-						variant="ghost"
-						size="sm"
-						onClick={() => router.push("/dashboard/akademik/pa")}
-						className="h-8 px-2.5 text-xs text-slate-600 hover:text-[#0517B0] hover:bg-blue-50/80 gap-1.5 transition-colors"
-					>
-						<ArrowLeft className="w-3.5 h-3.5" />
-						<span>Kembali ke Manajemen PA</span>
-					</Button>
-					<span className="text-slate-300">/</span>
-					<span className="text-xs font-semibold text-slate-500">
-						Detail Pembimbing
-					</span>
-				</div>
-
-				{/* Quick Export CTA */}
-				<Button
-					variant="outline"
-					size="sm"
-					onClick={handleExport}
-					disabled={filtered.length === 0 || isExporting}
-					className="h-8 text-xs gap-1.5 border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 shadow-2xs self-end sm:self-auto"
+		<div className="space-y-6 pb-12">
+			<header className="space-y-3">
+				<Link
+					href="/dashboard/akademik/pa"
+					className="-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 sm:min-h-8"
 				>
-					{isExporting ? (
-						<Loader2 className="w-3.5 h-3.5 animate-spin" />
-					) : (
-						<Download className="w-3.5 h-3.5 text-slate-500" />
-					)}
-					<span>Export Excel</span>
-				</Button>
-			</div>
-
-			{/* Executive Profile & Metric Card (Consolidated) */}
-			<Card className="bg-white border border-slate-200/90 shadow-2xs rounded-2xl overflow-hidden">
-				<CardContent className="p-5 sm:p-6">
-					<div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-						{/* Left: PA Identity */}
-						<div className="flex items-start sm:items-center gap-4">
-							<div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-[#0517B0] to-blue-600 text-white flex items-center justify-center font-bold text-lg sm:text-xl shrink-0 shadow-sm ring-4 ring-blue-50">
-								{paInitials}
-							</div>
-							<div className="space-y-1">
-								<div className="flex flex-wrap items-center gap-2">
-									<h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-										{pa?.fullName ?? (isLoading ? "Memuat..." : "Detail PA")}
-									</h1>
-									<Badge
-										variant="secondary"
-										className="bg-blue-50 text-[#0517B0] border border-blue-200/60 font-semibold text-[11px] px-2.5 py-0.5"
-									>
-										Pembimbing Akademik
-									</Badge>
-								</div>
-								<p className="text-xs sm:text-sm text-slate-500 flex items-center gap-2">
-									<span>Divisi Akademik</span>
-									<span className="text-slate-300">•</span>
-									<span>Monitoring & Konseling Mahasiswa</span>
-								</p>
-							</div>
-						</div>
-
-						{/* Right: Metric Chips Box */}
-						<div className="flex items-center gap-3 pt-4 md:pt-0 border-t md:border-t-0 border-slate-100">
-							<div className="px-4 py-3 bg-slate-50/80 rounded-xl border border-slate-100 flex items-center gap-3 min-w-[150px]">
-								<div className="w-9 h-9 rounded-lg bg-blue-100/70 text-[#0517B0] flex items-center justify-center shrink-0">
-									<Users className="w-4 h-4" />
-								</div>
-								<div>
-									<p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-										Mahasiswa
-									</p>
-									<p className="text-lg font-bold text-slate-900 leading-tight">
-										{students.length}{" "}
-										<span className="text-xs font-normal text-slate-500">
-											Orang
-										</span>
-									</p>
-								</div>
-							</div>
-
-							<div className="px-4 py-3 bg-slate-50/80 rounded-xl border border-slate-100 flex items-center gap-3 min-w-[150px]">
-								<div className="w-9 h-9 rounded-lg bg-emerald-100/70 text-emerald-700 flex items-center justify-center shrink-0">
-									<GraduationCap className="w-4 h-4" />
-								</div>
-								<div>
-									<p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-										Angkatan
-									</p>
-									<p className="text-lg font-bold text-slate-900 leading-tight">
-										{availableCohorts.length > 0
-											? availableCohorts.join(", ")
-											: "-"}
-									</p>
-								</div>
-							</div>
-						</div>
+					<ArrowLeft className="h-4 w-4" aria-hidden="true" />
+					Manajemen PA
+				</Link>
+				<div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+					<div className="min-w-0">
+						<h1 className="text-xl font-bold break-words text-slate-900 sm:text-2xl">
+							{pa?.fullName ?? (isLoading ? "Memuat…" : "Detail PA")}
+						</h1>
+						<p className="mt-1 text-sm text-slate-500">
+							{students.length} mahasiswa bimbingan
+							{availableCohorts.length > 0 &&
+								` · Angkatan ${availableCohorts.join(", ")}`}
+						</p>
 					</div>
-				</CardContent>
-			</Card>
+					<Button
+						variant="outline"
+						onClick={handleExport}
+						disabled={filtered.length === 0 || isExporting}
+						className="h-11 w-full shrink-0 gap-2 px-4 sm:h-9 sm:w-auto"
+					>
+						{isExporting && (
+							<Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+						)}
+						Export Excel
+					</Button>
+				</div>
+			</header>
 
-			{/* Main Content: Student Table & Filters */}
-			<Card className="bg-white border border-slate-200/90 shadow-2xs rounded-2xl overflow-hidden">
-				{/* Table Header & Interactive Toolbar */}
-				<div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 bg-white">
-					{/* Title & Count Badge */}
-					<div className="flex items-center gap-2.5">
-						<div className="w-2 h-5 rounded-full bg-[#0517B0]" />
-						<h2 className="text-sm sm:text-base font-bold text-slate-800">
-							Daftar Mahasiswa Bimbingan
+			<section className="rounded-xl border border-slate-200 bg-white">
+				<div className="flex flex-col gap-3 p-4 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+					<div className="min-w-0">
+						<h2 className="text-base font-semibold text-slate-900">
+							Mahasiswa bimbingan
 						</h2>
-						<Badge
-							variant="secondary"
-							className="bg-slate-100 text-slate-700 text-xs font-semibold px-2 py-0.5 rounded-full"
-						>
-							{filtered.length} dari {students.length} Mahasiswa
-						</Badge>
+						<p className="mt-0.5 text-sm text-slate-500">
+							{filtered.length} dari {students.length} mahasiswa
+						</p>
 					</div>
 
-					{/* Search & Filter Controls */}
-					<div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
-						{/* Cohort Select Filter */}
-						<div className="w-40 sm:w-44">
-							<Select
-								value={cohortFilter}
-								onValueChange={(v) => setCohortFilter(v ?? "all")}
+					<div className="grid grid-cols-1 gap-3 sm:flex sm:items-center">
+						<Select
+							value={cohortFilter}
+							onValueChange={(v) => setCohortFilter(v ?? "all")}
+						>
+							<SelectTrigger
+								aria-label="Filter angkatan"
+								className="h-11 w-full bg-white text-sm sm:h-9 sm:w-auto sm:min-w-40"
 							>
-								<SelectTrigger className="h-9 text-xs bg-slate-50/70 border-slate-200 focus:ring-[#0517B0]/20">
-									<SelectValue placeholder="Pilih Angkatan" />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="all">Semua Angkatan</SelectItem>
-									{availableCohorts.map((c) => (
-										<SelectItem key={c} value={String(c)}>
-											Angkatan {c}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						</div>
+								<SelectValue placeholder="Pilih Angkatan">
+									{cohortFilter === "all"
+										? "Semua Angkatan"
+										: `Angkatan ${cohortFilter}`}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent className="w-auto min-w-(--anchor-width)">
+								<SelectItem value="all">Semua Angkatan</SelectItem>
+								{availableCohorts.map((c) => (
+									<SelectItem key={c} value={String(c)}>
+										Angkatan {c}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 
-						{/* Search Bar with clear button */}
-						<div className="relative flex-1 sm:w-60">
-							<Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+						<div className="relative w-full sm:w-60">
+							<Search
+								className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+								aria-hidden="true"
+							/>
 							<Input
-								placeholder="Cari nama, NIM, peminatan..."
+								type="search"
+								aria-label="Cari nama, NIM, atau peminatan"
+								placeholder="Cari nama, NIM, peminatan"
 								value={searchQuery}
 								onChange={(e) => setSearchQuery(e.target.value)}
-								className="pl-8.5 pr-8 h-9 text-xs bg-slate-50/70 border-slate-200 focus:bg-white focus:ring-2 focus:ring-[#0517B0]/20 transition-all"
+								className="h-11 pr-10 pl-9 text-sm sm:h-9"
 							/>
 							{searchQuery && (
 								<button
 									type="button"
+									aria-label="Hapus pencarian"
 									onClick={() => setSearchQuery("")}
-									className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded"
+									className="absolute top-1/2 right-1 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
 								>
-									<X className="w-3.5 h-3.5" />
+									<X className="h-4 w-4" aria-hidden="true" />
 								</button>
 							)}
 						</div>
 
-						{/* Reset Filter Button if active */}
-						{(cohortFilter !== "all" || searchQuery) && (
+						{hasFilter && (
 							<Button
 								variant="ghost"
-								size="sm"
-								onClick={() => {
-									setCohortFilter("all");
-									setSearchQuery("");
-								}}
-								className="h-9 px-2.5 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+								onClick={resetFilter}
+								className="h-11 shrink-0 px-3 text-slate-600 sm:h-9"
 							>
-								Reset Filter
+								Reset
 							</Button>
 						)}
 					</div>
 				</div>
 
-				{/* Table Body */}
-				<CardContent className="p-0">
-					{isLoading ? (
-						<div className="flex flex-col items-center justify-center py-20 gap-3 text-slate-400">
-							<Loader2 className="w-7 h-7 animate-spin text-[#0517B0]" />
-							<span className="text-xs font-medium text-slate-500">
-								Memuat daftar mahasiswa bimbingan...
-							</span>
-						</div>
-					) : filtered.length === 0 ? (
-						<div className="text-center py-16 px-4">
-							<div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
-								<Users className="w-6 h-6" />
-							</div>
-							<p className="text-sm font-semibold text-slate-800">
-								Tidak ada mahasiswa ditemukan
-							</p>
-							<p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
-								{searchQuery || cohortFilter !== "all"
-									? "Coba ubah kata kunci pencarian atau reset filter angkatan."
-									: "Belum ada mahasiswa yang ditugaskan ke Dosen Pembimbing Akademik ini."}
-							</p>
-							{(searchQuery || cohortFilter !== "all") && (
-								<Button
-									variant="outline"
-									size="sm"
-									onClick={() => {
-										setCohortFilter("all");
-										setSearchQuery("");
-									}}
-									className="mt-4 text-xs h-8"
-								>
-									Reset Semua Filter
-								</Button>
-							)}
-						</div>
-					) : (
-						<div className="overflow-x-auto">
-							<Table>
-								<TableHeader>
-									<TableRow className="bg-slate-50/75 border-b border-slate-200/80">
-										<TableHead className="text-xs font-semibold text-slate-600 py-3.5 pl-6 min-w-[220px]">
-											Mahasiswa
-										</TableHead>
-										<TableHead className="text-xs font-semibold text-slate-600 py-3.5 min-w-[180px]">
-											Peminatan & Negara
-										</TableHead>
-										<TableHead className="text-xs font-semibold text-slate-600 py-3.5 text-center min-w-[110px]">
-											Angkatan
-										</TableHead>
-										<TableHead className="text-xs font-semibold text-slate-600 py-3.5 min-w-[180px]">
-											Kontak WhatsApp
-										</TableHead>
-										<TableHead className="text-xs font-semibold text-slate-600 py-3.5 text-right pr-6 min-w-[130px]">
-											Aksi Monitoring
-										</TableHead>
-									</TableRow>
-								</TableHeader>
-								<TableBody>
-									{filtered.map((s) => {
-										const initials = getInitials(s.name);
-										const cleanPhone = s.phone
-											? s.phone.replace(/\D/g, "")
-											: null;
-										const waUrl = cleanPhone
-											? `https://wa.me/${cleanPhone.startsWith("0") ? `62${cleanPhone.slice(1)}` : cleanPhone}`
-											: null;
-
-										const targetUrl = `/dashboard/akademik/pa/${paId}/mahasiswa/${s.id}?name=${encodeURIComponent(s.name)}&nim=${s.nim ?? ""}&program=${encodeURIComponent(s.subProgram ?? s.program)}&cohort=${s.cohort}`;
-
-										return (
-											<TableRow
-												key={s.id}
-												onClick={() => router.push(targetUrl)}
-												className="hover:bg-blue-50/30 transition-colors cursor-pointer group border-b border-slate-100"
-											>
-												{/* Mahasiswa Info (Avatar + Name + NIM) */}
-												<TableCell className="py-3.5 pl-6">
-													<div className="flex items-center gap-3">
-														<div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 border border-slate-200/80 group-hover:bg-blue-100/80 group-hover:text-[#0517B0] group-hover:border-blue-200 flex items-center justify-center font-bold text-xs shrink-0 transition-colors">
-															{initials}
-														</div>
-														<div>
-															<div className="font-semibold text-slate-900 text-sm group-hover:text-[#0517B0] transition-colors leading-tight">
-																{s.name}
-															</div>
-															<div className="text-xs font-mono text-slate-400 mt-0.5">
-																NIM: {s.nim || "-"}
-															</div>
-														</div>
-													</div>
-												</TableCell>
-
-												{/* Peminatan Badge */}
-												<TableCell className="py-3.5">
-													<PeminatanBadge
-														subProgram={s.subProgram}
-														program={s.program}
-														variant="subtle"
-														size="sm"
-													/>
-												</TableCell>
-
-												{/* Angkatan */}
-												<TableCell className="py-3.5 text-center">
-													<Badge
-														variant="outline"
-														className="bg-slate-50 text-slate-700 border-slate-200/90 text-xs font-semibold px-2.5 py-0.5 rounded-lg"
-													>
-														Angkatan {s.cohort}
-													</Badge>
-												</TableCell>
-
-												{/* No WhatsApp */}
-												<TableCell
-													className="py-3.5"
-													onClick={(e) => {
-														// Prevent row click if clicking direct WhatsApp link
-														if (waUrl) e.stopPropagation();
-													}}
-												>
-													{waUrl ? (
-														<a
-															href={waUrl}
-															target="_blank"
-															rel="noreferrer"
-															className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-50 text-slate-700 border border-slate-200/80 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-200 transition-all shadow-2xs group/wa"
-														>
-															<MessageCircle className="w-3.5 h-3.5 text-emerald-600 group-hover/wa:scale-110 transition-transform" />
-															<span>{s.phone}</span>
-														</a>
-													) : (
-														<span className="text-xs text-slate-400 italic">
-															- Belum ada -
-														</span>
-													)}
-												</TableCell>
-
-												{/* Action Button */}
-												<TableCell className="py-3.5 text-right pr-6">
-													<Button
-														size="sm"
-														onClick={(e) => {
-															e.stopPropagation();
-															router.push(targetUrl);
-														}}
-														className="h-8 px-3 text-xs gap-1 font-semibold text-[#0517B0] bg-blue-50/80 hover:bg-[#0517B0] hover:text-white border border-blue-200/80 rounded-lg transition-all shadow-2xs group-hover:bg-[#0517B0] group-hover:text-white"
-													>
-														<span>Detail</span>
-														<ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-													</Button>
-												</TableCell>
-											</TableRow>
-										);
-									})}
-								</TableBody>
-							</Table>
-						</div>
-					)}
-				</CardContent>
-
-				{/* Table Footer */}
-				{!isLoading && filtered.length > 0 && (
-					<div className="px-6 py-3 bg-slate-50/60 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-						<span>
-							Menampilkan{" "}
-							<strong className="font-semibold text-slate-700">
-								{filtered.length}
-							</strong>{" "}
-							mahasiswa bimbingan
-						</span>
-						<span className="text-slate-400">
-							Klik pada baris atau tombol Detail untuk membuka monitoring
-							lengkap
-						</span>
+				{isLoading ? (
+					<div
+						className="flex items-center justify-center gap-2 border-t border-slate-100 px-4 py-12 text-sm text-slate-500"
+						role="status"
+					>
+						<Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+						Memuat mahasiswa bimbingan…
 					</div>
+				) : filtered.length === 0 ? (
+					<div className="space-y-4 border-t border-slate-100 px-4 py-12 text-center">
+						<p className="text-sm text-slate-500">
+							{hasFilter
+								? "Tidak ada mahasiswa yang cocok. Coba ubah kata kunci atau angkatan."
+								: "Belum ada mahasiswa yang ditugaskan ke dosen PA ini."}
+						</p>
+						{hasFilter && (
+							<Button
+								variant="outline"
+								onClick={resetFilter}
+								className="h-11 px-4 sm:h-9"
+							>
+								Reset filter
+							</Button>
+						)}
+					</div>
+				) : (
+					<Table>
+						<TableHeader className="hidden bg-slate-50 md:table-header-group">
+							<TableRow className="hover:bg-transparent">
+								<TableHead className="px-4 text-xs font-semibold text-slate-600 sm:px-6">
+									Mahasiswa
+								</TableHead>
+								<TableHead className="hidden text-xs font-semibold text-slate-600 lg:table-cell">
+									Peminatan
+								</TableHead>
+								<TableHead className="hidden text-xs font-semibold text-slate-600 lg:table-cell">
+									WhatsApp
+								</TableHead>
+								<TableHead className="px-4 sm:px-6">
+									<span className="sr-only">Aksi</span>
+								</TableHead>
+							</TableRow>
+						</TableHeader>
+						<TableBody>
+							{filtered.map((s) => {
+								const cleanPhone = s.phone ? s.phone.replace(/\D/g, "") : null;
+								const waUrl = cleanPhone
+									? `https://wa.me/${cleanPhone.startsWith("0") ? `62${cleanPhone.slice(1)}` : cleanPhone}`
+									: null;
+								const peminatan = s.subProgram || s.program;
+
+								const targetUrl = `/dashboard/akademik/pa/${paId}/mahasiswa/${s.id}?name=${encodeURIComponent(s.name)}&nim=${s.nim ?? ""}&program=${encodeURIComponent(s.subProgram ?? s.program)}&cohort=${s.cohort}`;
+
+								return (
+									<TableRow
+										key={s.id}
+										onClick={() => router.push(targetUrl)}
+										className="cursor-pointer"
+									>
+										<TableCell className="max-w-0 px-4 py-3 whitespace-normal sm:px-6 md:max-w-none">
+											<p className="truncate text-sm font-semibold text-slate-900">
+												{s.name}
+											</p>
+											<p className="mt-0.5 truncate text-xs text-slate-500">
+												{s.nim || "NIM belum ada"} · Angkatan {s.cohort}
+												<span className="lg:hidden">
+													{peminatan && ` · ${peminatan}`}
+												</span>
+											</p>
+										</TableCell>
+										<TableCell className="hidden text-sm whitespace-normal text-slate-700 lg:table-cell">
+											{peminatan || "-"}
+										</TableCell>
+										<TableCell className="hidden text-sm lg:table-cell">
+											{waUrl ? (
+												<a
+													href={waUrl}
+													target="_blank"
+													rel="noreferrer"
+													onClick={(e) => e.stopPropagation()}
+													aria-label={`Kirim WhatsApp ke ${s.name}`}
+													className="rounded-sm text-slate-700 underline-offset-4 hover:text-slate-900 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+												>
+													{s.phone}
+												</a>
+											) : (
+												<span className="text-slate-400">Belum ada</span>
+											)}
+										</TableCell>
+										<TableCell className="w-px px-4 sm:px-6">
+											<div className="flex items-center justify-end gap-2">
+												{waUrl && (
+													<a
+														href={waUrl}
+														target="_blank"
+														rel="noreferrer"
+														onClick={(e) => e.stopPropagation()}
+														aria-label={`Kirim WhatsApp ke ${s.name}`}
+														className={cn(
+															buttonVariants({ variant: "outline" }),
+															"h-11 px-4 sm:h-8 lg:hidden",
+														)}
+													>
+														WA
+													</a>
+												)}
+												<Link
+													href={targetUrl}
+													onClick={(e) => e.stopPropagation()}
+													aria-label={`Lihat detail ${s.name}`}
+													className={cn(
+														buttonVariants({ variant: "outline" }),
+														"h-11 px-4 sm:h-8",
+													)}
+												>
+													Detail
+												</Link>
+											</div>
+										</TableCell>
+									</TableRow>
+								);
+							})}
+						</TableBody>
+					</Table>
 				)}
-			</Card>
+			</section>
 		</div>
 	);
 }

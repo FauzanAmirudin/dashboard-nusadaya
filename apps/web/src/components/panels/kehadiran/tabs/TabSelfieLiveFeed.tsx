@@ -1,20 +1,14 @@
 "use client";
 
 import {
-	AlertTriangle,
-	Calendar,
 	Camera,
 	CheckCircle2,
 	Clock,
-	Compass,
 	Filter,
 	Loader2,
 	MapPin,
 	ShieldAlert,
-	ShieldCheck,
 	User,
-	Users,
-	XCircle,
 } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -60,7 +54,7 @@ export function TabSelfieLiveFeed() {
 			const [recRes, sumRes] = await Promise.all([
 				fetch(url, { headers: { Authorization: `Bearer ${token}` } }),
 				fetch(
-					`${API_URL}/attendance/selfie/summary?type=${typeFilter === "all" ? "baris_pagi" : typeFilter}`,
+					`${API_URL}/attendance/selfie/summary?type=${typeFilter === "all" ? "kuliah" : typeFilter}`,
 					{ headers: { Authorization: `Bearer ${token}` } },
 				),
 			]);
@@ -191,7 +185,6 @@ export function TabSelfieLiveFeed() {
 						</SelectTrigger>
 						<SelectContent>
 							<SelectItem value="all">Semua Tipe</SelectItem>
-							<SelectItem value="baris_pagi">Apel Baris Pagi</SelectItem>
 							<SelectItem value="kuliah">Kuliah / Kelas</SelectItem>
 							<SelectItem value="piket">Piket Kampus</SelectItem>
 							<SelectItem value="ods">On-Duty Service (ODS)</SelectItem>
@@ -302,7 +295,7 @@ export function TabSelfieLiveFeed() {
 										</Badge>
 									</div>
 
-									<div className="absolute bottom-2 right-2 bg-black/70 backdrop-blur-md px-2 py-0.5 rounded-md text-[10px] font-mono text-white flex items-center gap-1">
+									<div className="absolute bottom-2 right-2 bg-black/70 px-2 py-0.5 rounded-md text-[10px] font-mono text-white flex items-center gap-1">
 										<Clock className="w-3 h-3 text-emerald-400" />
 										<span>
 											{item.selfieTakenAt

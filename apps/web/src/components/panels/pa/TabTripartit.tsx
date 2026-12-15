@@ -1,9 +1,7 @@
 "use client";
 
-import { PlusCircle, Trash2, Users } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -13,6 +11,14 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import type { TripartiteFormState, TripartiteLog } from "./types";
 
@@ -57,183 +63,260 @@ export function TabTripartit({
 	};
 
 	return (
-		<div className="space-y-6">
-			<div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-				<div className="bg-slate-50 border-b border-slate-200 px-5 py-4 flex items-center justify-between">
-					<div className="flex items-center gap-2">
-						<span className="w-7 h-7 rounded-lg bg-indigo-100 flex items-center justify-center text-indigo-700">
-							<Users className="w-4 h-4" />
-						</span>
-						<h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-							LOG KOMUNIKASI TRIPARTIT (ORANG TUA & PIHAK EKSTERNAL)
-						</h3>
-					</div>
-					<Badge
-						variant="outline"
-						className="text-xs bg-white text-slate-600 border-slate-200 font-semibold"
-					>
-						Total {tripartiteLogs.length} Catatan
-					</Badge>
-				</div>
-				<div className="p-5">
-					{/* Form Tambah */}
-					{canEdit && (
-						<div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-100 mb-6 space-y-3">
-							<h4 className="text-xs font-bold text-indigo-900 uppercase tracking-wider flex items-center gap-1.5">
-								<PlusCircle className="w-4 h-4 text-indigo-700" />
-								Tambah Catatan Komunikasi Tripartit
-							</h4>
-							<div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-								<div>
-									<label className="text-[11px] font-medium text-slate-700 block mb-1">
-										Pihak Dihubungi *
-									</label>
-									<Select
-										value={form.contactType}
-										onValueChange={(val) =>
-											setForm({ ...form, contactType: val as string })
-										}
-									>
-										<SelectTrigger className="bg-white">
-											<SelectValue placeholder="Pihak Dihubungi" />
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="Orang Tua">
-												Orang Tua / Wali
-											</SelectItem>
-											<SelectItem value="Mitra PJTKI">Mitra PJTKI</SelectItem>
-											<SelectItem value="Koordinator Lapangan">
-												Koordinator Lapangan
-											</SelectItem>
-											<SelectItem value="Instansi / Sponsor">
-												Instansi / Sponsor
-											</SelectItem>
-										</SelectContent>
-									</Select>
-								</div>
-								<div>
-									<label className="text-[11px] font-medium text-slate-700 block mb-1">
-										Tanggal Kontak *
-									</label>
-									<Input
-										type="date"
-										className="bg-white"
-										value={form.contactDate}
-										onChange={(e) =>
-											setForm({ ...form, contactDate: e.target.value })
-										}
-									/>
-								</div>
-								<div>
-									<label className="text-[11px] font-medium text-slate-700 block mb-1">
-										Nama Kontak (Opsional)
-									</label>
-									<Input
-										placeholder="Contoh: Bpk. Sugeng (Ayah)"
-										className="bg-white"
-										value={form.contactName}
-										onChange={(e) =>
-											setForm({ ...form, contactName: e.target.value })
-										}
-									/>
-								</div>
-							</div>
-
+		<section className="rounded-xl border border-slate-200 bg-white">
+			<div className="flex items-baseline justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-6">
+				<h3 className="text-base font-semibold text-slate-900">
+					Komunikasi tripartit
+				</h3>
+				<p className="shrink-0 text-sm text-slate-500 tabular-nums">
+					{tripartiteLogs.length} Catatan
+				</p>
+			</div>
+			<div className="space-y-6 p-4 sm:p-6">
+				{/* Form Tambah */}
+				{canEdit && (
+					<div className="space-y-4 pb-2 sm:rounded-lg sm:border sm:border-slate-200 sm:p-4">
+						<h4 className="text-sm font-semibold text-slate-900">
+							Catatan baru
+						</h4>
+						<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
 							<div>
-								<label className="text-[11px] font-medium text-slate-700 block mb-1">
-									Ringkasan Pembicaraan *
+								<label
+									htmlFor="pa-tripartit-1"
+									className="mb-1.5 block text-sm font-medium text-slate-700"
+								>
+									Pihak Dihubungi *
 								</label>
-								<Textarea
-									placeholder="Tulis ringkasan hasil komunikasi atau diskusi tripartit..."
-									className="min-h-[80px] bg-white text-sm"
-									value={form.summary}
+								<Select
+									value={form.contactType}
+									onValueChange={(val) =>
+										setForm({ ...form, contactType: val as string })
+									}
+								>
+									<SelectTrigger
+										id="pa-tripartit-1"
+										className="h-11 bg-white text-base sm:h-10 sm:text-sm"
+									>
+										<SelectValue placeholder="Pihak Dihubungi" />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="Orang Tua">Orang Tua / Wali</SelectItem>
+										<SelectItem value="Mitra PJTKI">Mitra PJTKI</SelectItem>
+										<SelectItem value="Koordinator Lapangan">
+											Koordinator Lapangan
+										</SelectItem>
+										<SelectItem value="Instansi / Sponsor">
+											Instansi / Sponsor
+										</SelectItem>
+									</SelectContent>
+								</Select>
+							</div>
+							<div>
+								<label
+									htmlFor="pa-tripartit-2"
+									className="mb-1.5 block text-sm font-medium text-slate-700"
+								>
+									Tanggal Kontak *
+								</label>
+								<Input
+									id="pa-tripartit-2"
+									type="date"
+									className="h-11 bg-white text-base sm:h-10 sm:text-sm"
+									value={form.contactDate}
 									onChange={(e) =>
-										setForm({ ...form, summary: e.target.value })
+										setForm({ ...form, contactDate: e.target.value })
 									}
 								/>
 							</div>
-
 							<div>
-								<label className="text-[11px] font-medium text-slate-700 block mb-1">
-									Tindak Lanjut / Kesepakatan Hasil
+								<label
+									htmlFor="pa-tripartit-3"
+									className="mb-1.5 block text-sm font-medium text-slate-700"
+								>
+									Nama Kontak (Opsional)
 								</label>
 								<Input
-									placeholder="Contoh: Orang tua menyetujui jadwal tambahan bimbingan"
-									className="bg-white"
-									value={form.result}
-									onChange={(e) => setForm({ ...form, result: e.target.value })}
+									id="pa-tripartit-3"
+									placeholder="Contoh: Bpk. Sugeng (Ayah)"
+									className="h-11 bg-white text-base sm:h-10 sm:text-sm"
+									value={form.contactName}
+									onChange={(e) =>
+										setForm({ ...form, contactName: e.target.value })
+									}
 								/>
 							</div>
-
-							<div className="flex justify-end pt-1">
-								<Button
-									size="sm"
-									onClick={handleAdd}
-									disabled={isSaving}
-									className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium gap-1.5"
-								>
-									<PlusCircle className="w-4 h-4" /> Simpan Catatan Tripartit
-								</Button>
-							</div>
 						</div>
-					)}
 
-					{/* Timeline Riwayat Tripartit */}
-					<div className="space-y-4">
-						{tripartiteLogs.map((log) => (
-							<div
-								key={log.id}
-								className="relative pl-6 pb-2 border-l-2 border-slate-200 last:border-transparent"
+						<div>
+							<label
+								htmlFor="pa-tripartit-4"
+								className="mb-1.5 block text-sm font-medium text-slate-700"
 							>
-								<div className="absolute left-[-5px] top-1 w-2.5 h-2.5 rounded-full bg-indigo-500 ring-4 ring-white"></div>
-								<div className="flex items-center justify-between mb-2">
-									<h5 className="font-bold text-slate-800 text-sm">
-										{log.contactType}{" "}
-										{log.contactName ? `(${log.contactName})` : ""}
-									</h5>
-									<div className="flex items-center gap-2">
-										<span className="text-xs text-slate-500 font-medium">
+								Ringkasan Pembicaraan *
+							</label>
+							<Textarea
+								id="pa-tripartit-4"
+								placeholder="Tulis ringkasan hasil komunikasi atau diskusi tripartit..."
+								className="min-h-24 bg-white text-base sm:text-sm"
+								value={form.summary}
+								onChange={(e) => setForm({ ...form, summary: e.target.value })}
+							/>
+						</div>
+
+						<div>
+							<label
+								htmlFor="pa-tripartit-5"
+								className="mb-1.5 block text-sm font-medium text-slate-700"
+							>
+								Tindak Lanjut / Kesepakatan Hasil
+							</label>
+							<Input
+								id="pa-tripartit-5"
+								placeholder="Contoh: Orang tua menyetujui jadwal tambahan bimbingan"
+								className="h-11 bg-white text-base sm:h-10 sm:text-sm"
+								value={form.result}
+								onChange={(e) => setForm({ ...form, result: e.target.value })}
+							/>
+						</div>
+
+						<div className="flex justify-end">
+							<Button
+								onClick={handleAdd}
+								disabled={isSaving}
+								className="h-11 w-full bg-[#0517B0] text-white hover:bg-[#0517B0]/90 sm:w-auto disabled:bg-slate-200 disabled:text-slate-500 disabled:opacity-100"
+							>
+								Simpan Catatan Tripartit
+							</Button>
+						</div>
+					</div>
+				)}
+
+				{/* Riwayat Tripartit */}
+				{tripartiteLogs.length === 0 ? (
+					<p className="py-8 text-center text-sm text-slate-500">
+						Belum ada catatan tripartit.
+					</p>
+				) : (
+					<>
+						<ul className="md:hidden -mx-4 divide-y divide-slate-100 border-t border-slate-100 sm:-mx-6 [&>li:nth-child(even)]:bg-(--row-stripe)">
+							{tripartiteLogs.map((log) => (
+								<li key={log.id} className="px-4 py-4 sm:px-6">
+									<div className="flex items-baseline justify-between gap-3">
+										<p className="min-w-0 text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">
+											{log.contactType}
+										</p>
+										<p className="shrink-0 text-xs text-slate-500">
 											{new Date(log.contactDate).toLocaleDateString("id-ID", {
 												day: "2-digit",
 												month: "short",
 												year: "numeric",
 											})}
-										</span>
+										</p>
+									</div>
+									<p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-slate-700 [overflow-wrap:anywhere]">
+										{log.summary}
+									</p>
+									{log.result && (
+										<p className="mt-1.5 text-sm text-slate-700">
+											<span className="font-medium text-slate-900">Hasil:</span>{" "}
+											{log.result}
+										</p>
+									)}
+									<div className="mt-2 flex items-center justify-between gap-3">
+										<p className="min-w-0 text-xs text-slate-500 [overflow-wrap:anywhere]">
+											{log.contactName || "-"}
+										</p>
 										{canEdit && (
 											<button
 												type="button"
 												onClick={() => onDeleteTripartite(log.id)}
-												className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
-												title="Hapus log ini"
+												aria-label="Hapus log ini"
+												className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-rose-700 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40"
 											>
-												<Trash2 className="w-4 h-4" />
+												Hapus
 											</button>
 										)}
 									</div>
-								</div>
-								<div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200/70 text-sm text-slate-700 mb-2 whitespace-pre-wrap leading-relaxed">
-									"{log.summary}"
-								</div>
-								{log.result && (
-									<div className="flex items-center gap-2 mt-2">
-										<span className="text-xs text-slate-500 font-semibold uppercase">
-											Hasil:
-										</span>
-										<span className="text-sm text-indigo-700 font-medium bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
-											{log.result}
-										</span>
-									</div>
-								)}
-							</div>
-						))}
-						{tripartiteLogs.length === 0 && (
-							<p className="text-sm text-slate-400 italic text-center py-8 border border-dashed border-slate-200 rounded-lg">
-								Belum ada riwayat komunikasi tripartit.
-							</p>
-						)}
-					</div>
-				</div>
+								</li>
+							))}
+						</ul>
+						<div className="-mx-4 hidden overflow-x-auto border-t border-slate-100 sm:-mx-6 md:block">
+							<Table>
+								<TableHeader>
+									<TableRow className="border-slate-200">
+										<TableHead className="pl-4 text-xs font-semibold text-slate-600 sm:pl-6">
+											Tanggal
+										</TableHead>
+										<TableHead className="text-xs font-semibold text-slate-600">
+											Pihak
+										</TableHead>
+										<TableHead className="text-xs font-semibold text-slate-600">
+											Ringkasan
+										</TableHead>
+										<TableHead className="text-xs font-semibold text-slate-600">
+											Hasil
+										</TableHead>
+										<TableHead className="pr-4 text-right text-xs font-semibold text-slate-600 sm:pr-6">
+											Aksi
+										</TableHead>
+									</TableRow>
+								</TableHeader>
+								<TableBody>
+									{tripartiteLogs.map((log) => (
+										<TableRow key={log.id} className="border-slate-100">
+											<TableCell className="pl-4 align-top text-sm whitespace-nowrap text-slate-700 sm:pl-6">
+												{new Date(log.contactDate).toLocaleDateString("id-ID", {
+													day: "2-digit",
+													month: "short",
+													year: "numeric",
+												})}
+											</TableCell>
+											<TableCell className="align-top">
+												<span className="text-sm font-semibold text-slate-900">
+													{log.contactType}
+												</span>
+												{log.contactName && (
+													<span className="block text-xs text-slate-500">
+														{log.contactName}
+													</span>
+												)}
+											</TableCell>
+											<TableCell className="align-top">
+												<p
+													className="line-clamp-2 max-w-md text-sm whitespace-pre-wrap text-slate-700 [overflow-wrap:anywhere]"
+													title={log.summary}
+												>
+													{log.summary}
+												</p>
+											</TableCell>
+											<TableCell className="align-top">
+												<p
+													className="line-clamp-2 max-w-md text-sm whitespace-pre-wrap text-slate-700 [overflow-wrap:anywhere]"
+													title={log.result || undefined}
+												>
+													{log.result || "-"}
+												</p>
+											</TableCell>
+											<TableCell className="pr-4 text-right align-top sm:pr-6">
+												{canEdit && (
+													<button
+														type="button"
+														onClick={() => onDeleteTripartite(log.id)}
+														aria-label="Hapus log ini"
+														className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40 md:h-9 text-rose-700 hover:bg-rose-50"
+													>
+														Hapus
+													</button>
+												)}
+											</TableCell>
+										</TableRow>
+									))}
+								</TableBody>
+							</Table>
+						</div>
+					</>
+				)}
 			</div>
-		</div>
+		</section>
 	);
 }

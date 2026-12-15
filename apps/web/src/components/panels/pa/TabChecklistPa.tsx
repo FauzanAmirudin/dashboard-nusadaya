@@ -1,18 +1,6 @@
 "use client";
 
-import {
-	AlertTriangle,
-	Calendar,
-	CheckCircle,
-	Clock,
-	FileText,
-	Loader2,
-	Plus,
-	ShieldAlert,
-	Sparkles,
-	Trash2,
-	X,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -25,7 +13,6 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DocumentUpload } from "@/components/ui/DocumentUpload";
@@ -38,12 +25,15 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import {
 	DISCIPLINE_CATEGORIES,
 	getDisciplineCategoryConfig,
@@ -70,6 +60,8 @@ interface TabChecklistPaProps {
 	onDeleteDisciplineNote: (noteId: number) => Promise<void>;
 	onAcc: () => Promise<void>;
 	onCancelAcc: () => Promise<void>;
+	/** Catatan kedisiplinan juga ada di tab Konseling; PaPanel menyembunyikannya di sini */
+	showDisciplineNotes?: boolean;
 }
 
 function formatNoteDate(dateStr?: string | null): string {
@@ -97,6 +89,7 @@ export function TabChecklistPa({
 	onChecklistChange,
 	onAddDisciplineNote,
 	onDeleteDisciplineNote,
+	showDisciplineNotes = true,
 }: TabChecklistPaProps) {
 	// Form state for adding new discipline note
 	const [isAddingNote, setIsAddingNote] = useState(false);
@@ -105,6 +98,10 @@ export function TabChecklistPa({
 	);
 	const [noteCategory, setNoteCategory] = useState("umum");
 	const [noteContent, setNoteContent] = useState("");
+
+	// Bukti PDF per checklist: tampil bila diminta atau sudah ada berkas
+	const [openDocs, setOpenDocs] = useState<Record<string, boolean>>({});
+	const [docCounts, setDocCounts] = useState<Record<string, number>>({});
 
 	// Delete state
 	const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
@@ -164,36 +161,24 @@ export function TabChecklistPa({
 		setPendingDeleteId(null);
 	};
 
+	const sectionTitle = "text-base font-semibold text-slate-900";
+	const labelClass = "text-sm font-medium text-slate-700";
+
 	return (
-		<div className="space-y-8">
-			{/* Grid: Checklist & Catatan Kedisiplinan */}
-			<div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+		<div className="space-y-6">
+			<div className="space-y-6">
 				{/* CHECKLIST PA */}
-				<div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-					<div className="bg-slate-50 border-b border-slate-200 px-5 py-4 flex items-center justify-between">
-						<h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-							CHECKLIST PA
-						</h3>
-						<Badge
-							variant="outline"
-							className="text-xs bg-white text-slate-600 border-slate-200 font-semibold"
-						>
-							{completedCount}/3 Selesai
-						</Badge>
+				<section className="rounded-xl border border-slate-200 bg-white">
+					<div className="flex items-baseline justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-6">
+						<h3 className={sectionTitle}>Checklist PA</h3>
+						<span className="text-sm text-slate-500 tabular-nums">
+							{completedCount}/3 selesai
+						</span>
 					</div>
-					<div className="p-5 space-y-4">
+					<ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
 						{checklistItems.map((item) => (
-							<div
-								key={item.id}
-								className="flex flex-col rounded-lg border bg-white overflow-hidden border-slate-200"
-							>
-								<div
-									className={`flex items-center gap-4 p-4 transition-colors ${
-										item.checked
-											? "bg-emerald-50 border-b border-emerald-200"
-											: "bg-slate-50 border-b border-slate-200"
-									}`}
-								>
+							<li key={item.id} className="space-y-3 px-4 py-4 sm:px-6">
+								<div className="flex items-start gap-3">
 									<Checkbox
 										id={item.id}
 										checked={item.checked}
@@ -201,274 +186,298 @@ export function TabChecklistPa({
 											onChecklistChange(item.id, checked === true)
 										}
 										disabled={!canEdit || loadingItem === item.id}
-										className="w-5 h-5 data-[state=checked]:bg-emerald-500 data-[state=checked]:text-white data-[state=checked]:border-emerald-500 border-slate-300"
+										className="mt-0.5 size-5 border-slate-300"
 									/>
 									<label
 										htmlFor={item.id}
-										className="flex-1 cursor-pointer block"
+										className="min-w-0 flex-1 cursor-pointer"
 									>
-										<div className="text-sm font-bold text-slate-800 flex items-center gap-2">
+										<span className="flex items-center gap-2 text-sm font-medium text-slate-900">
 											{item.label}
 											{loadingItem === item.id && (
-												<Loader2 className="w-3 h-3 text-emerald-600 animate-spin" />
+												<Loader2
+													aria-hidden
+													className="size-3.5 animate-spin text-slate-400"
+												/>
 											)}
-										</div>
-										<p className="text-xs text-slate-500 mt-0.5">{item.desc}</p>
+										</span>
+										<span className="mt-0.5 block text-sm text-slate-500">
+											{item.desc}
+											{item.checked &&
+												paData?.updatedAt &&
+												` · diperbarui ${new Date(paData.updatedAt).toLocaleDateString("id-ID")}`}
+										</span>
 									</label>
-									<div>
-										{item.checked ? (
-											<Tooltip>
-												<TooltipTrigger>
-													<CheckCircle className="w-5 h-5 text-emerald-500" />
-												</TooltipTrigger>
-												<TooltipContent>
-													Terakhir diperbarui:{" "}
-													{paData?.updatedAt
-														? new Date(paData.updatedAt).toLocaleString("id-ID")
-														: "-"}
-												</TooltipContent>
-											</Tooltip>
-										) : (
-											<Clock className="w-5 h-5 text-slate-400" />
-										)}
-									</div>
 								</div>
-								<div className="p-4 bg-white border-t border-slate-100">
-									<div className="flex items-center justify-between mb-2">
-										<span className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
-											Lampiran Dokumen
-										</span>
-									</div>
-									<DocumentUpload
-										studentId={studentId}
-										panel="pa"
-										documentKey={item.docKey}
-										canEdit={canEdit}
-									/>
-								</div>
-							</div>
-						))}
-					</div>
-				</div>
-
-				{/* CATATAN KEDISIPLINAN */}
-				<div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden flex flex-col">
-					<div className="bg-slate-50 border-b border-slate-200 px-5 py-4 flex items-center justify-between">
-						<div className="flex items-center gap-2">
-							<ShieldAlert className="w-4 h-4 text-amber-600" />
-							<h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-								CATATAN KEDISIPLINAN
-							</h3>
-							<Badge
-								variant="secondary"
-								className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200/60"
-							>
-								{disciplineNotes.length}
-							</Badge>
-						</div>
-
-						{canEdit && !isAddingNote && (
-							<Button
-								size="sm"
-								variant="outline"
-								onClick={() => setIsAddingNote(true)}
-								className="h-8 text-xs font-semibold gap-1.5 border-amber-300 text-amber-900 bg-amber-50/50 hover:bg-amber-100/70"
-							>
-								<Plus className="w-3.5 h-3.5 text-amber-700" />
-								<span>Tambah Catatan</span>
-							</Button>
-						)}
-					</div>
-
-					<div className="p-5 flex-1 flex flex-col space-y-4">
-						{/* Form Tambah Catatan */}
-						{canEdit && isAddingNote && (
-							<form
-								onSubmit={handleCreateNote}
-								className="rounded-xl border border-amber-200 bg-amber-50/30 p-4 space-y-3.5 shadow-2xs animate-in fade-in-50 duration-150"
-							>
-								<div className="flex items-center justify-between border-b border-amber-100 pb-2">
-									<p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-										<Sparkles className="w-3.5 h-3.5 text-amber-600" />
-										Input Catatan Kedisiplinan Baru
-									</p>
-									<Button
-										type="button"
-										variant="ghost"
-										size="sm"
-										onClick={() => setIsAddingNote(false)}
-										className="h-6 w-6 p-0 text-slate-400 hover:text-slate-600"
-									>
-										<X className="w-3.5 h-3.5" />
-									</Button>
-								</div>
-
-								{/* Row: Tanggal & Kategori */}
-								<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-									<div className="space-y-1.5">
-										<Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-											<Calendar className="w-3.5 h-3.5 text-slate-400" />
-											Tanggal Kejadian / Catatan
-										</Label>
-										<Input
-											type="date"
-											value={noteDate}
-											onChange={(e) => setNoteDate(e.target.value)}
-											className="h-9 text-xs bg-white border-slate-200"
-											required
-										/>
-									</div>
-
-									<div className="space-y-1.5">
-										<Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-											<AlertTriangle className="w-3.5 h-3.5 text-slate-400" />
-											Kategori / Tingkat Kedisiplinan
-										</Label>
-										<Select
-											value={noteCategory}
-											onValueChange={(val) => setNoteCategory(val || "umum")}
-										>
-											<SelectTrigger className="h-9 text-xs bg-white border-slate-200">
-												<SelectValue placeholder="Pilih kategori" />
-											</SelectTrigger>
-											<SelectContent>
-												{Object.entries(DISCIPLINE_CATEGORIES).map(
-													([key, cfg]) => (
-														<SelectItem
-															key={key}
-															value={key}
-															className="text-xs"
-														>
-															<span className="font-medium">{cfg.label}</span>
-														</SelectItem>
-													),
-												)}
-											</SelectContent>
-										</Select>
-									</div>
-								</div>
-
-								{/* Deskripsi Catatan */}
-								<div className="space-y-1.5">
-									<Label className="text-xs font-semibold text-slate-700 flex items-center justify-between">
-										<span>Uraian / Isi Catatan</span>
-										<span className="text-[10px] text-slate-400 font-normal">
-											{noteContent.length} karakter
-										</span>
-									</Label>
-									<Textarea
-										value={noteContent}
-										onChange={(e) => setNoteContent(e.target.value)}
-										placeholder="Tuliskan rincian kejadian, pelanggaran, pembinaan, atau apresiasi kedisiplinan..."
-										rows={3}
-										className="text-xs bg-white resize-none border-slate-200 focus:border-amber-400"
-										required
-										autoFocus
-									/>
-								</div>
-
-								{/* Form Actions */}
-								<div className="flex justify-end items-center gap-2 pt-1">
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										onClick={() => {
-											setIsAddingNote(false);
-											setNoteContent("");
-										}}
-										className="h-8 text-xs"
-									>
-										Batal
-									</Button>
-									<Button
-										type="submit"
-										size="sm"
-										disabled={isSaving || !noteContent.trim()}
-										className="h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white font-semibold gap-1.5 shadow-2xs"
-									>
-										{isSaving ? (
-											<Loader2 className="w-3.5 h-3.5 animate-spin" />
-										) : (
-											<Plus className="w-3.5 h-3.5" />
-										)}
-										Simpan Catatan
-									</Button>
-								</div>
-							</form>
-						)}
-
-						{/* List Catatan Kedisiplinan */}
-						{disciplineNotes.length === 0 ? (
-							<div className="p-8 text-center rounded-xl bg-slate-50/60 border border-dashed border-slate-200 flex-1 flex flex-col items-center justify-center">
-								<ShieldAlert className="w-8 h-8 text-slate-300 mb-2" />
-								<p className="text-xs font-semibold text-slate-600">
-									Belum ada catatan kedisiplinan
-								</p>
-								<p className="text-[11px] text-slate-400 mt-1 max-w-xs">
-									Catatan kedisiplinan dan pembinaan yang dimasukkan di sini
-									terintegrasi langsung dengan panel Akademik.
-								</p>
-							</div>
-						) : (
-							<div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
-								{disciplineNotes.map((note) => {
-									const catConfig = getDisciplineCategoryConfig(note.category);
+								{/* Bukti PDF opsional: tidak memengaruhi ACC, jadi dilipat */}
+								{(() => {
+									const visible =
+										openDocs[item.docKey] || (docCounts[item.docKey] ?? 0) > 0;
 									return (
-										<div
-											key={note.id}
-											className="group relative p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-white hover:border-slate-300 hover:shadow-xs transition-all duration-150"
-										>
-											<div className="flex items-start justify-between gap-2.5">
-												<div className="space-y-1.5 flex-1 min-w-0">
-													{/* Category Badge & Date */}
-													<div className="flex items-center flex-wrap gap-2">
-														<span
-															className={`inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-md border ${catConfig.badgeClass}`}
-														>
-															{catConfig.label}
-														</span>
-														<span className="text-[11px] text-slate-500 font-medium flex items-center gap-1">
-															<Clock className="w-3 h-3 text-slate-400" />
-															{formatNoteDate(note.date || note.createdAt)}
-														</span>
-														{note.createdByUser?.fullName && (
-															<span className="text-[10px] text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
-																Oleh: {note.createdByUser.fullName}
-															</span>
-														)}
-													</div>
-
-													{/* Content */}
-													<p className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
-														{note.content}
-													</p>
-												</div>
-
-												{/* Action Delete */}
-												{canEdit && (
-													<button
-														type="button"
-														onClick={() => {
-															setPendingDeleteId(note.id);
-															setShowDeleteDialog(true);
-														}}
-														className="shrink-0 p-1.5 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-rose-50 text-slate-300 hover:text-rose-600 transition-all"
-														title="Hapus catatan kedisiplinan"
-													>
-														<Trash2 className="w-3.5 h-3.5" />
-													</button>
-												)}
+										<div className="pl-8">
+											{!visible && canEdit && (
+												<button
+													type="button"
+													onClick={() =>
+														setOpenDocs((p) => ({ ...p, [item.docKey]: true }))
+													}
+													className="-my-2 inline-flex min-h-11 items-center text-sm text-slate-600 underline decoration-slate-300 underline-offset-4 hover:text-slate-900 sm:min-h-9"
+												>
+													Lampirkan bukti (opsional)
+												</button>
+											)}
+											<div className={visible ? undefined : "hidden"}>
+												<DocumentUpload
+													studentId={studentId}
+													panel="pa"
+													documentKey={item.docKey}
+													canEdit={canEdit}
+													onDocumentsLoaded={(docs) =>
+														setDocCounts((p) => ({
+															...p,
+															[item.docKey]: docs.length,
+														}))
+													}
+												/>
 											</div>
 										</div>
 									);
-								})}
-							</div>
-						)}
-					</div>
-				</div>
-			</div>
+								})()}
+							</li>
+						))}
+					</ul>
+				</section>
 
+				{/* CATATAN KEDISIPLINAN */}
+				{showDisciplineNotes && (
+					<section className="rounded-xl border border-slate-200 bg-white">
+						<div className="flex items-center justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-6">
+							<h3 className={sectionTitle}>
+								Catatan kedisiplinan{" "}
+								<span className="font-normal text-slate-400 tabular-nums">
+									{disciplineNotes.length}
+								</span>
+							</h3>
+							{canEdit && !isAddingNote && (
+								<Button
+									variant="outline"
+									onClick={() => setIsAddingNote(true)}
+									className="h-11 px-3 text-sm sm:h-9"
+								>
+									Tambah catatan
+								</Button>
+							)}
+						</div>
+
+						<div className="space-y-4 p-4 sm:p-6">
+							{canEdit && isAddingNote && (
+								<form
+									onSubmit={handleCreateNote}
+									className="space-y-4 pb-2 sm:rounded-lg sm:border sm:border-slate-200 sm:p-4"
+								>
+									<p className="text-sm font-semibold text-slate-900">
+										Catatan baru
+									</p>
+									<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+										<div className="space-y-1.5">
+											<Label htmlFor="pa-note-date" className={labelClass}>
+												Tanggal
+											</Label>
+											<Input
+												id="pa-note-date"
+												type="date"
+												value={noteDate}
+												onChange={(e) => setNoteDate(e.target.value)}
+												className="h-11 border-slate-200 bg-white text-base sm:h-10 sm:text-sm"
+												required
+											/>
+										</div>
+										<div className="space-y-1.5">
+											<Label htmlFor="pa-note-category" className={labelClass}>
+												Kategori
+											</Label>
+											<Select
+												value={noteCategory}
+												onValueChange={(val) => setNoteCategory(val || "umum")}
+											>
+												<SelectTrigger
+													id="pa-note-category"
+													className="h-11 w-full border-slate-200 bg-white text-base sm:h-10 sm:text-sm"
+												>
+													<SelectValue placeholder="Pilih kategori">
+														{getDisciplineCategoryConfig(noteCategory).label}
+													</SelectValue>
+												</SelectTrigger>
+												<SelectContent>
+													{Object.entries(DISCIPLINE_CATEGORIES).map(
+														([key, cfg]) => (
+															<SelectItem key={key} value={key}>
+																{cfg.label}
+															</SelectItem>
+														),
+													)}
+												</SelectContent>
+											</Select>
+										</div>
+									</div>
+
+									<div className="space-y-1.5">
+										<div className="flex items-baseline justify-between">
+											<Label htmlFor="pa-note-content" className={labelClass}>
+												Isi catatan
+											</Label>
+											<span className="text-xs text-slate-400 tabular-nums">
+												{noteContent.length} karakter
+											</span>
+										</div>
+										<Textarea
+											id="pa-note-content"
+											value={noteContent}
+											onChange={(e) => setNoteContent(e.target.value)}
+											placeholder="Kejadian, pelanggaran, pembinaan, atau apresiasi."
+											rows={3}
+											className="resize-none border-slate-200 bg-white text-base sm:text-sm"
+											required
+											autoFocus
+										/>
+									</div>
+
+									<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+										<Button
+											type="button"
+											variant="ghost"
+											onClick={() => {
+												setIsAddingNote(false);
+												setNoteContent("");
+											}}
+											className="h-11 sm:h-9"
+										>
+											Batal
+										</Button>
+										<Button
+											type="submit"
+											disabled={isSaving || !noteContent.trim()}
+											className="h-11 gap-1.5 bg-[#0517B0] font-semibold text-white hover:bg-[#0517B0]/90 sm:h-9 disabled:bg-slate-200 disabled:text-slate-500 disabled:opacity-100"
+										>
+											{isSaving && (
+												<Loader2 aria-hidden className="size-4 animate-spin" />
+											)}
+											Simpan catatan
+										</Button>
+									</div>
+								</form>
+							)}
+
+							{disciplineNotes.length === 0 ? (
+								<p className="py-8 text-center text-sm text-slate-500">
+									Belum ada catatan. Catatan di sini juga tampil di panel
+									Akademik.
+								</p>
+							) : (
+								<>
+									<ul className="md:hidden -mx-4 max-h-[460px] divide-y divide-slate-100 overflow-y-auto border-t border-slate-100 sm:-mx-6 [&>li:nth-child(even)]:bg-(--row-stripe)">
+										{disciplineNotes.map((note) => (
+											<li key={note.id} className="px-4 py-4 sm:px-6">
+												<div className="flex items-baseline justify-between gap-3">
+													<p className="min-w-0 text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">
+														{getDisciplineCategoryConfig(note.category).label}
+													</p>
+													<p className="shrink-0 text-xs text-slate-500">
+														{formatNoteDate(note.date || note.createdAt)}
+													</p>
+												</div>
+												<p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-slate-700 [overflow-wrap:anywhere]">
+													{note.content}
+												</p>
+
+												<div className="mt-2 flex items-center justify-between gap-3">
+													<p className="min-w-0 text-xs text-slate-500 [overflow-wrap:anywhere]">
+														{note.createdByUser?.fullName || "-"}
+													</p>
+													{canEdit && (
+														<button
+															type="button"
+															onClick={() => {
+																setPendingDeleteId(note.id);
+																setShowDeleteDialog(true);
+															}}
+															aria-label="Hapus catatan kedisiplinan"
+															className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-rose-700 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40"
+														>
+															Hapus
+														</button>
+													)}
+												</div>
+											</li>
+										))}
+									</ul>
+									<div className="-mx-4 hidden overflow-x-auto border-t border-slate-100 sm:-mx-6 md:block">
+										<Table>
+											<TableHeader>
+												<TableRow className="border-slate-200">
+													<TableHead className="pl-4 text-xs font-semibold text-slate-600 sm:pl-6">
+														Tanggal
+													</TableHead>
+													<TableHead className="text-xs font-semibold text-slate-600">
+														Kategori
+													</TableHead>
+													<TableHead className="text-xs font-semibold text-slate-600">
+														Catatan
+													</TableHead>
+													<TableHead className="text-xs font-semibold text-slate-600">
+														Pencatat
+													</TableHead>
+													<TableHead className="pr-4 text-right text-xs font-semibold text-slate-600 sm:pr-6">
+														Aksi
+													</TableHead>
+												</TableRow>
+											</TableHeader>
+											<TableBody>
+												{disciplineNotes.map((note) => (
+													<TableRow key={note.id} className="border-slate-100">
+														<TableCell className="pl-4 align-top text-sm whitespace-nowrap text-slate-700 sm:pl-6">
+															{formatNoteDate(note.date || note.createdAt)}
+														</TableCell>
+														<TableCell className="align-top text-sm font-medium whitespace-nowrap text-slate-900">
+															{getDisciplineCategoryConfig(note.category).label}
+														</TableCell>
+														<TableCell className="align-top">
+															<p
+																className="line-clamp-2 max-w-md text-sm whitespace-pre-wrap text-slate-700 [overflow-wrap:anywhere]"
+																title={note.content}
+															>
+																{note.content}
+															</p>
+														</TableCell>
+														<TableCell className="align-top text-sm text-slate-600">
+															{note.createdByUser?.fullName || "-"}
+														</TableCell>
+														<TableCell className="pr-4 text-right align-top sm:pr-6">
+															{canEdit && (
+																<button
+																	type="button"
+																	onClick={() => {
+																		setPendingDeleteId(note.id);
+																		setShowDeleteDialog(true);
+																	}}
+																	aria-label="Hapus catatan kedisiplinan"
+																	className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40 md:h-9 text-rose-700 hover:bg-rose-50"
+																>
+																	Hapus
+																</button>
+															)}
+														</TableCell>
+													</TableRow>
+												))}
+											</TableBody>
+										</Table>
+									</div>
+								</>
+							)}
+						</div>
+					</section>
+				)}
+			</div>
 			{/* Dialog Konfirmasi Hapus */}
 			<AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
 				<AlertDialogContent>
@@ -487,7 +496,7 @@ export function TabChecklistPa({
 							className="bg-rose-600 hover:bg-rose-700 text-white"
 						>
 							{isSaving && (
-								<Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+								<Loader2 aria-hidden className="mr-1.5 size-3.5 animate-spin" />
 							)}
 							Hapus
 						</AlertDialogAction>

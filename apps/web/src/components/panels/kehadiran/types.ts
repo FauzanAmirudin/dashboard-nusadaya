@@ -1,4 +1,4 @@
-export type KehadiranTabKey = "all-service" | "kuliah" | "piket" | "baris-pagi";
+export type KehadiranTabKey = "all-service" | "kuliah" | "piket";
 
 export interface AllServiceStudentItem {
 	id: number;
@@ -28,12 +28,11 @@ export interface AllServiceStudentItem {
 	allServiceStatus: "DISIPLIN" | "PERLU_PEMBINAAN" | "KRITIS";
 }
 
-export function getInitials(name: string): string {
-	if (!name) return "M";
-	const parts = name
-		.replace(/^(Drs\.|Dr\.|Prof\.|Ir\.|H\.|Hj\.)\s+/i, "")
-		.split(" ")
-		.filter(Boolean);
-	if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
-	return (parts[0][0] + parts[1][0]).toUpperCase();
+/** Satu-satunya penanda status: merah bila ada sesi dan kehadiran di bawah 70%. */
+export const LOW_ATTENDANCE_RATE = 70;
+
+export function rateTextClass(rate: number, total: number): string {
+	return total > 0 && rate < LOW_ATTENDANCE_RATE
+		? "text-rose-600"
+		: "text-slate-900";
 }

@@ -1,6 +1,5 @@
 "use client";
 
-import { Briefcase, CalendarDays, Compass, GraduationCap } from "lucide-react";
 import { useState } from "react";
 import { TabMataKuliah } from "@/components/panels/kehadiran/detail/TabMataKuliah";
 import { TabODS } from "@/components/panels/kehadiran/detail/TabODS";
@@ -12,60 +11,65 @@ import { cn } from "@/lib/utils";
 
 interface Props {
 	studentId: number;
+	/** Sembunyikan peta & GPS di bukti presensi (panel PA). */
+	hideLocation?: boolean;
 }
 
 type SubTab = "mata-kuliah" | "piket" | "ods" | "pramagang";
 
-const SUB_TABS: { id: SubTab; label: string; icon: React.ElementType }[] = [
-	{ id: "mata-kuliah", label: "Mata Kuliah", icon: GraduationCap },
-	{ id: "piket", label: "Piket Harian", icon: CalendarDays },
-	{ id: "ods", label: "ODS (One Day Service)", icon: Briefcase },
-	{ id: "pramagang", label: "Pra-Magang", icon: Compass },
+const SUB_TABS: { id: SubTab; label: string; title?: string }[] = [
+	{ id: "mata-kuliah", label: "Mata Kuliah" },
+	{ id: "piket", label: "Piket" },
+	{ id: "ods", label: "ODS", title: "One Day Service" },
+	{ id: "pramagang", label: "Pra-Magang" },
 ];
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function TabKehadiran({ studentId }: Props) {
+export function TabKehadiran({ studentId, hideLocation = false }: Props) {
 	const [subTab, setSubTab] = useState<SubTab>("mata-kuliah");
 
 	return (
-		<div className="space-y-5">
-			{/* Sub-tab navigation */}
-			<div className="flex gap-1.5 p-1 bg-slate-100/80 rounded-xl border border-slate-200/70 overflow-x-auto shadow-2xs">
-				{SUB_TABS.map((t) => {
-					const Icon = t.icon;
-					const isActive = subTab === t.id;
-					return (
-						<button
-							key={t.id}
-							type="button"
-							onClick={() => setSubTab(t.id)}
-							className={cn(
-								"flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer",
-								isActive
-									? "bg-white text-[#0517B0] shadow-xs ring-1 ring-black/5"
-									: "text-slate-600 hover:text-slate-900 hover:bg-white/50",
-							)}
-						>
-							<Icon
+		<section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+			<div className="overflow-x-auto border-b border-slate-100 px-4 py-3 [scrollbar-width:none] sm:px-6 [&::-webkit-scrollbar]:hidden">
+				<fieldset className="m-0 flex w-max min-w-0 gap-1 rounded-lg border-0 bg-slate-100 p-1">
+					<legend className="sr-only">Jenis kehadiran</legend>
+					{SUB_TABS.map((t) => {
+						const isActive = subTab === t.id;
+						return (
+							<button
+								key={t.id}
+								type="button"
+								title={t.title}
+								aria-pressed={isActive}
+								onClick={() => setSubTab(t.id)}
 								className={cn(
-									"w-3.5 h-3.5",
-									isActive ? "text-[#0517B0]" : "text-slate-400",
+									"min-h-11 shrink-0 rounded-md px-3 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 sm:min-h-8",
+									isActive
+										? "bg-white text-slate-900 shadow-xs"
+										: "text-slate-600 hover:text-slate-900",
 								)}
-							/>
-							<span>{t.label}</span>
-						</button>
-					);
-				})}
+							>
+								{t.label}
+							</button>
+						);
+					})}
+				</fieldset>
 			</div>
 
 			{/* Sub-tab content */}
-			<div className="animate-in fade-in-50 duration-200">
-				{subTab === "mata-kuliah" && <TabMataKuliah studentId={studentId} />}
-				{subTab === "piket" && <TabPiket studentId={studentId} />}
-				{subTab === "ods" && <TabODS studentId={studentId} />}
+			<div>
+				{subTab === "mata-kuliah" && (
+					<TabMataKuliah studentId={studentId} hideLocation={hideLocation} />
+				)}
+				{subTab === "piket" && (
+					<TabPiket studentId={studentId} hideLocation={hideLocation} />
+				)}
+				{subTab === "ods" && (
+					<TabODS studentId={studentId} hideLocation={hideLocation} />
+				)}
 				{subTab === "pramagang" && <TabPramagang studentId={studentId} />}
 			</div>
-		</div>
+		</section>
 	);
 }

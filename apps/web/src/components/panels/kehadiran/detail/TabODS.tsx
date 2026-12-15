@@ -1,31 +1,35 @@
 "use client";
 
-import {
-	Building2,
-	Calendar,
-	Camera,
-	CheckCircle2,
-	Clock,
-	ExternalLink,
-	Eye,
-	FileText,
-	Info,
-	Loader2,
-	Sparkles,
-} from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
 	SelfieDetailModal,
 	type SelfieRecordDetail,
 } from "@/components/panels/kehadiran/SelfieDetailModal";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { API_URL, api, getFileUrl, getToken } from "@/lib/eden";
+import { API_URL, api, getToken } from "@/lib/eden";
 import { cn } from "@/lib/utils";
 import { openDocumentReview } from "@/utils/document-review";
+import {
+	Disclosure,
+	EmptyText,
+	formatDate,
+	LimitedList,
+	LoadingText,
+	listClass,
+	rowClass,
+	Section,
+	StatusText,
+	Summary,
+	textButtonClass,
+} from "./parts";
 
-export function TabODS({ studentId }: { studentId: number }) {
+export function TabODS({
+	studentId,
+	hideLocation = false,
+}: {
+	studentId: number;
+	hideLocation?: boolean;
+}) {
 	const [records, setRecords] = useState<any[]>([]);
 	const [crmData, setCrmData] = useState<any | null>(null);
 	const [crmDocs, setCrmDocs] = useState<any[]>([]);
@@ -138,14 +142,7 @@ export function TabODS({ studentId }: { studentId: number }) {
 	}, [studentId]);
 
 	if (isLoading) {
-		return (
-			<div className="flex flex-col items-center justify-center py-16 gap-3 text-slate-400">
-				<Loader2 className="w-6 h-6 animate-spin text-[#0517B0]" />
-				<span className="text-xs font-medium text-slate-500">
-					Memuat data One Day Service...
-				</span>
-			</div>
-		);
+		return <LoadingText>Memuat data One Day Service…</LoadingText>;
 	}
 
 	let odsList: any[] = [];
@@ -158,57 +155,20 @@ export function TabODS({ studentId }: { studentId: number }) {
 	const completedOdsCount = odsList.filter((item) => !!item.isDone).length;
 
 	return (
-		<div className="space-y-6">
-			{/* Top Header Banner */}
-			<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs gap-4">
-				<div className="flex items-center gap-3">
-					<div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0517B0] flex items-center justify-center shrink-0">
-						<Sparkles className="w-5 h-5" />
-					</div>
-					<div>
-						<div className="flex items-center gap-2">
-							<h3 className="font-bold text-slate-900 text-sm sm:text-base">
-								One Day Service (ODS)
-							</h3>
-							<Badge
-								variant="outline"
-								className="bg-blue-50/70 text-[#0517B0] border-blue-200/80 text-[10px] font-semibold"
-							>
-								Divisi CRM
-							</Badge>
-						</div>
-						<p className="text-xs text-slate-500 mt-0.5">
-							{completedOdsCount} dari 5 Sesi ODS Telah Selesai Dijalani
-						</p>
-					</div>
-				</div>
+		<div>
+			<Summary
+				main={`${completedOdsCount} dari 5 tahap selesai`}
+				aside={
+					<p className={crmData?.isOdsReport ? "text-slate-900" : undefined}>
+						{crmData?.isOdsReport
+							? "Laporan sudah diverifikasi CRM"
+							: "Laporan belum selesai"}
+					</p>
+				}
+			/>
 
-				<Badge
-					className={cn(
-						"text-xs font-semibold px-3 py-1 rounded-xl shadow-2xs",
-						crmData?.isOdsReport
-							? "bg-emerald-50 text-emerald-700 border border-emerald-200/80"
-							: "bg-slate-100 text-slate-600 border border-slate-200",
-					)}
-				>
-					{crmData?.isOdsReport
-						? "✓ Laporan Terverifikasi CRM"
-						: "Laporan Belum Selesai"}
-				</Badge>
-			</div>
-
-			{/* 5 Tahap Pelaksanaan ODS */}
-			<div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-2xs space-y-4">
-				<div className="flex items-center justify-between">
-					<h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-						5 Tahap Pelaksanaan One Day Service
-					</h4>
-					<span className="text-xs font-semibold text-slate-500">
-						Progress: {completedOdsCount}/5 Selesai
-					</span>
-				</div>
-
-				<div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+			<Section title="Tahap One Day Service">
+				<ol className={listClass}>
 					{[1, 2, 3, 4, 5].map((num, idx) => {
 						const item = odsList[idx] || {};
 						const isDone = !!item.isDone;
@@ -223,221 +183,141 @@ export function TabODS({ studentId }: { studentId: number }) {
 						});
 
 						return (
-							<div
+							<li
 								key={num}
 								className={cn(
-									"p-3.5 rounded-xl border text-xs space-y-2.5 transition-all shadow-2xs flex flex-col justify-between",
-									isDone
-										? "bg-emerald-50/50 border-emerald-200/80"
-										: "bg-slate-50/70 border-slate-200/80",
+									rowClass,
+									"flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6",
 								)}
 							>
-								<div className="space-y-2">
-									<div className="flex justify-between items-center">
-										<span className="font-bold text-slate-800 text-xs">
-											ODS #{num}
-										</span>
-										{isDone ? (
-											<Badge className="bg-emerald-600 text-white text-[10px] px-1.5 py-0 h-4 font-semibold">
-												✓ Selesai
-											</Badge>
-										) : (
-											<Badge
-												variant="outline"
-												className="bg-white text-slate-400 text-[10px] px-1.5 py-0 h-4 border-slate-200"
-											>
-												Belum
-											</Badge>
-										)}
-									</div>
-
-									<div className="space-y-1">
-										<div className="flex items-center gap-1.5 text-slate-700 min-w-0">
-											<Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-											<span
-												className="font-medium text-xs truncate"
-												title={item.industry || "Tempat belum diisi"}
-											>
-												{item.industry || "Belum ditentukan"}
-											</span>
-										</div>
-										<div className="flex items-center gap-1.5 text-[11px] text-slate-500">
-											<Calendar className="w-3 h-3 text-slate-400 shrink-0" />
-											<span>{item.date || "-"}</span>
-										</div>
-									</div>
-								</div>
-
-								{/* Bukti Dokumen Laporan ODS */}
-								<div className="pt-2 border-t border-slate-200/60 mt-auto">
-									{matchingDoc ? (
-										<button
-											type="button"
-											onClick={() =>
-												openDocumentReview(
-													studentId,
-													matchingDoc.fileUrl,
-													matchingDoc.fileName || `Laporan ODS Sesi ${num}.pdf`,
-													matchingDoc.id || num,
-												)
-											}
-											className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg text-[11px] font-bold bg-blue-50 text-[#0517B0] hover:bg-blue-100 border border-blue-200/80 transition-colors w-full group shadow-2xs cursor-pointer"
-											title={`Review Dokumen Laporan ODS #${num}`}
+								<div className="min-w-0">
+									<p className="font-medium text-slate-900">
+										ODS {num}
+										<span
+											className={cn(
+												"ml-2 text-sm font-normal",
+												isDone ? "text-slate-600" : "text-slate-400",
+											)}
 										>
-											<span className="flex items-center gap-1.5 truncate">
-												<FileText className="w-3.5 h-3.5 text-[#0517B0] shrink-0" />
-												<span className="truncate">Laporan ODS</span>
-											</span>
-											<Eye className="w-3 h-3 text-[#0517B0] group-hover:scale-110 transition-transform shrink-0" />
-										</button>
-									) : isDone ? (
-										<div className="text-[10px] text-slate-400 italic flex items-center gap-1 py-0.5">
-											<Info className="w-3 h-3 text-slate-300 shrink-0" />
-											<span>Laporan belum diunggah</span>
-										</div>
-									) : (
-										<div className="text-[10px] text-slate-300 italic flex items-center gap-1 py-0.5">
-											<span>Belum ada dokumen</span>
-										</div>
-									)}
+											{isDone ? "Selesai" : "Belum"}
+										</span>
+									</p>
+									<p
+										className="mt-0.5 truncate text-sm text-slate-500"
+										title={item.industry || undefined}
+									>
+										{item.industry || "Tempat belum diisi"}
+										{item.date && ` · ${item.date}`}
+									</p>
 								</div>
-							</div>
+
+								{matchingDoc ? (
+									<button
+										type="button"
+										onClick={() =>
+											openDocumentReview(
+												studentId,
+												matchingDoc.fileUrl,
+												matchingDoc.fileName || `Laporan ODS Sesi ${num}.pdf`,
+												matchingDoc.id || num,
+											)
+										}
+										className={cn(textButtonClass, "shrink-0")}
+									>
+										Lihat laporan
+									</button>
+								) : (
+									isDone && (
+										<span className="shrink-0 text-sm text-slate-400">
+											Laporan belum diunggah
+										</span>
+									)
+								)}
+							</li>
 						);
 					})}
-				</div>
-			</div>
+				</ol>
+			</Section>
 
-			{/* Riwayat Absensi ODS */}
-			<div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-2xs space-y-4">
-				<div className="flex items-center gap-2">
-					<Clock className="w-4 h-4 text-[#0517B0]" />
-					<h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-						Riwayat Catatan Presensi ODS ({records.length} Sesi Terdata)
-					</h4>
-				</div>
-
+			<Disclosure title="Riwayat kehadiran" count={records.length}>
 				{records.length === 0 ? (
-					<div className="text-center py-10 text-slate-400 bg-slate-50/60 rounded-xl border border-slate-200/80">
-						<Calendar className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-						<p className="text-xs font-medium text-slate-500">
-							Belum ada riwayat presensi ODS yang diinput melalui Panel CRM.
-						</p>
-					</div>
+					<EmptyText>Belum ada kehadiran ODS yang dicatat CRM.</EmptyText>
 				) : (
-					<div className="grid grid-cols-1 gap-2.5">
-						{records.map((r: any) => (
-							<div
+					<LimitedList
+						items={records}
+						render={(r: any) => (
+							<li
 								key={r.id}
-								className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-2xs hover:border-slate-300 transition-colors gap-3"
+								className={cn(
+									rowClass,
+									"flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6",
+								)}
 							>
-								<div className="space-y-1">
-									<div className="font-bold text-slate-800 text-xs">
-										{new Date(r.date).toLocaleDateString("id-ID", {
-											weekday: "long",
-											year: "numeric",
-											month: "short",
-											day: "numeric",
-										})}
-									</div>
-									<p className="text-[11px] text-slate-500">
-										Diinput oleh: {r.recorder?.fullName || "Divisi CRM"}
+								<div className="min-w-0">
+									<p className="font-medium text-slate-900">
+										{formatDate(r.date, true)}
+									</p>
+									<p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-slate-500">
+										<StatusText status={r.status} />
+										<span aria-hidden>·</span>
+										<span>Dicatat {r.recorder?.fullName || "Divisi CRM"}</span>
 									</p>
 									{r.notes && (
-										<p className="text-xs text-slate-600 bg-slate-50 px-2 py-1 rounded-md border border-slate-100 italic">
-											Catatan: {r.notes}
-										</p>
+										<p className="mt-1 text-sm text-slate-600">{r.notes}</p>
 									)}
 								</div>
 
-								<div className="flex items-center gap-2 flex-wrap">
-									<Badge
-										variant={
-											r.status === "hadir"
-												? "default"
-												: r.status === "izin" || r.status === "sakit"
-													? "secondary"
-													: "destructive"
+								{r.selfieUrl ? (
+									<button
+										type="button"
+										onClick={() =>
+											setSelectedSelfieRecord({
+												id: r.id,
+												attendanceType: "ods",
+												title: `One Day Service - ${new Date(r.date).toLocaleDateString("id-ID")}`,
+												student: {
+													id: studentId,
+													name: studentInfo?.name || "Mahasiswa",
+													nim: studentInfo?.nim || "",
+													cohort: studentInfo?.cohort,
+													rombel: studentInfo?.rombel,
+												},
+												status: r.status || "hadir",
+												selfieUrl: r.selfieUrl,
+												latitude: r.latitude,
+												longitude: r.longitude,
+												gpsAccuracy: r.gpsAccuracy,
+												locationName: r.locationName,
+												distanceFromCheckpoint: r.distanceFromCheckpoint,
+												isWithinRadius: r.isWithinRadius ?? true,
+												selfieTakenAt: r.selfieTakenAt || r.date,
+												verificationStatus:
+													r.verificationStatus || "auto_approved",
+											})
 										}
-										className={cn(
-											"text-[10px] font-semibold px-2.5 py-0.5 rounded-md",
-											r.status === "hadir" &&
-												"bg-emerald-50 text-emerald-700 border border-emerald-200/80",
-											(r.status === "izin" || r.status === "sakit") &&
-												"bg-amber-50 text-amber-800 border border-amber-200/80",
-											r.status === "alpa" &&
-												"bg-rose-50 text-rose-700 border border-rose-200/80",
-										)}
+										className={cn(textButtonClass, "shrink-0")}
 									>
-										{(r.status || "HADIR").toUpperCase()}
-									</Badge>
-
-									{/* Bukti Foto Selfie GPS Mahasiswa */}
-									{r.selfieUrl ? (
-										<Button
-											type="button"
-											variant="outline"
-											size="sm"
-											onClick={() =>
-												setSelectedSelfieRecord({
-													id: r.id,
-													attendanceType: "ods",
-													title: `One Day Service - ${new Date(r.date).toLocaleDateString("id-ID")}`,
-													student: {
-														id: studentId,
-														name: studentInfo?.name || "Mahasiswa",
-														nim: studentInfo?.nim || "",
-														cohort: studentInfo?.cohort,
-														rombel: studentInfo?.rombel,
-													},
-													status: r.status || "hadir",
-													selfieUrl: r.selfieUrl,
-													latitude: r.latitude,
-													longitude: r.longitude,
-													gpsAccuracy: r.gpsAccuracy,
-													locationName: r.locationName,
-													distanceFromCheckpoint: r.distanceFromCheckpoint,
-													isWithinRadius: r.isWithinRadius ?? true,
-													selfieTakenAt: r.selfieTakenAt || r.date,
-													verificationStatus:
-														r.verificationStatus || "auto_approved",
-												})
-											}
-											className="h-8 px-3 text-xs text-blue-700 border-blue-200 bg-blue-50/70 hover:bg-blue-100 font-semibold gap-2 rounded-lg shadow-2xs inline-flex items-center cursor-pointer"
-											title="Klik untuk melihat foto selfie & peta lokasi GPS ODS"
-										>
-											<div className="relative w-5 h-5 rounded overflow-hidden border border-blue-300 shrink-0 bg-blue-100">
-												<img
-													src={getFileUrl(r.selfieUrl)}
-													alt="Selfie"
-													className="w-full h-full object-cover"
-												/>
-											</div>
-											<Camera className="w-3.5 h-3.5 text-blue-600" />
-											<span>Lihat Bukti Absen</span>
-										</Button>
-									) : (
-										<Badge
-											variant="outline"
-											className="text-[10px] text-slate-400 border-slate-200 bg-slate-50 font-normal py-1"
-										>
-											{r.checkinMethod === "self"
-												? "Mandiri Web (Tanpa Foto)"
-												: "Presensi Manual CRM"}
-										</Badge>
-									)}
-								</div>
-							</div>
-						))}
-					</div>
+										Lihat foto
+									</button>
+								) : (
+									<span className="shrink-0 text-sm text-slate-400">
+										{r.checkinMethod === "self"
+											? "Mandiri, tanpa foto"
+											: "Dicatat manual"}
+									</span>
+								)}
+							</li>
+						)}
+					/>
 				)}
-			</div>
+			</Disclosure>
 
-			{/* Modal Detail & Verifikasi Foto Selfie GPS */}
 			{selectedSelfieRecord && (
 				<SelfieDetailModal
 					record={selectedSelfieRecord}
 					onClose={() => setSelectedSelfieRecord(null)}
 					onVerifySuccess={fetchData}
+					hideLocation={hideLocation}
 				/>
 			)}
 		</div>

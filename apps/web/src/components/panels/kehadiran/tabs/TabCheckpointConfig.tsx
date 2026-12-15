@@ -1,17 +1,6 @@
 "use client";
 
-import {
-	CheckCircle2,
-	Compass,
-	Edit2,
-	Loader2,
-	MapPin,
-	Plus,
-	RefreshCw,
-	Save,
-	Trash2,
-	X,
-} from "lucide-react";
+import { Edit2, Loader2, MapPin, Plus, RefreshCw, Trash2 } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -61,7 +50,7 @@ export function TabCheckpointConfig() {
 
 	// Form state
 	const [editingId, setEditingId] = useState<number | null>(null);
-	const [formType, setFormType] = useState("baris_pagi");
+	const [formType, setFormType] = useState("kuliah");
 	const [formLabel, setFormLabel] = useState("");
 	const [formLat, setFormLat] = useState("-5.40145");
 	const [formLon, setFormLon] = useState("105.2114");
@@ -96,7 +85,7 @@ export function TabCheckpointConfig() {
 
 	const handleOpenCreate = () => {
 		setEditingId(null);
-		setFormType("baris_pagi");
+		setFormType("kuliah");
 		setFormLabel("Kampus Nusadaya Academy Bandar Lampung");
 		setFormLat("-5.40145");
 		setFormLon("105.2114");
@@ -337,7 +326,7 @@ export function TabCheckpointConfig() {
 
 			{/* Modal Form Tambah / Edit */}
 			<Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-				<DialogContent className="w-full max-w-lg rounded-2xl p-6 bg-white shadow-2xl">
+				<DialogContent className="w-full max-w-lg rounded-2xl p-6 bg-white shadow-md">
 					<DialogHeader>
 						<DialogTitle className="text-base font-bold text-slate-900">
 							{editingId ? "Edit Checkpoint Lokasi" : "Tambah Checkpoint Baru"}
@@ -351,13 +340,12 @@ export function TabCheckpointConfig() {
 							</Label>
 							<Select
 								value={formType}
-								onValueChange={(val) => setFormType(val || "baris_pagi")}
+								onValueChange={(val) => setFormType(val || "kuliah")}
 							>
 								<SelectTrigger className="h-9 text-xs bg-slate-50 border-slate-200">
 									<SelectValue placeholder="Pilih Jenis" />
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value="baris_pagi">Apel Baris Pagi</SelectItem>
 									<SelectItem value="kuliah">Kuliah / Kelas</SelectItem>
 									<SelectItem value="piket">Piket Kampus</SelectItem>
 									<SelectItem value="ods">On-Duty Service (ODS)</SelectItem>

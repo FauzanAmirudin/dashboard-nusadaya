@@ -4,14 +4,8 @@ import {
 	AlertTriangle,
 	Check,
 	CheckCircle2,
-	Compass,
-	Eye,
-	Filter,
 	Loader2,
-	MapPin,
 	ShieldAlert,
-	User,
-	XCircle,
 } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -146,7 +140,7 @@ export function TabFraudFlagsReview() {
 	return (
 		<div className="space-y-4">
 			{/* Header info */}
-			<div className="p-4 rounded-2xl bg-gradient-to-r from-rose-50 via-amber-50 to-orange-50 border border-rose-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+			<div className="p-4 rounded-2xl bg-amber-50 border border-rose-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
 				<div className="flex items-center gap-3">
 					<div className="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-sm">
 						<ShieldAlert className="w-5 h-5" />
@@ -174,7 +168,6 @@ export function TabFraudFlagsReview() {
 					</SelectTrigger>
 					<SelectContent>
 						<SelectItem value="all">Semua Layanan</SelectItem>
-						<SelectItem value="baris_pagi">Baris Pagi</SelectItem>
 						<SelectItem value="kuliah">Kuliah</SelectItem>
 						<SelectItem value="piket">Piket</SelectItem>
 						<SelectItem value="ods">ODS</SelectItem>

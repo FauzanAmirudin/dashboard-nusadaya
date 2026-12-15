@@ -2,15 +2,11 @@
 
 import {
 	CalendarDays,
-	Eye,
-	GraduationCap,
 	Loader2,
-	Megaphone,
-	Pencil,
+	MoreHorizontal,
 	Plus,
 	RotateCcw,
 	Search,
-	Trash2,
 	User,
 	X,
 } from "lucide-react";
@@ -26,7 +22,6 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -35,6 +30,12 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -138,31 +139,21 @@ export function TabPengumuman({
 	};
 
 	// Helper to strip html tags for preview snippet
-	const stripHtml = (html: string) => {
-		if (!html) return "";
-		return html.replace(/<[^>]*>?/gm, "").trim();
-	};
-
 	return (
 		<div className="space-y-4">
 			{/* Main Card Container */}
-			<div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+			<div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
 				{/* Top Action & Toolbar */}
 				<div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col gap-4">
 					<div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-						<div className="flex items-center gap-3">
-							<div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold text-sm shadow-2xs shrink-0">
-								<Megaphone className="w-4 h-4" />
-							</div>
+						<div className="min-w-0">
 							<div>
-								<div className="flex items-center gap-2">
-									<h2 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
-										Pengumuman Akademik
-									</h2>
-									<span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
-										{announcements.length}
+								<h2 className="text-base font-semibold text-slate-900">
+									Pengumuman Akademik{" "}
+									<span className="text-sm font-normal text-slate-500">
+										({announcements.length})
 									</span>
-								</div>
+								</h2>
 								<p className="text-xs text-slate-500">
 									Pusat siaran informasi resmi, edaran akademik, dan agenda
 									kampus
@@ -176,7 +167,7 @@ export function TabPengumuman({
 									setSelectedAnnouncement(null);
 									setIsModalOpen(true);
 								}}
-								className="bg-[#0517B0] hover:bg-blue-900 text-white rounded-xl shadow-xs text-xs font-semibold px-3.5 py-2 h-9 w-full sm:w-auto"
+								className="h-11 w-full rounded-xl bg-[#0517B0] px-3.5 text-sm font-semibold text-white hover:bg-[#0517B0]/90 sm:h-10 sm:w-auto"
 							>
 								<Plus className="w-4 h-4 mr-1.5" />
 								Buat Pengumuman
@@ -186,13 +177,13 @@ export function TabPengumuman({
 
 					{/* Search and Filters Bar */}
 					<div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
-						<div className="relative flex-1 min-w-[240px]">
+						<div className="relative min-w-0 flex-1 sm:min-w-56">
 							<Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
 							<Input
 								placeholder="Cari judul pengumuman atau konten..."
 								value={searchQuery}
 								onChange={(e) => setSearchQuery(e.target.value)}
-								className="pl-9 pr-8 h-9 text-xs rounded-xl bg-slate-50/50 border-slate-200 focus:bg-white transition-all"
+								className="pl-9 pr-8 h-11 sm:h-10 text-base sm:text-sm rounded-xl bg-white border-slate-200"
 							/>
 							{searchQuery && (
 								<button
@@ -205,12 +196,12 @@ export function TabPengumuman({
 							)}
 						</div>
 
-						<div className="w-full sm:w-[180px]">
+						<div className="w-36 shrink-0 sm:w-[180px]">
 							<Select
 								value={cohortFilter}
 								onValueChange={(val) => setCohortFilter(val || "all")}
 							>
-								<SelectTrigger className="h-9 text-xs rounded-xl bg-slate-50/50 border-slate-200">
+								<SelectTrigger className="h-11 sm:h-10 text-base sm:text-sm rounded-xl bg-white border-slate-200">
 									<SelectValue placeholder="Semua Angkatan" />
 								</SelectTrigger>
 								<SelectContent>
@@ -229,7 +220,7 @@ export function TabPengumuman({
 								variant="ghost"
 								size="sm"
 								onClick={resetFilters}
-								className="h-9 px-2.5 text-xs text-slate-600 hover:text-slate-900 rounded-xl"
+								className="h-11 sm:h-10 px-2.5 text-xs text-slate-600 hover:text-slate-900 rounded-xl"
 							>
 								<RotateCcw className="w-3.5 h-3.5 mr-1" />
 								Reset
@@ -249,9 +240,6 @@ export function TabPengumuman({
 						</div>
 					) : announcements.length === 0 ? (
 						<div className="flex flex-col items-center justify-center py-16 text-center px-4">
-							<div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3 shadow-inner">
-								<Megaphone className="w-6 h-6" />
-							</div>
 							<p className="text-sm font-semibold text-slate-800">
 								Tidak ada pengumuman
 							</p>
@@ -275,7 +263,7 @@ export function TabPengumuman({
 										setSelectedAnnouncement(null);
 										setIsModalOpen(true);
 									}}
-									className="bg-[#0517B0] hover:bg-blue-900 text-white rounded-xl text-xs"
+									className="h-11 rounded-xl bg-[#0517B0] px-4 text-sm font-semibold text-white hover:bg-[#0517B0]/90 sm:h-10"
 								>
 									<Plus className="w-4 h-4 mr-1.5" />
 									Buat Pengumuman Baru
@@ -283,146 +271,170 @@ export function TabPengumuman({
 							) : null}
 						</div>
 					) : (
-						<div className="overflow-x-auto">
-							<Table>
-								<TableHeader className="bg-slate-50/80">
-									<TableRow className="border-b border-slate-100 hover:bg-transparent">
-										<TableHead className="w-[140px] text-[11px] font-bold text-slate-600 uppercase tracking-wider pl-5 py-3">
-											Tanggal Publish
-										</TableHead>
-										<TableHead className="text-[11px] font-bold text-slate-600 uppercase tracking-wider py-3">
-											Judul & Ringkasan
-										</TableHead>
-										<TableHead className="w-[160px] text-[11px] font-bold text-slate-600 uppercase tracking-wider py-3">
-											Target Sasaran
-										</TableHead>
-										<TableHead className="w-[160px] text-[11px] font-bold text-slate-600 uppercase tracking-wider py-3">
-											Diterbitkan Oleh
-										</TableHead>
-										<TableHead className="w-[140px] text-[11px] font-bold text-slate-600 uppercase tracking-wider text-right pr-5 py-3">
-											Aksi
-										</TableHead>
-									</TableRow>
-								</TableHeader>
-								<TableBody className="divide-y divide-slate-100">
-									{announcements.map((a) => {
-										const previewText = stripHtml(a.description);
+						<>
+							{/* Ponsel: daftar ringkas, ketuk untuk membaca */}
+							<ul className="divide-y divide-slate-100 md:hidden">
+								{announcements.map((a) => (
+									<li key={a.id} className="flex items-start gap-3 px-4 py-3">
+										<button
+											type="button"
+											onClick={() => {
+												setSelectedAnnouncement(a);
+												setIsDetailModalOpen(true);
+											}}
+											className="min-h-11 min-w-0 flex-1 text-left"
+										>
+											<p className="text-xs tabular-nums text-slate-500">
+												{new Date(a.publishedAt).toLocaleDateString("id-ID", {
+													day: "numeric",
+													month: "short",
+													year: "numeric",
+												})}{" "}
+												·{" "}
+												{a.targetCohort
+													? `Angkatan ${a.targetCohort}`
+													: "Semua angkatan"}
+											</p>
+											<p className="mt-0.5 line-clamp-2 text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">
+												{a.title}
+											</p>
+										</button>
+										{canEdit && (
+											<DropdownMenu>
+												<DropdownMenuTrigger
+													aria-label={`Aksi untuk ${a.title}`}
+													className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50"
+												>
+													<MoreHorizontal className="h-4 w-4" />
+												</DropdownMenuTrigger>
+												<DropdownMenuContent align="end">
+													<DropdownMenuItem
+														onClick={() => {
+															setSelectedAnnouncement(a);
+															setIsModalOpen(true);
+														}}
+													>
+														Edit
+													</DropdownMenuItem>
+													<DropdownMenuItem
+														className="text-red-600"
+														onClick={() => setDeleteId(a.id)}
+													>
+														Hapus pengumuman
+													</DropdownMenuItem>
+												</DropdownMenuContent>
+											</DropdownMenu>
+										)}
+									</li>
+								))}
+							</ul>
+							<div className="hidden overflow-x-auto md:block">
+								<Table>
+									<TableHeader className="bg-slate-50">
+										<TableRow className="border-b border-slate-100 hover:bg-transparent">
+											<TableHead className="w-32 pl-4 text-xs font-semibold text-slate-600 py-3 sm:pl-5">
+												Tanggal terbit
+											</TableHead>
+											<TableHead className="text-xs font-semibold text-slate-600 py-3">
+												Judul
+											</TableHead>
+											<TableHead className="hidden md:table-cell w-40 text-xs font-semibold text-slate-600 py-3">
+												Sasaran
+											</TableHead>
+											<TableHead className="w-36 text-xs font-semibold text-slate-600 text-right pr-4 py-3 sm:pr-5">
+												Aksi
+											</TableHead>
+										</TableRow>
+									</TableHeader>
+									<TableBody>
+										{announcements.map((a) => {
+											return (
+												<TableRow key={a.id}>
+													<TableCell className="pl-4 py-3.5 align-top tabular-nums sm:pl-5">
+														<div className="text-xs font-medium text-slate-600">
+															<span>
+																{new Date(a.publishedAt).toLocaleDateString(
+																	"id-ID",
+																	{
+																		day: "numeric",
+																		month: "short",
+																		year: "numeric",
+																	},
+																)}
+															</span>
+														</div>
+													</TableCell>
 
-										return (
-											<TableRow
-												key={a.id}
-												className="hover:bg-slate-50/60 transition-colors"
-											>
-												<TableCell className="pl-5 py-3.5 align-top">
-													<div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium">
-														<CalendarDays className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-														<span>
-															{new Date(a.publishedAt).toLocaleDateString(
-																"id-ID",
-																{
-																	day: "numeric",
-																	month: "short",
-																	year: "numeric",
-																},
-															)}
-														</span>
-													</div>
-												</TableCell>
-
-												<TableCell className="py-3.5">
-													<div className="space-y-1 max-w-xl">
-														<div className="font-bold text-xs sm:text-sm text-slate-900 leading-snug">
+													<TableCell
+														className="w-full max-w-0 py-3.5"
+														title={a.title}
+													>
+														<span className="block truncate text-sm font-medium text-slate-900">
 															{a.title}
-														</div>
-														{previewText && (
-															<p className="text-xs text-slate-500 line-clamp-1">
-																{previewText}
-															</p>
-														)}
-													</div>
-												</TableCell>
-
-												<TableCell className="py-3.5 align-top">
-													{a.targetCohort ? (
-														<Badge
-															variant="outline"
-															className="bg-blue-50 text-[#0517B0] border-blue-200/60 text-[11px] font-semibold rounded-lg px-2 py-0.5"
-														>
-															<GraduationCap className="w-3 h-3 mr-1" />
-															Angkatan {a.targetCohort}
-														</Badge>
-													) : (
-														<Badge
-															variant="outline"
-															className="bg-emerald-50 text-emerald-700 border-emerald-200/60 text-[11px] font-semibold rounded-lg px-2 py-0.5"
-														>
-															Semua Angkatan
-														</Badge>
-													)}
-												</TableCell>
-
-												<TableCell className="py-3.5 align-top">
-													<div className="flex items-center gap-2">
-														<div className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-[10px] font-bold shrink-0">
-															<User className="w-3.5 h-3.5" />
-														</div>
-														<span className="text-xs font-medium text-slate-800 truncate max-w-[130px]">
-															{a.creator?.fullName ||
-																a.creator?.name ||
-																"Admin"}
 														</span>
-													</div>
-												</TableCell>
+														<p className="text-[11px] text-slate-500 md:hidden">
+															{a.targetCohort
+																? `Angkatan ${a.targetCohort}`
+																: "Semua angkatan"}
+														</p>
+													</TableCell>
 
-												<TableCell className="text-right pr-5 py-3.5 align-top">
-													<div className="flex items-center justify-end gap-1">
-														<Button
-															variant="outline"
-															size="sm"
-															className="h-8 px-2.5 text-xs text-[#0517B0] bg-blue-50/50 hover:bg-blue-50 border-blue-200/60 rounded-lg font-medium"
-															onClick={() => {
-																setSelectedAnnouncement(a);
-																setIsDetailModalOpen(true);
-															}}
-														>
-															<Eye className="w-3.5 h-3.5 mr-1" /> Baca
-														</Button>
+													<TableCell className="hidden py-3.5 align-top text-xs font-medium text-slate-700 md:table-cell">
+														{a.targetCohort
+															? `Angkatan ${a.targetCohort}`
+															: "Semua angkatan"}
+													</TableCell>
 
-														{canEdit && (
-															<>
-																<Button
-																	variant="ghost"
-																	size="icon"
-																	className="h-8 w-8 rounded-lg text-slate-500 hover:text-[#0517B0] hover:bg-blue-50"
-																	onClick={() => {
-																		setSelectedAnnouncement(a);
-																		setIsModalOpen(true);
-																	}}
-																>
-																	<Pencil className="w-3.5 h-3.5" />
-																</Button>
-																<Button
-																	variant="ghost"
-																	size="icon"
-																	className="h-8 w-8 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50"
-																	onClick={() => setDeleteId(a.id)}
-																>
-																	<Trash2 className="w-3.5 h-3.5" />
-																</Button>
-															</>
-														)}
-													</div>
-												</TableCell>
-											</TableRow>
-										);
-									})}
-								</TableBody>
-							</Table>
-						</div>
+													<TableCell className="text-right pr-4 py-3.5 align-top sm:pr-5">
+														<div className="flex items-center justify-end gap-1.5">
+															<Button
+																variant="outline"
+																className="h-11 px-3 text-xs font-semibold sm:h-9"
+																onClick={() => {
+																	setSelectedAnnouncement(a);
+																	setIsDetailModalOpen(true);
+																}}
+															>
+																Baca
+															</Button>
+															{canEdit && (
+																<DropdownMenu>
+																	<DropdownMenuTrigger
+																		aria-label={`Aksi lain untuk ${a.title}`}
+																		className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 sm:h-9 sm:w-9"
+																	>
+																		<MoreHorizontal className="h-4 w-4" />
+																	</DropdownMenuTrigger>
+																	<DropdownMenuContent align="end">
+																		<DropdownMenuItem
+																			onClick={() => {
+																				setSelectedAnnouncement(a);
+																				setIsModalOpen(true);
+																			}}
+																		>
+																			Edit pengumuman
+																		</DropdownMenuItem>
+																		<DropdownMenuItem
+																			className="text-red-600"
+																			onClick={() => setDeleteId(a.id)}
+																		>
+																			Hapus pengumuman
+																		</DropdownMenuItem>
+																	</DropdownMenuContent>
+																</DropdownMenu>
+															)}
+														</div>
+													</TableCell>
+												</TableRow>
+											);
+										})}
+									</TableBody>
+								</Table>
+							</div>
+						</>
 					)}
 				</div>
 			</div>
-
 			{/* Form Modal Dialog */}
 			{isModalOpen && (
 				<AnnouncementDialog
@@ -434,7 +446,6 @@ export function TabPengumuman({
 					}}
 				/>
 			)}
-
 			{/* Detail View Reader Modal */}
 			{isDetailModalOpen && selectedAnnouncement && (
 				<Dialog
@@ -444,22 +455,11 @@ export function TabPengumuman({
 					<DialogContent className="sm:max-w-2xl rounded-2xl max-h-[90vh] overflow-y-auto">
 						<DialogHeader className="border-b border-slate-100 pb-3">
 							<div className="flex items-center gap-2 mb-1.5">
-								{selectedAnnouncement.targetCohort ? (
-									<Badge
-										variant="outline"
-										className="bg-blue-50 text-[#0517B0] border-blue-200/60 text-[11px] font-semibold rounded-lg px-2 py-0.5"
-									>
-										<GraduationCap className="w-3 h-3 mr-1" />
-										Angkatan {selectedAnnouncement.targetCohort}
-									</Badge>
-								) : (
-									<Badge
-										variant="outline"
-										className="bg-emerald-50 text-emerald-700 border-emerald-200/60 text-[11px] font-semibold rounded-lg px-2 py-0.5"
-									>
-										Semua Angkatan
-									</Badge>
-								)}
+								<span className="text-xs font-medium text-slate-600">
+									{selectedAnnouncement.targetCohort
+										? `Angkatan ${selectedAnnouncement.targetCohort}`
+										: "Semua angkatan"}
+								</span>
 							</div>
 							<DialogTitle className="text-lg sm:text-xl font-bold text-slate-900 leading-tight">
 								{selectedAnnouncement.title}
@@ -503,7 +503,6 @@ export function TabPengumuman({
 					</DialogContent>
 				</Dialog>
 			)}
-
 			{/* Delete Confirmation Alert Dialog */}
 			<AlertDialog
 				open={deleteId !== null}
@@ -556,7 +555,7 @@ function AnnouncementDialog({
 
 	const handleSave = async () => {
 		if (!form.title || !form.description || !form.publishedAt) {
-			toast.error("Mohon lengkapi Judul, Deskripsi, dan Tanggal Publish");
+			toast.error("Mohon lengkapi Judul, Deskripsi, dan Tanggal terbit");
 			return;
 		}
 
@@ -604,47 +603,40 @@ function AnnouncementDialog({
 
 	return (
 		<Dialog open={true} onOpenChange={(open) => !open && onClose()}>
-			<DialogContent className="sm:max-w-3xl rounded-2xl max-h-[90vh] overflow-y-auto">
+			<DialogContent className="max-h-[90vh] overflow-y-auto rounded-xl sm:max-w-3xl sm:p-6">
 				<DialogHeader>
-					<div className="flex items-center gap-3">
-						<div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold shadow-2xs shrink-0">
-							<Megaphone className="w-5 h-5" />
-						</div>
-						<div>
-							<DialogTitle className="text-base font-bold text-slate-900">
-								{announcement ? "Edit Pengumuman" : "Buat Pengumuman Baru"}
-							</DialogTitle>
-						</div>
-					</div>
+					<DialogTitle className="text-lg font-semibold text-slate-900">
+						{announcement ? "Edit pengumuman" : "Buat pengumuman"}
+					</DialogTitle>
 				</DialogHeader>
 
-				<div className="space-y-3.5 py-3">
+				<div className="space-y-5 py-2">
 					<div className="space-y-1.5">
-						<Label className="text-xs font-semibold text-slate-700">
-							Judul Pengumuman <span className="text-rose-500">*</span>
+						<Label className="text-sm font-medium text-slate-700">
+							Judul <span className="text-rose-500">*</span>
 						</Label>
 						<Input
 							value={form.title}
 							onChange={(e) => setForm({ ...form, title: e.target.value })}
-							placeholder="Contoh: Pengumuman Pelaksanaan Ujian Tengah Semester (UTS) Genap"
-							className="h-9 text-xs rounded-xl"
+							placeholder="Contoh: Jadwal UTS Semester Genap"
+							className="h-11 rounded-xl text-sm sm:h-10"
 						/>
 					</div>
 
-					<div className="grid grid-cols-2 gap-3.5">
-						<div className="space-y-1.5 col-span-2 sm:col-span-1">
-							<Label className="text-xs font-semibold text-slate-700">
-								Target Angkatan
+					<div className="grid gap-4 sm:grid-cols-2">
+						<div className="space-y-1.5">
+							<Label className="text-sm font-medium text-slate-700">
+								Sasaran
 							</Label>
 							<Select
 								value={form.targetCohort}
 								onValueChange={(v) => setForm({ ...form, targetCohort: v })}
 							>
-								<SelectTrigger className="h-9 text-xs rounded-xl">
-									<SelectValue placeholder="Pilih Target Angkatan" />
+								<SelectTrigger className="w-full rounded-xl text-sm data-[size=default]:h-11 sm:data-[size=default]:h-10">
+									<SelectValue placeholder="Pilih sasaran" />
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value="all">Semua Angkatan (Umum)</SelectItem>
+									<SelectItem value="all">Semua angkatan</SelectItem>
 									{[...Array(6)].map((_, i) => {
 										const num = 13 + i;
 										return (
@@ -657,9 +649,9 @@ function AnnouncementDialog({
 							</Select>
 						</div>
 
-						<div className="space-y-1.5 col-span-2 sm:col-span-1">
-							<Label className="text-xs font-semibold text-slate-700">
-								Tanggal Publish <span className="text-rose-500">*</span>
+						<div className="space-y-1.5">
+							<Label className="text-sm font-medium text-slate-700">
+								Tanggal terbit <span className="text-rose-500">*</span>
 							</Label>
 							<Input
 								type="date"
@@ -667,14 +659,14 @@ function AnnouncementDialog({
 								onChange={(e) =>
 									setForm({ ...form, publishedAt: e.target.value })
 								}
-								className="h-9 text-xs rounded-xl"
+								className="h-11 rounded-xl text-sm sm:h-10"
 							/>
 						</div>
 					</div>
 
 					<div className="space-y-1.5">
-						<Label className="text-xs font-semibold text-slate-700">
-							Isi Pengumuman <span className="text-rose-500">*</span>
+						<Label className="text-sm font-medium text-slate-700">
+							Isi pengumuman <span className="text-rose-500">*</span>
 						</Label>
 						<div className="border border-slate-200 rounded-xl overflow-hidden">
 							<TiptapEditor
@@ -685,22 +677,22 @@ function AnnouncementDialog({
 					</div>
 				</div>
 
-				<DialogFooter className="gap-2 pt-2 border-t border-slate-100">
+				<DialogFooter className="gap-2 border-t border-slate-100 pt-4">
 					<Button
 						variant="outline"
 						onClick={onClose}
 						disabled={isSaving}
-						className="rounded-xl text-xs"
+						className="h-11 rounded-xl text-sm sm:h-10"
 					>
 						Batal
 					</Button>
 					<Button
 						onClick={handleSave}
 						disabled={isSaving}
-						className="bg-[#0517B0] hover:bg-blue-900 text-white rounded-xl text-xs font-semibold"
+						className="h-11 rounded-xl bg-[#0517B0] text-sm font-semibold text-white hover:bg-[#0517B0]/90 sm:h-10"
 					>
 						{isSaving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-						{announcement ? "Simpan Perubahan" : "Publish Pengumuman"}
+						{announcement ? "Simpan perubahan" : "Terbitkan"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

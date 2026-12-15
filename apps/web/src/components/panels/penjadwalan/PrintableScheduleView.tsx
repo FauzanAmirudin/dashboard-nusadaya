@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { KopSurat } from "@/components/common/KopSurat";
 
 interface ScheduleItem {
 	id: number;
@@ -59,7 +60,7 @@ export function PrintableScheduleView({
 	const dayLabel = dayFilter === "all" ? "Semua Hari" : dayFilter;
 
 	return (
-		<div className="hidden print:block printable-area bg-white text-black w-full h-auto">
+		<div className="font-dokumen hidden print:block printable-area bg-white text-black w-full h-auto">
 			{/* Aturan CSS khusus ukuran kertas A4 Portrait */}
 			<style
 				dangerouslySetInnerHTML={{
@@ -100,44 +101,7 @@ export function PrintableScheduleView({
 				}}
 			/>
 
-			{/* Kop Surat Resmi Nusadaya Academy */}
-			<div className="flex items-center justify-between pb-2">
-				<div className="flex items-center gap-3.5">
-					<img
-						src="/logonusadaya.png"
-						alt="Logo Nusadaya Academy"
-						className="h-14 w-auto object-contain shrink-0"
-					/>
-					<div>
-						<h1 className="text-lg font-black uppercase tracking-wider text-black font-serif leading-tight">
-							NUSADAYA ACADEMY
-						</h1>
-						<p className="text-[11px] font-bold text-neutral-900 tracking-wide leading-tight">
-							Lembaga Pendidikan & Pelatihan Kerja Perhotelan dan Kapal Pesiar
-						</p>
-						<p className="text-[9.5px] text-neutral-700 leading-tight">
-							Kampus Utama: Jl. Raya Dalung No. 88, Kuta Utara, Badung, Bali |
-							Telp: (0361) 900-8888
-						</p>
-						<p className="text-[9px] text-neutral-600 leading-tight">
-							Website: nusadayaacademy.sch.id | Email:
-							akademik@nusadayaacademy.sch.id
-						</p>
-					</div>
-				</div>
-				<div className="text-right text-xs shrink-0 pl-2">
-					<span className="inline-block px-2 py-0.5 border border-black font-bold uppercase text-[9px] tracking-widest bg-neutral-100">
-						Dokumen Resmi
-					</span>
-					<p className="text-[10px] text-neutral-600 mt-1">
-						Dicetak: {formattedDate}
-					</p>
-				</div>
-			</div>
-
-			{/* Double-Line Separator Garis Kop */}
-			<div className="border-b-[2px] border-black mt-1 mb-[1.5px]" />
-			<div className="border-b-[0.75px] border-black mb-3" />
+			<KopSurat />
 
 			{/* Judul Dokumen & Metadata Filter */}
 			<div className="text-center my-2.5">

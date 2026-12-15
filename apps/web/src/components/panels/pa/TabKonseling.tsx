@@ -1,15 +1,7 @@
 "use client";
 
-import {
-	AlertTriangle,
-	CheckCircle,
-	MessageCircle,
-	PlusCircle,
-	Trash2,
-} from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -19,6 +11,14 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import type { CounselingFormState, CounselingLog } from "./types";
 
@@ -62,194 +62,255 @@ export function TabKonseling({
 	};
 
 	return (
-		<div className="space-y-6">
-			<div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-				<div className="bg-slate-50 border-b border-slate-200 px-5 py-4 flex items-center justify-between">
-					<div className="flex items-center gap-2">
-						<span className="w-7 h-7 rounded-lg bg-amber-100 flex items-center justify-center text-amber-700">
-							<MessageCircle className="w-4 h-4" />
-						</span>
-						<h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-							LOG SESI KONSELING & PENDAMPINGAN PA
-						</h3>
-					</div>
-					<Badge
-						variant="outline"
-						className="text-xs bg-white text-slate-600 border-slate-200 font-semibold"
-					>
-						Total {counselingLogs.length} Sesi
-					</Badge>
-				</div>
-				<div className="p-5">
-					{/* Form Tambah */}
-					{canEdit && (
-						<div className="p-5 rounded-xl bg-amber-50/70 border border-amber-200/80 mb-6 space-y-4">
-							<div className="flex items-center justify-between">
-								<h4 className="text-xs font-bold text-amber-900 uppercase tracking-wider flex items-center gap-1.5">
-									<PlusCircle className="w-4 h-4 text-amber-700" />
-									Tambah Log Sesi Konseling Baru
-								</h4>
-							</div>
-							<div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-								<div>
-									<label className="text-[11px] font-medium text-slate-700 block mb-1">
-										Tipe Konseling
-									</label>
-									<Select
-										value={form.type ?? "konseling"}
-										onValueChange={(val) =>
-											setForm({ ...form, type: val as string })
-										}
-									>
-										<SelectTrigger className="bg-white">
-											<SelectValue placeholder="Tipe Sesi" />
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="konseling">
-												Sesi Konseling Akademik
-											</SelectItem>
-											<SelectItem value="konseling_mental">
-												Konseling Mental / Psikologis
-											</SelectItem>
-										</SelectContent>
-									</Select>
-								</div>
-								<div>
-									<label className="text-[11px] font-medium text-slate-700 block mb-1">
-										Tanggal Sesi *
-									</label>
-									<Input
-										type="date"
-										className="bg-white"
-										value={form.date}
-										onChange={(e) => setForm({ ...form, date: e.target.value })}
-									/>
-								</div>
-								<div>
-									<label className="text-[11px] font-medium text-slate-700 block mb-1">
-										Status Kondisi Mahasiswa *
-									</label>
-									<Select
-										value={form.condition}
-										onValueChange={(val) =>
-											setForm({ ...form, condition: val as string })
-										}
-									>
-										<SelectTrigger className="bg-white">
-											<SelectValue placeholder="Kondisi" />
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="Stabil">Stabil</SelectItem>
-											<SelectItem value="Perlu Perhatian">
-												Perlu Perhatian
-											</SelectItem>
-											<SelectItem value="Kritis">Kritis</SelectItem>
-										</SelectContent>
-									</Select>
-								</div>
-							</div>
+		<section className="rounded-xl border border-slate-200 bg-white">
+			<div className="flex items-baseline justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-6">
+				<h3 className="text-base font-semibold text-slate-900">
+					Log konseling
+				</h3>
+				<p className="shrink-0 text-sm text-slate-500 tabular-nums">
+					{counselingLogs.length} sesi
+				</p>
+			</div>
 
+			<div className="space-y-6 p-4 sm:p-6">
+				{/* Form tambah */}
+				{canEdit && (
+					<div className="space-y-4 pb-2 sm:rounded-lg sm:border sm:border-slate-200 sm:p-4">
+						<h4 className="text-sm font-semibold text-slate-900">Sesi baru</h4>
+						<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
 							<div>
-								<label className="text-[11px] font-medium text-slate-700 block mb-1">
-									Catatan Hasil Konseling *
+								<label
+									htmlFor="pa-konseling-1"
+									className="mb-1.5 block text-sm font-medium text-slate-700"
+								>
+									Tipe Konseling
 								</label>
-								<Textarea
-									placeholder="Tuliskan catatan hasil konseling, respon bimbingan, komitmen perubahan, serta tindak lanjut yang disepakati..."
-									className="min-h-[100px] bg-white text-sm"
-									value={form.notes}
-									onChange={(e) => setForm({ ...form, notes: e.target.value })}
+								<Select
+									value={form.type ?? "konseling"}
+									onValueChange={(val) =>
+										setForm({ ...form, type: val as string })
+									}
+								>
+									<SelectTrigger
+										id="pa-konseling-1"
+										className="h-11 bg-white text-base sm:h-10 sm:text-sm"
+									>
+										<SelectValue placeholder="Tipe Sesi">
+											{form.type === "konseling_mental"
+												? "Konseling Mental / Psikologis"
+												: "Sesi Konseling Akademik"}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="konseling">
+											Sesi Konseling Akademik
+										</SelectItem>
+										<SelectItem value="konseling_mental">
+											Konseling Mental / Psikologis
+										</SelectItem>
+									</SelectContent>
+								</Select>
+							</div>
+							<div>
+								<label
+									htmlFor="pa-konseling-2"
+									className="mb-1.5 block text-sm font-medium text-slate-700"
+								>
+									Tanggal Sesi *
+								</label>
+								<Input
+									id="pa-konseling-2"
+									type="date"
+									className="h-11 bg-white text-base sm:h-10 sm:text-sm"
+									value={form.date}
+									onChange={(e) => setForm({ ...form, date: e.target.value })}
 								/>
 							</div>
-
-							<div className="flex justify-end pt-1">
-								<Button
-									size="sm"
-									onClick={handleAdd}
-									disabled={isSaving}
-									className="bg-amber-600 hover:bg-amber-700 text-white font-medium gap-1.5"
+							<div>
+								<label
+									htmlFor="pa-konseling-3"
+									className="mb-1.5 block text-sm font-medium text-slate-700"
 								>
-									<PlusCircle className="w-4 h-4" /> Simpan Sesi Konseling
-								</Button>
+									Status Kondisi Mahasiswa *
+								</label>
+								<Select
+									value={form.condition}
+									onValueChange={(val) =>
+										setForm({ ...form, condition: val as string })
+									}
+								>
+									<SelectTrigger
+										id="pa-konseling-3"
+										className="h-11 bg-white text-base sm:h-10 sm:text-sm"
+									>
+										<SelectValue placeholder="Kondisi">
+											{form.condition}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="Stabil">Stabil</SelectItem>
+										<SelectItem value="Perlu Perhatian">
+											Perlu Perhatian
+										</SelectItem>
+										<SelectItem value="Kritis">Kritis</SelectItem>
+									</SelectContent>
+								</Select>
 							</div>
 						</div>
-					)}
 
-					{/* Timeline Riwayat Konseling */}
-					<div className="space-y-4">
-						{counselingLogs.map((log, idx) => {
-							const isStabil = log.condition === "Stabil";
-							const isPerhatian = log.condition === "Perlu Perhatian";
-							const conditionColor = isStabil
-								? "bg-emerald-100 text-emerald-700 border-emerald-200"
-								: isPerhatian
-									? "bg-amber-100 text-amber-700 border-amber-200"
-									: "bg-rose-100 text-rose-700 border-rose-200";
+						<div>
+							<label
+								htmlFor="pa-konseling-4"
+								className="mb-1.5 block text-sm font-medium text-slate-700"
+							>
+								Catatan Hasil Konseling *
+							</label>
+							<Textarea
+								id="pa-konseling-4"
+								placeholder="Tuliskan catatan hasil konseling, respon bimbingan, komitmen perubahan, serta tindak lanjut yang disepakati..."
+								className="min-h-28 bg-white text-base sm:text-sm"
+								value={form.notes}
+								onChange={(e) => setForm({ ...form, notes: e.target.value })}
+							/>
+						</div>
 
-							return (
-								<div
-									key={log.id}
-									className="relative pl-6 pb-2 border-l-2 border-slate-200 last:border-transparent"
-								>
-									<div className="absolute left-[-5px] top-1 w-2.5 h-2.5 rounded-full bg-amber-500 ring-4 ring-white"></div>
-									<div className="flex items-center justify-between mb-2">
-										<div className="flex items-center gap-2">
-											<h5 className="font-bold text-slate-800 text-sm">
-												Sesi #{counselingLogs.length - idx}
-											</h5>
-											{log.type === "konseling_mental" && (
-												<Badge
-													variant="outline"
-													className="text-[10px] bg-purple-50 text-purple-700 border-purple-200"
-												>
-													Mental
-												</Badge>
-											)}
-										</div>
-										<div className="flex items-center gap-2">
-											<span className="text-xs text-slate-500 font-medium">
+						<div className="flex justify-end">
+							<Button
+								onClick={handleAdd}
+								disabled={isSaving}
+								className="h-11 w-full bg-[#0517B0] text-white hover:bg-[#0517B0]/90 sm:w-auto disabled:bg-slate-200 disabled:text-slate-500 disabled:opacity-100"
+							>
+								Simpan Sesi Konseling
+							</Button>
+						</div>
+					</div>
+				)}
+
+				{/* Riwayat konseling */}
+				{counselingLogs.length === 0 ? (
+					<p className="py-8 text-center text-sm text-slate-500">
+						Belum ada riwayat konseling.
+					</p>
+				) : (
+					<>
+						<ul className="md:hidden -mx-4 divide-y divide-slate-100 border-t border-slate-100 sm:-mx-6 [&>li:nth-child(even)]:bg-(--row-stripe)">
+							{counselingLogs.map((log, idx) => (
+								<li key={log.id} className="px-4 py-4 sm:px-6">
+									<div className="flex items-baseline justify-between gap-3">
+										<p className="min-w-0 text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">{`Sesi #${counselingLogs.length - idx}${log.type === "konseling_mental" ? " · Mental" : ""}`}</p>
+										<p className="shrink-0 text-xs text-slate-500">
+											{new Date(log.date).toLocaleDateString("id-ID", {
+												day: "2-digit",
+												month: "short",
+												year: "numeric",
+											})}
+										</p>
+									</div>
+									<p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-slate-700 [overflow-wrap:anywhere]">
+										{log.notes}
+									</p>
+
+									<div className="mt-2 flex items-center justify-between gap-3">
+										<p className="min-w-0 text-xs text-slate-500 [overflow-wrap:anywhere]">
+											Kondisi:{" "}
+											<span
+												className={
+													log.condition === "Stabil"
+														? "text-slate-700"
+														: "font-medium text-rose-700"
+												}
+											>
+												{log.condition}
+											</span>
+										</p>
+										{canEdit && (
+											<button
+												type="button"
+												onClick={() => onDeleteCounseling(log.id)}
+												aria-label="Hapus sesi ini"
+												className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-rose-700 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40"
+											>
+												Hapus
+											</button>
+										)}
+									</div>
+								</li>
+							))}
+						</ul>
+						<div className="-mx-4 hidden overflow-x-auto border-t border-slate-100 sm:-mx-6 md:block">
+							<Table>
+								<TableHeader>
+									<TableRow className="border-slate-200">
+										<TableHead className="pl-4 text-xs font-semibold text-slate-600 sm:pl-6">
+											Sesi
+										</TableHead>
+										<TableHead className="text-xs font-semibold text-slate-600">
+											Tanggal
+										</TableHead>
+										<TableHead className="text-xs font-semibold text-slate-600">
+											Kondisi
+										</TableHead>
+										<TableHead className="text-xs font-semibold text-slate-600">
+											Catatan
+										</TableHead>
+										<TableHead className="pr-4 text-right text-xs font-semibold text-slate-600 sm:pr-6">
+											Aksi
+										</TableHead>
+									</TableRow>
+								</TableHeader>
+								<TableBody>
+									{counselingLogs.map((log, idx) => (
+										<TableRow key={log.id} className="border-slate-100">
+											<TableCell className="pl-4 align-top sm:pl-6">
+												<span className="font-semibold text-slate-900">
+													#{counselingLogs.length - idx}
+												</span>
+												{log.type === "konseling_mental" && (
+													<span className="block text-xs text-slate-500">
+														Mental
+													</span>
+												)}
+											</TableCell>
+											<TableCell className="align-top whitespace-nowrap text-sm text-slate-700">
 												{new Date(log.date).toLocaleDateString("id-ID", {
 													day: "2-digit",
-													month: "long",
+													month: "short",
 													year: "numeric",
 												})}
-											</span>
-											{canEdit && (
-												<button
-													type="button"
-													onClick={() => onDeleteCounseling(log.id)}
-													className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
-													title="Hapus sesi ini"
+											</TableCell>
+											<TableCell
+												className={`align-top text-sm whitespace-nowrap ${log.condition === "Stabil" ? "text-slate-700" : "font-medium text-rose-700"}`}
+											>
+												{log.condition}
+											</TableCell>
+											<TableCell className="align-top">
+												<p
+													className="line-clamp-2 max-w-md text-sm whitespace-pre-wrap text-slate-700 [overflow-wrap:anywhere]"
+													title={log.notes}
 												>
-													<Trash2 className="w-4 h-4" />
-												</button>
-											)}
-										</div>
-									</div>
-									<div className="p-4 bg-slate-50 rounded-lg border border-slate-200/70 text-sm text-slate-700 mb-2 whitespace-pre-wrap leading-relaxed">
-										"{log.notes}"
-									</div>
-									<div className="flex items-center gap-2">
-										<span className="text-xs text-slate-500 font-medium">
-											Status Kondisi:
-										</span>
-										<Badge
-											variant="secondary"
-											className={`${conditionColor} font-semibold text-xs`}
-										>
-											{log.condition}
-										</Badge>
-									</div>
-								</div>
-							);
-						})}
-						{counselingLogs.length === 0 && (
-							<p className="text-sm text-slate-400 italic text-center py-8 border border-dashed border-slate-200 rounded-lg">
-								Belum ada riwayat konseling.
-							</p>
-						)}
-					</div>
-				</div>
+													{log.notes}
+												</p>
+											</TableCell>
+											<TableCell className="pr-4 text-right align-top sm:pr-6">
+												{canEdit && (
+													<button
+														type="button"
+														onClick={() => onDeleteCounseling(log.id)}
+														aria-label={`Hapus sesi #${counselingLogs.length - idx}`}
+														className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40 md:h-9 text-rose-700 hover:bg-rose-50"
+													>
+														Hapus
+													</button>
+												)}
+											</TableCell>
+										</TableRow>
+									))}
+								</TableBody>
+							</Table>
+						</div>
+					</>
+				)}
 			</div>
-		</div>
+		</section>
 	);
 }
