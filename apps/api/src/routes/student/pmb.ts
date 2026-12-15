@@ -12,6 +12,7 @@ import {
 	students,
 	users,
 } from "../../db/schema";
+import { beforeAccRevoke } from "../../lib/acc-revoke";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
 import { syncPmbIdentityToMagang } from "../../lib/magang-sync";
 import { getValidUserId, hasRole } from "../../lib/permissions";
@@ -54,6 +55,10 @@ export const pmbRoutes = new Elysia()
 					dataInputted: body.dataInputted,
 					initialFollowUp: body.initialFollowUp,
 					pasFoto: body.pasFoto ?? false,
+					pasFotoMerah: body.pasFotoMerah,
+					pasFotoPutih: body.pasFotoPutih,
+					pasFotoBadan: body.pasFotoBadan,
+					pasFotoSenyum: body.pasFotoSenyum,
 					docKtp: body.docKtp ?? false,
 					docKk: body.docKk ?? false,
 					docCv: body.docCv ?? false,
@@ -112,6 +117,10 @@ export const pmbRoutes = new Elysia()
 				dataInputted: t.Boolean(),
 				initialFollowUp: t.Boolean(),
 				pasFoto: t.Optional(t.Boolean()),
+				pasFotoMerah: t.Optional(t.Boolean()),
+				pasFotoPutih: t.Optional(t.Boolean()),
+				pasFotoBadan: t.Optional(t.Boolean()),
+				pasFotoSenyum: t.Optional(t.Boolean()),
 				docKtp: t.Optional(t.Boolean()),
 				docKk: t.Optional(t.Boolean()),
 				docCv: t.Optional(t.Boolean()),
@@ -246,6 +255,16 @@ export const pmbRoutes = new Elysia()
 			return { success: false, message: "Forbidden" };
 		}
 		const id = Number(params.id);
+		const revoked = await beforeAccRevoke({
+			studentId: id,
+			panel: "pmb",
+			user,
+			reason: ((context as any).query?.alasan ?? "") as string,
+		});
+		if (revoked) {
+			set.status = revoked.status;
+			return { success: false, message: revoked.message };
+		}
 
 		const currentPmb = await db.query.pmbData.findFirst({
 			where: eq(pmbData.studentId, id),

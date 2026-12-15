@@ -35,6 +35,7 @@ import {
 	vocabLogs,
 	weeklyEvents,
 } from "../../db/schema";
+import { beforeAccRevoke } from "../../lib/acc-revoke";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
 import { checkPembiasaanEligible } from "../../lib/crm-pembiasaan";
 import { hasRole } from "../../lib/permissions";
@@ -352,11 +353,6 @@ export const crmRoutes = new Elysia()
 						label: "Piket",
 						total: acad?.attendancePiketTotal ?? 0,
 						present: acad?.attendancePiketPresent ?? 0,
-					},
-					{
-						label: "Baris Pagi",
-						total: acad?.attendanceBarisTotal ?? 0,
-						present: acad?.attendanceBarisPresent ?? 0,
 					},
 					{
 						label: "ODS",
@@ -1123,6 +1119,16 @@ export const crmRoutes = new Elysia()
 			};
 		}
 		const id = Number(params.id);
+		const revoked = await beforeAccRevoke({
+			studentId: id,
+			panel: "crm",
+			user,
+			reason: ((context as any).query?.alasan ?? "") as string,
+		});
+		if (revoked) {
+			set.status = revoked.status;
+			return { success: false, message: revoked.message };
+		}
 
 		const currentCrm = await db.query.crmData.findFirst({
 			where: eq(crmData.studentId, id),
@@ -1189,6 +1195,16 @@ export const crmRoutes = new Elysia()
 			};
 		}
 		const id = Number(params.id);
+		const revoked = await beforeAccRevoke({
+			studentId: id,
+			panel: "crm",
+			user,
+			reason: ((context as any).query?.alasan ?? "") as string,
+		});
+		if (revoked) {
+			set.status = revoked.status;
+			return { success: false, message: revoked.message };
+		}
 
 		const currentCrm = await db.query.crmData.findFirst({
 			where: eq(crmData.studentId, id),

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { OTP_CONFIG } from "../../../config/otp.config";
 import { db } from "../../../db";
-import { auditLogs, users } from "../../../db/schema";
+import { auditLogs, students, users } from "../../../db/schema";
 import {
 	checkLoginIpRateLimit,
 	checkLoginLockout,
@@ -26,6 +26,31 @@ import { createSession } from "../../../lib/session";
 const DUMMY_HASH =
 	"$argon2id$v=19$m=65536,t=2,p=1$c29tZXJhbmRvbXNhbHQxMjM$7dI9Vn1+25zY4yNn1/w4fG7Lz9+9Z0x8s2K3J";
 
+/** Status mahasiswa yang tidak boleh masuk akun, beserta pesannya. */
+export function getStudentLoginBlock(
+	status: string | null | undefined,
+): { code: string; message: string } | null {
+	if (status === "menunggu_pembayaran") {
+		return {
+			code: "ACCOUNT_NOT_ACTIVE",
+			message:
+				"Akun belum aktif karena uang pangkal (DP) belum lunas. Silakan hubungi Bagian Keuangan.",
+		};
+	}
+	if (
+		status === "dropout" ||
+		status === "keluar" ||
+		status === "mengundurkan_diri"
+	) {
+		return {
+			code: "ACCOUNT_CLOSED",
+			message:
+				"Akun sudah ditutup. Untuk keperluan surat keterangan atau transkrip, hubungi Bagian Akademik.",
+		};
+	}
+	return null;
+}
+
 export interface SessionIssueResult {
 	user: {
 		id: number;
@@ -33,6 +58,7 @@ export interface SessionIssueResult {
 		role: string;
 		roles: string[];
 		sessionId: string;
+		mustChangePassword: boolean;
 	};
 	token: string;
 }
@@ -52,6 +78,7 @@ export async function issueSessionAndToken({
 		username: string;
 		role: string;
 		roles?: string[] | null;
+		mustChangePassword?: boolean | null;
 	};
 	ip: string;
 	userAgent?: string;
@@ -79,6 +106,7 @@ export async function issueSessionAndToken({
 		role: user.role,
 		roles: userRoles,
 		sessionId,
+		mustChangePassword: Boolean(user.mustChangePassword),
 	};
 
 	const token = await jwt.sign(jwtPayload);
@@ -216,6 +244,20 @@ export async function processLogin({
 	// 5. Kredensial Benar: Reset counter gagal
 	await resetLoginAttempts(ip, normalizedEmail);
 
+	// 5b. Akun mahasiswa hanya bisa dipakai bila statusnya mengizinkan
+	//     (AKD-031: DP belum lunas → belum aktif; AKD-197: DO/keluar/mundur → ditutup)
+	if (user.role === "mahasiswa") {
+		const studentRow = await db.query.students.findFirst({
+			where: eq(students.studentUserId, user.id),
+			columns: { studentStatus: true },
+		});
+		const blocked = getStudentLoginBlock(studentRow?.studentStatus);
+		if (blocked) {
+			set.status = 403;
+			return { success: false, code: blocked.code, message: blocked.message };
+		}
+	}
+
 	// 6. Evaluasi Kebijakan OTP (Role Enforced Policy)
 	const isStaffRole = OTP_CONFIG.ENFORCED_ROLES.includes(user.role);
 	const shouldEnforceOtp = OTP_CONFIG.IS_ENABLED && isStaffRole;
@@ -312,7 +354,7 @@ export async function processLogin({
 			requiresOtp: true,
 			tempToken: otpResult.tempToken,
 			maskedEmail: otpResult.maskedEmail,
-			otpCode: otpResult.otpCode,
+			...(OTP_CONFIG.TRIAL_MODE ? { otpCode: otpResult.otpCode } : {}),
 			message: `Kode verifikasi telah dikirimkan ke ${otpResult.maskedEmail}`,
 		};
 	}
@@ -615,7 +657,7 @@ export async function processResendOtp({
 		success: true,
 		message: `Kode verifikasi baru telah dikirim ke ${resendResult.maskedEmail}`,
 		maskedEmail: resendResult.maskedEmail,
-		otpCode: resendResult.otpCode,
+		...(OTP_CONFIG.TRIAL_MODE ? { otpCode: resendResult.otpCode } : {}),
 		cooldownSeconds: resendResult.cooldownSeconds,
 	};
 }

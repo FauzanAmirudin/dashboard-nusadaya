@@ -2,6 +2,7 @@ import { and, desc, eq, gte, lte } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { db } from "../db";
 import { pmbFormResponses, pmbFormTokens, students, users } from "../db/schema";
+import { cohortFromStartYear } from "../lib/cohort";
 import { normalizeEmergencyContacts } from "../lib/emergency-contacts";
 import { normalizeExtraData } from "../lib/extra-data";
 import { hasRole } from "../lib/permissions";
@@ -568,18 +569,24 @@ export const formRegisterRoutes = new Elysia()
 					classType: response.classType,
 					batch: response.batch,
 					academicYear: response.academicYear || undefined,
-					// Angkatan 17 = tahun ajaran 2026/2027 (tahun awal - 2009)
+					// Angkatan dipilih di formulir (tiap semester ada angkatan baru: 17 = Ganjil
+					// 2026/2027, 18 = Genap 2026/2027, dst.). Bila kosong, turunkan dari tahun ajaran.
 					cohort: (() => {
+						if (response.batch && response.batch > 0 && response.batch < 2000) {
+							return response.batch;
+						}
 						if (response.academicYear) {
 							const startYear = parseInt(
 								response.academicYear.split("/")[0],
 								10,
 							);
 							if (!Number.isNaN(startYear)) {
-								return startYear >= 2000 ? startYear - 2009 : startYear;
+								return startYear >= 2000
+									? cohortFromStartYear(startYear)
+									: startYear;
 							}
 						}
-						return new Date().getFullYear() - 2009;
+						return cohortFromStartYear(new Date().getFullYear());
 					})(),
 
 					bloodType: response.bloodType,

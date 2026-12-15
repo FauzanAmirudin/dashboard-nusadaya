@@ -4,10 +4,12 @@ import { db } from "../db";
 import {
 	announcements,
 	classSchedules,
+	dutyAreas,
 	dutySchedules,
 	practicumSchedules,
 	users,
 } from "../db/schema";
+import { requireRoleForWrites } from "../middleware/rbac";
 
 // Helper for time overlap checking (HH:MM format)
 function isTimeOverlap(
@@ -20,6 +22,7 @@ function isTimeOverlap(
 }
 
 export const schedulingRoutes = new Elysia({ prefix: "/scheduling" })
+	.use(requireRoleForWrites(["superadmin", "akademik"]))
 	.derive((context) => {
 		const user = (context as any).user;
 		return { user };
@@ -911,6 +914,85 @@ export const schedulingRoutes = new Elysia({ prefix: "/scheduling" })
 	// =========================================================================
 	// DUTY SCHEDULES (PIKET)
 	// =========================================================================
+	// AKD-050: ruangan (kelas, lab, area piket) diatur Akademik (tulis: akademik/superadmin lewat
+	// requireRoleForWrites; baca: semua pengguna login)
+	.get("/duty-areas", async () => {
+		const data = await db.query.dutyAreas.findMany({
+			orderBy: [asc(dutyAreas.name)],
+		});
+		return { success: true, data };
+	})
+	.post(
+		"/duty-areas",
+		async ({ body, set }) => {
+			const name = body.name.trim();
+			if (!name) {
+				set.status = 400;
+				return { success: false, message: "Nama ruangan wajib diisi" };
+			}
+			const [row] = await db
+				.insert(dutyAreas)
+				.values({ name, kind: body.kind ?? "piket" })
+				.onConflictDoNothing()
+				.returning();
+			if (!row) {
+				set.status = 409;
+				return { success: false, message: "Ruangan ini sudah ada" };
+			}
+			return { success: true, data: row };
+		},
+		{
+			body: t.Object({
+				name: t.String({ maxLength: 120 }),
+				kind: t.Optional(
+					t.Union([t.Literal("kelas"), t.Literal("lab"), t.Literal("piket")]),
+				),
+			}),
+		},
+	)
+	.patch(
+		"/duty-areas/:id",
+		async ({ params, body, set }) => {
+			const name = body.name.trim();
+			if (!name) {
+				set.status = 400;
+				return { success: false, message: "Nama ruangan wajib diisi" };
+			}
+			const clash = await db.query.dutyAreas.findFirst({
+				where: and(
+					eq(dutyAreas.name, name),
+					ne(dutyAreas.id, Number(params.id)),
+				),
+			});
+			if (clash) {
+				set.status = 409;
+				return { success: false, message: "Ruangan ini sudah ada" };
+			}
+			const [row] = await db
+				.update(dutyAreas)
+				.set(body.kind ? { name, kind: body.kind } : { name })
+				.where(eq(dutyAreas.id, Number(params.id)))
+				.returning();
+			if (!row) {
+				set.status = 404;
+				return { success: false, message: "Ruangan tidak ditemukan" };
+			}
+			return { success: true, data: row };
+		},
+		{
+			body: t.Object({
+				name: t.String({ maxLength: 120 }),
+				kind: t.Optional(
+					t.Union([t.Literal("kelas"), t.Literal("lab"), t.Literal("piket")]),
+				),
+			}),
+		},
+	)
+	.delete("/duty-areas/:id", async ({ params }) => {
+		// Jadwal lama yang memakai nama ini tetap tampil apa adanya
+		await db.delete(dutyAreas).where(eq(dutyAreas.id, Number(params.id)));
+		return { success: true };
+	})
 	.get("/duty-schedules", async ({ query }) => {
 		const { cohort, dayOfWeek } = query;
 

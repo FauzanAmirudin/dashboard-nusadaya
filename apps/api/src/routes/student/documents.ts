@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { db } from "../../db";
 import {
@@ -35,14 +35,32 @@ import {
 	weeklyEvents,
 } from "../../db/schema";
 import {
+	isPanelLockedByAcc,
+	magangDocFieldMap,
+	pmbDocFieldMap,
+} from "../../lib/document-flags";
+import {
 	invalidateMagangCaches,
 	recalculateInternshipStatus,
 	syncPmbIdentityToMagang,
 	upsertInternshipFlags,
 } from "../../lib/magang-sync";
+import {
+	isPasFotoKey,
+	isPasFotoLengkap,
+	PAS_FOTO_EXT,
+	PAS_FOTO_MIME,
+	PAS_FOTO_TYPES,
+} from "../../lib/pas-foto";
 import { hasRole } from "../../lib/permissions";
+import {
+	checkUploadContent,
+	isStudentUploadKey,
+	isStudentUploadPanel,
+} from "../../lib/student-upload-policy";
 import { fileService } from "../../modules/file/service/file.service";
 import { invalidateCrmCaches } from "./crm";
+import { directorApprovalRoutes } from "./director-approval";
 import { invalidateFinanceCaches } from "./finance";
 import { invalidatePmbCache } from "./pmb";
 
@@ -115,7 +133,18 @@ export const documentsRoutes = new Elysia()
 				};
 			}
 
-			if (
+			if (isPasFotoKey(documentKey)) {
+				const okFoto =
+					PAS_FOTO_MIME.includes(file?.type) ||
+					(!file?.type && PAS_FOTO_EXT.test(file?.name ?? ""));
+				if (!okFoto || !PAS_FOTO_EXT.test(file?.name ?? "")) {
+					set.status = 400;
+					return {
+						success: false,
+						message: "Pas foto wajib berformat gambar JPG, JPEG, atau PNG",
+					};
+				}
+			} else if (
 				file?.type !== "application/pdf" &&
 				!file?.name?.toLowerCase().endsWith(".pdf")
 			) {
@@ -129,6 +158,15 @@ export const documentsRoutes = new Elysia()
 			if (file.size > 5 * 1024 * 1024) {
 				set.status = 400;
 				return { success: false, message: "Ukuran file maksimal 5MB" };
+			}
+			// Periksa isi berkas asli, supaya ekstensi yang sekadar diganti ditolak.
+			const contentError = await checkUploadContent(
+				file,
+				isPasFotoKey(documentKey) ? "image" : "pdf",
+			);
+			if (contentError) {
+				set.status = 400;
+				return { success: false, message: contentError };
 			}
 
 			let table: any;
@@ -187,12 +225,46 @@ export const documentsRoutes = new Elysia()
 							message: "Jenis berkas kepulangan tidak valid",
 						};
 					}
+				} else if (isStudentUploadPanel(panel)) {
+					if (!isStudentUploadKey(panel, documentKey)) {
+						set.status = 403;
+						return {
+							success: false,
+							message: "Jenis dokumen tidak diizinkan untuk diunggah mahasiswa",
+						};
+					}
+					const locked = await isPanelLockedByAcc(panel, studentId);
+					if (locked) {
+						set.status = 403;
+						return {
+							success: false,
+							message: `Panel ${panel.toUpperCase()} sudah disetujui (ACC). Berkas tidak dapat diunggah.`,
+						};
+					}
+					// Berkas versi terbaru yang sudah disetujui staf tidak bisa diganti mahasiswa.
+					const [latest] = await db
+						.select()
+						.from(table)
+						.where(
+							and(
+								eq(table.studentId, studentId),
+								eq(table.documentKey, documentKey),
+							),
+						)
+						.orderBy(desc(table.uploadedAt))
+						.limit(1);
+					if (latest?.isVerified && !latest.rejectedAt) {
+						set.status = 403;
+						return {
+							success: false,
+							message: "Berkas sudah disetujui dan tidak dapat diganti.",
+						};
+					}
 				} else if (panel !== "crm") {
 					set.status = 403;
 					return {
 						success: false,
-						message:
-							"Anda hanya diizinkan mengunggah dokumen CRM atau berkas kepulangan magang",
+						message: "Anda tidak diizinkan mengunggah dokumen di panel ini",
 					};
 				}
 
@@ -265,6 +337,16 @@ export const documentsRoutes = new Elysia()
 
 			// Allow multiple files per documentKey by NOT deleting the old ones
 
+			// Berkas PMB yang diunggah staf PMB langsung terverifikasi (tidak ada tombol verifikasi terpisah).
+			const studentUploader =
+				user.role === "mahasiswa" && !hasRole(user, "superadmin");
+			const autoVerify =
+				(panel === "pmb" && hasRole(user, "pmb", "superadmin")) ||
+				(panel === "magang" && hasRole(user, "magang", "superadmin")) ||
+				(panel === "akademik" && hasRole(user, "akademik", "superadmin"))
+					? { isVerified: true, verifiedAt: new Date(), verifiedBy: user.id }
+					: {};
+
 			await db.insert(table).values({
 				studentId,
 				documentKey,
@@ -273,6 +355,7 @@ export const documentsRoutes = new Elysia()
 				fileSize: file.size,
 				mimeType: file.type,
 				uploadedBy: user.id,
+				...autoVerify,
 			});
 
 			// Jika panel finance: simpan bukti bayar, dan tandai LUNAS hanya bila
@@ -472,28 +555,7 @@ export const documentsRoutes = new Elysia()
 			}
 
 			// Jika panel pmb, update field checklist terkait & invalidate cache
-			if (panel === "pmb") {
-				const pmbDocFieldMap: Record<string, string> = {
-					pas_foto: "pasFoto",
-					ktp: "docKtp",
-					kk: "docKk",
-					cv: "docCv",
-					ijazah: "docIjazah",
-					transkrip: "docTranskrip",
-					passport_depan: "docPassportDepan",
-					passport_visa: "docPassportVisa",
-					skbm: "docSkbm",
-					pre_mcu: "docPreMcu",
-					mcu: "docMcu",
-					bpjs: "docBpjs",
-					sla: "docSla",
-					sertifikasi_bahasa: "docSertifikasiBahasa",
-					form_received: "formReceived",
-					documents_complete: "documentsComplete",
-					data_inputted: "dataInputted",
-					initial_follow_up: "initialFollowUp",
-				};
-
+			if (panel === "pmb" && !studentUploader) {
 				const fieldToUpdate = pmbDocFieldMap[documentKey];
 				if (fieldToUpdate) {
 					await db
@@ -505,7 +567,27 @@ export const documentsRoutes = new Elysia()
 						.where(eq(pmbData.studentId, studentId));
 				}
 
-				if (["pas_foto", "ktp", "kk", "ijazah"].includes(documentKey)) {
+				if (PAS_FOTO_TYPES.some((p) => p.key === documentKey)) {
+					const row = await db.query.pmbData.findFirst({
+						where: eq(pmbData.studentId, studentId),
+					});
+					if (row && isPasFotoLengkap(row)) {
+						await db
+							.update(pmbData)
+							.set({ pasFoto: true, updatedAt: new Date() })
+							.where(eq(pmbData.studentId, studentId));
+					}
+				}
+
+				if (
+					[
+						"pas_foto",
+						...PAS_FOTO_TYPES.map((p) => p.key),
+						"ktp",
+						"kk",
+						"ijazah",
+					].includes(documentKey)
+				) {
 					await syncPmbIdentityToMagang(studentId);
 				}
 
@@ -513,43 +595,7 @@ export const documentsRoutes = new Elysia()
 			}
 
 			// Jika panel magang: otomatis centang checklist yang sesuai dengan dokumen PDF yang diunggah
-			if (panel === "magang") {
-				const magangDocFieldMap: Record<
-					string,
-					Partial<typeof internshipData.$inferInsert>
-				> = {
-					pas_foto: { praPasporPasFoto: true },
-					ktm: { praPasporKtm: true },
-					ktp: { praPasporKtp: true },
-					kk: { praPasporKk: true },
-					akta_kelahiran: { praPasporAktaKelahiran: true },
-					surat_izin_ortu: { praPasporSuratIzinOrtu: true },
-					sl21: { praPasporSl21: true },
-					gap_year: { praPasporGapYear: true },
-					los: { praPasporSkma: true, praPasporLos: true },
-					skma: { praPasporSkma: true, praPasporLos: true },
-					rekomendasi_disdik: { praPasporRekomendasiDisdik: true },
-					ijazah: { praPasporIjazah: true },
-					khs: { praPasporKhs: true },
-					krs: { praPasporKrs: true },
-					transkrip: { praPasporTranskrip: true },
-					passport: { passportReady: true },
-					interview: { interviewReady: true },
-					mou: { mouReady: true, moaReady: true },
-					loa: { loaConfirmed: true },
-					contract: { contractReady: true },
-					suhan: { suhanReady: true },
-					mcu: { mcuReady: true },
-					visa: { visaReady: true },
-					ticket: { ticketReady: true },
-					dokumentasi_keberangkatan: { dokumentasiReady: true },
-					mitra_agen: { agenReady: true },
-					asuransi_btn_bpjs: { asuransiBtnBpjsReady: true },
-					asuransi_penempatan: { asuransiPenempatanReady: true },
-					surat_keterangan_ahli_waris: { ahliWarisReady: true },
-					sertifikasi_bahasa: { languageCertReady: true },
-				};
-
+			if (panel === "magang" && !studentUploader) {
 				const internshipUpdate: Partial<typeof internshipData.$inferInsert> = {
 					...(magangDocFieldMap[documentKey] ?? {}),
 				};
@@ -897,91 +943,4 @@ export const documentsRoutes = new Elysia()
 
 		return { success: true, message: "Dokumen berhasil dihapus" };
 	})
-	.patch(
-		"/:id/final-decision/director-approval",
-		async ({ params, body, set, user }: any) => {
-			if (user?.role !== "superadmin") {
-				set.status = 403;
-				return { success: false, message: "Forbidden" };
-			}
-			const studentId = parseInt(params.id, 10);
-
-			// Verify final decision row exists
-			let row = await db.query.finalDecision.findFirst({
-				where: eq(finalDecision.studentId, studentId),
-			});
-
-			if (!row) {
-				// Initialize it if it doesn't exist
-				await db.insert(finalDecision).values({ studentId });
-				row = await db.query.finalDecision.findFirst({
-					where: eq(finalDecision.studentId, studentId),
-				});
-			}
-
-			const student = await db.query.students.findFirst({
-				where: eq(students.id, studentId),
-			});
-
-			// Validate if eligible (needs to be layak_berangkat AND overallStatus AMAN)
-			if (body.isApproved) {
-				if (row?.evaluatorDecision !== "layak_berangkat") {
-					set.status = 400;
-					return {
-						success: false,
-						message:
-							"Mahasiswa belum dinyatakan layak berangkat oleh Evaluator",
-					};
-				}
-				if (student?.overallStatus !== "AMAN") {
-					set.status = 400;
-					return {
-						success: false,
-						message:
-							"Masih ada persyaratan divisi yang belum disetujui (TIDAK AMAN/PERLU PERHATIAN).",
-					};
-				}
-			}
-
-			const departureDate = body.departureDate
-				? new Date(body.departureDate)
-				: row?.departureDate;
-
-			await db
-				.update(finalDecision)
-				.set({
-					isApprovedByDirector: body.isApproved,
-					departureDate: departureDate,
-					notes: body.notes !== undefined ? body.notes : row?.notes,
-					skDocumentUrl:
-						body.skDocumentUrl !== undefined
-							? body.skDocumentUrl
-							: row?.skDocumentUrl,
-					updatedAt: new Date(),
-				})
-				.where(eq(finalDecision.studentId, studentId));
-
-			await db.insert(auditLogs).values({
-				entity: "student",
-				entityId: studentId,
-				userId: user.id,
-				action: body.isApproved
-					? "director_approval_granted"
-					: "director_approval_revoked",
-				details: body,
-			});
-
-			return {
-				success: true,
-				message: "Persetujuan direktur berhasil diperbarui",
-			};
-		},
-		{
-			body: t.Object({
-				isApproved: t.Boolean(),
-				departureDate: t.Optional(t.String()),
-				notes: t.Optional(t.String()),
-				skDocumentUrl: t.Optional(t.Union([t.String(), t.Null()])),
-			}),
-		},
-	);
+	.use(directorApprovalRoutes);

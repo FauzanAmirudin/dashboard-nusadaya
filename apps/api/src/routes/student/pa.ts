@@ -36,6 +36,7 @@ import {
 	vocabLogs,
 	weeklyEvents,
 } from "../../db/schema";
+import { beforeAccRevoke } from "../../lib/acc-revoke";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
 import { hasRole } from "../../lib/permissions";
 import { requireRole } from "../../middleware/rbac";
@@ -740,12 +741,22 @@ export const paRoutes = new Elysia()
 
 		return { success: true };
 	})
-	.delete("/:id/pa/acc", async ({ params, set, user }: any) => {
+	.delete("/:id/pa/acc", async ({ params, set, user, query }: any) => {
 		if (!hasRole(user, "pa", "superadmin")) {
 			set.status = 403;
 			return { success: false, message: "Forbidden" };
 		}
 		const id = Number(params.id);
+		const revoked = await beforeAccRevoke({
+			studentId: id,
+			panel: "pa",
+			user,
+			reason: (query?.alasan ?? "") as string,
+		});
+		if (revoked) {
+			set.status = revoked.status;
+			return { success: false, message: revoked.message };
+		}
 		const pa = await db.query.paData.findFirst({
 			where: eq(paData.studentId, id),
 		});

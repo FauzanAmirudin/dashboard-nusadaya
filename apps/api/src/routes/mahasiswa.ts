@@ -49,6 +49,17 @@ import {
 } from "../lib/magang-sync";
 import { PMB_REQUIRED_DOC_FIELDS } from "../lib/pmb-acc-requirements";
 import { GradeCalculationService } from "../modules/academic/grade-calculation.service";
+import {
+	getStudentKrsView,
+	KrsError,
+	saveStudentKrsSelection,
+	submitStudentKrs,
+} from "../modules/academic/krs.service";
+import {
+	listOwnRequests,
+	StatusRequestError,
+	submitStudentRequest,
+} from "../modules/academic/student-status.service";
 import { fileService } from "../modules/file/service/file.service";
 import { invalidateCrmCaches } from "./student/crm";
 
@@ -325,11 +336,19 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 			profile = await jwt.verify(auth.value as string);
 		}
 
-		if (profile?.role !== "mahasiswa") {
+		// Sandi awal wajib diganti dulu sebelum menu mahasiswa bisa dipakai (AKD-017)
+		if (profile?.role !== "mahasiswa" || profile?.mustChangePassword) {
 			return { user: null };
 		}
 
-		return { user: profile as { id: number; username: string; role: string } };
+		return {
+			user: profile as {
+				id: number;
+				username: string;
+				role: string;
+				mustChangePassword?: boolean;
+			},
+		};
 	})
 	.get("/me", async ({ user, set }: any) => {
 		if (!user) {
@@ -809,6 +828,11 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 				documentsComplete: pmb?.documentsComplete ?? false,
 				dataInputted: pmb?.dataInputted ?? false,
 				initialFollowUp: pmb?.initialFollowUp ?? false,
+				pasFoto: pmb?.pasFoto ?? false,
+				pasFotoMerah: pmb?.pasFotoMerah ?? false,
+				pasFotoPutih: pmb?.pasFotoPutih ?? false,
+				pasFotoBadan: pmb?.pasFotoBadan ?? false,
+				pasFotoSenyum: pmb?.pasFotoSenyum ?? false,
 				isGapYear: pmb?.isGapYear ?? false,
 				notes: pmb?.notes ?? null,
 
@@ -1143,7 +1167,6 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 			// Sinkronisasi otomatis nilai & mata kuliah terkini dari database
 			await GradeCalculationService.calculateStudentGrades(
 				studentData.id,
-				1,
 			).catch(() => {});
 
 			const [academic, documents, overseasChecklist, grades, assessment] =
@@ -2219,4 +2242,121 @@ export const mahasiswaRouter = new Elysia({ prefix: "/mahasiswa" })
 				message: "Kegiatan Tri Dharma berhasil dihapus",
 			};
 		},
-	);
+	)
+
+	// ─────────────────────────────────────────────────────────────────────
+	// KRS SAYA (AKD-062 s.d. AKD-072) — prototipe alur akademik Bab 05–07
+	// ─────────────────────────────────────────────────────────────────────
+	.get("/krs", async ({ user, set }: any) => {
+		const studentId = await resolveOwnStudentId(user);
+		if (!studentId) {
+			set.status = 401;
+			return { success: false, message: "Unauthorized" };
+		}
+		try {
+			return { success: true, data: await getStudentKrsView(studentId) };
+		} catch (err) {
+			return krsErrorResponse(err, set);
+		}
+	})
+	.put(
+		"/krs",
+		async ({ user, body, set }: any) => {
+			const studentId = await resolveOwnStudentId(user);
+			if (!studentId) {
+				set.status = 401;
+				return { success: false, message: "Unauthorized" };
+			}
+			try {
+				const data = await saveStudentKrsSelection(studentId, body.courseIds);
+				return { success: true, data };
+			} catch (err) {
+				return krsErrorResponse(err, set);
+			}
+		},
+		{ body: t.Object({ courseIds: t.Array(t.Number()) }) },
+	)
+	// Cuti, aktif kembali & mengundurkan diri (AKD-181, 186, 193)
+	.get("/status-requests", async ({ user, set }: any) => {
+		const studentId = await resolveOwnStudentId(user);
+		if (!studentId) {
+			set.status = 401;
+			return { success: false, message: "Unauthorized" };
+		}
+		return { success: true, data: await listOwnRequests(studentId) };
+	})
+	.post(
+		"/status-requests",
+		async ({ user, body, set }: any) => {
+			const studentId = await resolveOwnStudentId(user);
+			if (!studentId) {
+				set.status = 401;
+				return { success: false, message: "Unauthorized" };
+			}
+			try {
+				const data = await submitStudentRequest({
+					studentId,
+					actorId: user.id,
+					...body,
+				});
+				return { success: true, data };
+			} catch (err) {
+				if (err instanceof StatusRequestError) {
+					set.status = err.status;
+					return { success: false, message: err.message };
+				}
+				throw err;
+			}
+		},
+		{
+			body: t.Object({
+				type: t.Union([
+					t.Literal("cuti"),
+					t.Literal("aktif_kembali"),
+					t.Literal("mengundurkan_diri"),
+				]),
+				reason: t.String({ minLength: 1 }),
+				semesters: t.Optional(t.Number({ minimum: 1, maximum: 2 })),
+				parentConsent: t.Optional(t.String()),
+			}),
+		},
+	)
+	.post("/krs/submit", async ({ user, set }: any) => {
+		const studentId = await resolveOwnStudentId(user);
+		if (!studentId) {
+			set.status = 401;
+			return { success: false, message: "Unauthorized" };
+		}
+		try {
+			const data = await submitStudentKrs(studentId);
+			await cacheInvalidatePattern("cache:mahasiswa:*");
+			return { success: true, data };
+		} catch (err) {
+			return krsErrorResponse(err, set);
+		}
+	});
+
+async function resolveOwnStudentId(
+	user: { id: number } | null | undefined,
+): Promise<number | null> {
+	if (!user) return null;
+	const own = await db.query.students.findFirst({
+		where: eq(students.studentUserId, user.id),
+		columns: { id: true },
+	});
+	return own?.id ?? null;
+}
+
+function krsErrorResponse(err: unknown, set: { status?: number | string }) {
+	if (err instanceof KrsError) {
+		set.status = err.status;
+		return {
+			success: false,
+			...(err.code ? { code: err.code } : {}),
+			message: err.message,
+		};
+	}
+	console.error("[KRS] Error:", err);
+	set.status = 500;
+	return { success: false, message: "Terjadi kesalahan pada KRS" };
+}

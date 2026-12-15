@@ -42,6 +42,7 @@ import {
 	vocabLogs,
 	weeklyEvents,
 } from "../../db/schema";
+import { getAcademicAccRequirementsBulk } from "../../lib/academic-acc-requirements";
 import {
 	CACHE_TTL_DETAIL,
 	CACHE_TTL_STUDENT_LIST,
@@ -51,6 +52,12 @@ import {
 	cacheInvalidatePattern,
 	cacheSet,
 } from "../../lib/cache";
+import {
+	academicYearFromCohort,
+	cohortFromStartYear,
+	isValidAcademicYear,
+	startYearFromCohort,
+} from "../../lib/cohort";
 import { normalizeEmergencyContacts } from "../../lib/emergency-contacts";
 import { autoIssueStudentNim } from "../../lib/nim-helper";
 import { getValidUserId, hasRole } from "../../lib/permissions";
@@ -58,9 +65,18 @@ import { checkWaitingStatusChange } from "../../lib/student-activation";
 import { requireRole } from "../../middleware/rbac";
 import { fileService } from "../../modules/file/service/file.service";
 
+// Pendidikan terakhir wajib jenjang SMA/MA/SMK/Paket C (kosong = tidak diisi).
+const LastEducation = t.Union([
+	t.Literal(""),
+	t.Literal("SMA"),
+	t.Literal("MA"),
+	t.Literal("SMK"),
+	t.Literal("Paket C"),
+]); // sinkron dengan LAST_EDUCATION_OPTIONS (lib/extra-data.ts)
+
 /**
- * Mengubah format tanggal lahir menjadi password default YYYYMMDD.
- * Contoh: "2004-05-12" -> "20040512".
+ * Mengubah format tanggal lahir menjadi password default DDMMYYYY (AKD-014).
+ * Contoh: "2007-01-30" -> "30012007".
  * Jika tanggal lahir kosong atau tidak valid, fallback ke "nusadaya123".
  */
 export function formatBirthDateToPassword(
@@ -73,14 +89,14 @@ export function formatBirthDateToPassword(
 			/^\d{4}-\d{2}-\d{2}/.test(birthDateInput)
 		) {
 			const [year, month, day] = birthDateInput.substring(0, 10).split("-");
-			return `${year}${month}${day}`;
+			return `${day}${month}${year}`;
 		}
 		const d = new Date(birthDateInput);
 		if (Number.isNaN(d.getTime())) return "nusadaya123";
 		const year = d.getFullYear().toString();
 		const month = String(d.getMonth() + 1).padStart(2, "0");
 		const day = String(d.getDate()).padStart(2, "0");
-		return `${year}${month}${day}`;
+		return `${day}${month}${year}`;
 	} catch {
 		return "nusadaya123";
 	}
@@ -133,7 +149,7 @@ export async function createStudentPipeline(body: any, userId: number) {
 		}
 	}
 
-	// 2. Buat User Account untuk Mahasiswa (Default password: YYYYMMDD tanggal lahir)
+	// 2. Buat User Account untuk Mahasiswa (Default password: DDMMYYYY tanggal lahir, wajib diganti saat pertama masuk)
 	const defaultPassword = formatBirthDateToPassword(body.birthDate);
 	const passwordHash = await Bun.password.hash(defaultPassword);
 	const [newUser] = await db
@@ -146,6 +162,7 @@ export async function createStudentPipeline(body: any, userId: number) {
 			email: body.email || null,
 			phone: body.phone || null,
 			profilePhotoUrl: body.profilePhotoUrl || null,
+			mustChangePassword: true,
 		})
 		.returning();
 
@@ -181,7 +198,12 @@ export async function createStudentPipeline(body: any, userId: number) {
 			priorCollege: body.priorCollege || null,
 			graduationYear: body.graduationYear,
 			classType: body.classType,
-			academicYear: body.academicYear,
+			// Tahun ajaran selalu dari angkatan (17 & 18 -> 2026/2027)
+			academicYear: body.cohort
+				? academicYearFromCohort(Number(body.cohort))
+				: isValidAcademicYear(body.academicYear)
+					? body.academicYear
+					: null,
 			batch: body.batch,
 			phone: body.phone,
 			email: body.email,
@@ -509,7 +531,7 @@ export const coreRoutes = new Elysia()
 
 			if (cohort && !Number.isNaN(cohort)) {
 				if (cohort >= 2000) {
-					const derivedCohort = cohort - 2009; // Angkatan 17 = 2026/2027
+					const derivedCohort = cohortFromStartYear(cohort); // tahun -> angkatan (Ganjil)
 					conditions.push(
 						or(
 							eq(students.cohort, cohort),
@@ -518,7 +540,7 @@ export const coreRoutes = new Elysia()
 						)!,
 					);
 				} else {
-					const derivedYear = 2009 + cohort;
+					const derivedYear = startYearFromCohort(cohort);
 					conditions.push(
 						or(
 							eq(students.cohort, cohort),
@@ -719,6 +741,7 @@ export const coreRoutes = new Elysia()
 								gpa: academicData.gpa,
 								creditsCompleted: academicData.creditsCompleted,
 								pddiktiInput: academicData.pddiktiInput,
+								pddiktiStatus: academicData.pddiktiStatus,
 								utsPassed: academicData.utsPassed,
 								uasPassed: academicData.uasPassed,
 								attitudeIndicator: academicData.attitudeIndicator,
@@ -879,9 +902,19 @@ export const coreRoutes = new Elysia()
 				CACHE_TTL_STUDENT_LIST,
 			);
 
+			// AKD-146: 8 syarat ACC Akademik dari satu aturan, dihitung di luar
+			// cache agar selalu terbaru (KRS, nilai & ACC PA berubah di jalur lain)
+			const accMap = await getAcademicAccRequirementsBulk(
+				responsePayload.data.map((r: any) => r.student.id),
+			);
+			const dataWithAcc = responsePayload.data.map((r: any) => ({
+				...r,
+				accRequirements: accMap.get(r.student.id) ?? null,
+			}));
+
 			return {
 				success: true,
-				data: responsePayload.data,
+				data: dataWithAcc,
 				meta: responsePayload.meta,
 			};
 		},
@@ -950,7 +983,7 @@ export const coreRoutes = new Elysia()
 				schoolOrigin: t.Optional(t.String()),
 				schoolAddress: t.Optional(t.String()),
 				schoolMajor: t.Optional(t.String()),
-				lastEducation: t.Optional(t.String()),
+				lastEducation: t.Optional(LastEducation),
 				priorCollege: t.Optional(t.String()),
 				graduationYear: t.Optional(t.Number()),
 				program: t.String(),
@@ -1095,7 +1128,10 @@ export const coreRoutes = new Elysia()
 						: {}),
 					graduationYear: body.graduationYear,
 					classType: body.classType,
-					academicYear: body.academicYear,
+					// Tahun ajaran mengikuti angkatan; tanpa angkatan di body, nilai lama dipertahankan
+					...(body.cohort !== undefined && body.cohort !== null
+						? { academicYear: academicYearFromCohort(Number(body.cohort)) }
+						: {}),
 					batch: body.batch,
 					phone: body.phone,
 					email: body.email,
@@ -1259,7 +1295,7 @@ export const coreRoutes = new Elysia()
 				schoolOrigin: t.Optional(t.String()),
 				schoolAddress: t.Optional(t.String()),
 				schoolMajor: t.Optional(t.String()),
-				lastEducation: t.Optional(t.String()),
+				lastEducation: t.Optional(LastEducation),
 				priorCollege: t.Optional(t.String()),
 				graduationYear: t.Optional(t.Number()),
 				program: t.String(),
@@ -1523,7 +1559,7 @@ export const coreRoutes = new Elysia()
 			return { success: false, message: "Mahasiswa sudah memiliki akun" };
 		}
 
-		// Generate account (Default password: YYYYMMDD tanggal lahir)
+		// Generate account (Default password: DDMMYYYY tanggal lahir, wajib diganti saat pertama masuk)
 		const defaultPassword = formatBirthDateToPassword(studentData.birthDate);
 		const passwordHash = await Bun.password.hash(defaultPassword);
 
@@ -1535,6 +1571,7 @@ export const coreRoutes = new Elysia()
 				passwordHash,
 				fullName: studentData.name,
 				role: "mahasiswa",
+				mustChangePassword: true,
 			})
 			.returning();
 

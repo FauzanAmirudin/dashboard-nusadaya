@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { jwt } from "@elysiajs/jwt";
 import { eq } from "drizzle-orm";
+import { Elysia } from "elysia";
 import { app } from "../src";
 import { db } from "../src/db";
 import {
@@ -8,6 +10,7 @@ import {
 	financeSemesters,
 	students,
 } from "../src/db/schema";
+import { JWT_SECRET } from "../src/middleware/auth";
 
 describe("FIN-02 E2E Simulation & Cross-Module Verification", () => {
 	it("TC-FIN02-SIM-01: Partition setup, monthly installment, separate Kontrak vs Suhan, & 4-termin sync", async () => {
@@ -140,9 +143,19 @@ describe("FIN-02 E2E Simulation & Cross-Module Verification", () => {
 		expect(fin?.mandiriKeberangkatanStatus).toBe(true);
 
 		// 5. Test GET /students/11/finance endpoint returns all updated fields
+		// Jalur /students wajib login (AKD-020)
+		const signer = new Elysia()
+			.use(jwt({ name: "jwt", secret: JWT_SECRET }))
+			.get("/sign", ({ jwt }: any) =>
+				jwt.sign({ id: 999, username: "superadmin", role: "superadmin" }),
+			);
+		const token = await (
+			await signer.handle(new Request("http://localhost/sign"))
+		).text();
 		const getRes = await app.handle(
 			new Request("http://localhost:3001/students/11/finance", {
 				method: "GET",
+				headers: { Authorization: `Bearer ${token}` },
 			}),
 		);
 		expect(getRes.status).toBe(200);

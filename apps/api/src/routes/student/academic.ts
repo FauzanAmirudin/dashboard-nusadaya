@@ -38,14 +38,40 @@ import {
 	vocabLogs,
 	weeklyEvents,
 } from "../../db/schema";
+import {
+	getAcademicAccRequirements,
+	getAcademicAccRequirementsBulk,
+} from "../../lib/academic-acc-requirements";
+import { beforeAccRevoke } from "../../lib/acc-revoke";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
 import { recalculateInternshipStatus } from "../../lib/magang-sync";
 import { hasRole } from "../../lib/permissions";
 import { requireRole } from "../../middleware/rbac";
+import { listCompletedSemesters } from "../../modules/academic/completed-semesters";
 import { GradeCalculationService } from "../../modules/academic/grade-calculation.service";
 import { fileService } from "../../modules/file/service/file.service";
 
 export const academicRoutes = new Elysia()
+	// AKD-143: 8 syarat ACC Akademik untuk satu mahasiswa
+	.get("/:id/academic/acc-requirements", async ({ params, set }) => {
+		const data = await getAcademicAccRequirements(Number(params.id));
+		if (!data) {
+			set.status = 404;
+			return { success: false, message: "Mahasiswa tidak ditemukan" };
+		}
+		return { success: true, data };
+	})
+	// AKD-146: syarat ACC Akademik banyak mahasiswa sekaligus (untuk tabel)
+	.post(
+		"/acc-requirements/batch",
+		async ({ body }) => {
+			const map = await getAcademicAccRequirementsBulk(
+				body.studentIds.slice(0, 500),
+			);
+			return { success: true, data: Object.fromEntries(map) };
+		},
+		{ body: t.Object({ studentIds: t.Array(t.Number()) }) },
+	)
 	.get("/:id/academic", async ({ params }) => {
 		const id = Number(params.id);
 		const academic = await db.query.academicData.findFirst({
@@ -139,6 +165,17 @@ export const academicRoutes = new Elysia()
 				updatedAt: new Date(),
 			};
 
+			// Centang lama "Terdaftar PDDIKTI" tetap sinkron dengan status PDDIKTI (AKD-035)
+			if ("pddiktiInput" in updates) {
+				if (updates.pddiktiInput) {
+					cleanUpdates.pddiktiStatus = "terdaftar";
+					cleanUpdates.pddiktiReported = true;
+				} else if (current?.pddiktiStatus === "terdaftar") {
+					cleanUpdates.pddiktiStatus = "menunggu";
+					cleanUpdates.pddiktiReported = false;
+				}
+			}
+
 			if (merged.isAcc && checked < totalRequired) {
 				cleanUpdates.isAcc = false;
 				cleanUpdates.accAt = null;
@@ -183,23 +220,15 @@ export const academicRoutes = new Elysia()
 			return { success: false, message: "Forbidden" };
 		}
 
-		const current = await db.query.academicData.findFirst({
-			where: eq(academicData.studentId, id),
-		});
-
-		if (
-			!current?.pddiktiInput ||
-			!current?.utsPassed ||
-			!current?.uasPassed ||
-			!current?.attitudeIndicator ||
-			!current?.assignmentsCompleted ||
-			!current?.academicCommunication
-		) {
+		// AKD-143/145: satu aturan 8 syarat ACC Akademik (sama dengan semua halaman)
+		const requirements = await getAcademicAccRequirements(id);
+		if (!requirements?.allMet) {
 			set.status = 400;
 			return {
 				success: false,
-				message:
-					"Semua checklist indikator akademik harus selesai sebelum melakukan ACC.",
+				code: "ACC_REQUIREMENTS_NOT_MET",
+				message: `Syarat ACC Akademik belum lengkap: ${(requirements?.missing || ["data mahasiswa tidak ditemukan"]).join(", ")}.`,
+				missing: requirements?.missing ?? [],
 			};
 		}
 
@@ -230,6 +259,16 @@ export const academicRoutes = new Elysia()
 			return { success: false, message: "Forbidden" };
 		}
 		const id = Number(params.id);
+		const revoked = await beforeAccRevoke({
+			studentId: id,
+			panel: "akademik",
+			user,
+			reason: ((context as any).query?.alasan ?? "") as string,
+		});
+		if (revoked) {
+			set.status = revoked.status;
+			return { success: false, message: revoked.message };
+		}
 
 		const current = await db.query.academicData.findFirst({
 			where: eq(academicData.studentId, id),
@@ -477,21 +516,48 @@ export const academicRoutes = new Elysia()
 				};
 			}
 
-			const cleanUpdates: Record<string, any> = {
-				...updates,
-				updatedAt: new Date(),
-			};
+			// AKD-161: nilai semester yang sudah dikunci tidak bisa diubah
+			if (current.isLocked) {
+				set.status = 403;
+				return {
+					success: false,
+					code: "GRADE_LOCKED",
+					message:
+						"Nilai semester ini sudah terkunci. Minta Bagian Akademik membuka kunci sementara.",
+				};
+			}
 
-			// If attendancePresent and totalMeetings are updated, calculate attendanceRate
+			// Hanya komponen nilai mentah yang boleh diubah dari sini; huruf, IPS
+			// & IPK dihitung ulang oleh satu mesin nilai (AKD-121).
+			const EDITABLE = [
+				"theoryScore",
+				"practicalScore",
+				"utsScore",
+				"uasScore",
+				"kwuScore",
+				"hasKwu",
+				"attitudeNote",
+				"attendancePresent",
+				"notes",
+				"remedialScore",
+				"lecturerSemesterNote",
+			];
+			const cleanUpdates: Record<string, unknown> = { updatedAt: new Date() };
+			for (const key of EDITABLE) {
+				if (key in updates) cleanUpdates[key] = updates[key];
+			}
+			// Remedial hanya untuk C-, D, E (AKD-125)
 			if (
-				cleanUpdates.attendancePresent !== undefined ||
-				cleanUpdates.totalMeetings !== undefined
+				"remedialScore" in cleanUpdates &&
+				cleanUpdates.remedialScore !== null &&
+				!["C-", "D", "E"].includes(current.grade || "")
 			) {
-				const present =
-					cleanUpdates.attendancePresent ?? current.attendancePresent ?? 0;
-				const total = cleanUpdates.totalMeetings ?? current.totalMeetings ?? 16;
-				cleanUpdates.attendanceRate =
-					total > 0 ? Math.round((present / total) * 100) : 0;
+				set.status = 400;
+				return {
+					success: false,
+					message:
+						"Nilai remedial hanya untuk mata kuliah dengan nilai C-, D, atau E.",
+				};
 			}
 
 			await db
@@ -499,94 +565,10 @@ export const academicRoutes = new Elysia()
 				.set(cleanUpdates)
 				.where(eq(courseGrades.id, courseId));
 
-			// Recalculate status and calculated grade per MK
-			const updated = await db.query.courseGrades.findFirst({
-				where: eq(courseGrades.id, courseId),
-			});
-			if (updated) {
-				let status: "AMAN" | "PERLU_PERHATIAN" | "TIDAK_AMAN" = "TIDAK_AMAN";
-				const att = updated.attendanceRate || 0;
-				const attitude = updated.attitudeNote || "Buruk";
-
-				// Vocation Grade Calculation
-				const practical = updated.practicalScore || 0;
-				const theory = updated.theoryScore || 0;
-				const kwu = updated.kwuScore || 0;
-
-				// Calculate final grade (100 scale)
-				// If no KWU, move the 15% weight to theory
-				let calculatedGrade = 0;
-				if (updated.hasKwu) {
-					calculatedGrade =
-						practical * 0.5 + theory * 0.2 + kwu * 0.15 + att * 0.15;
-				} else {
-					calculatedGrade = practical * 0.5 + theory * 0.35 + att * 0.15;
-				}
-
-				// Convert to letter grade
-				let letterGrade = "E";
-				if (calculatedGrade >= 85) letterGrade = "A";
-				else if (calculatedGrade >= 80) letterGrade = "A-";
-				else if (calculatedGrade >= 75) letterGrade = "B+";
-				else if (calculatedGrade >= 70) letterGrade = "B";
-				else if (calculatedGrade >= 65) letterGrade = "B-";
-				else if (calculatedGrade >= 60) letterGrade = "C+";
-				else if (calculatedGrade >= 55) letterGrade = "C";
-				else if (calculatedGrade >= 40) letterGrade = "D";
-
-				// Status logic from UI Plan v4.0
-				const isAmanGrade = ["A", "A-", "B+", "B"].includes(letterGrade);
-				const isPerhatianGrade = ["B-", "C+", "C"].includes(letterGrade);
-
-				// New threshold: 90%
-				if (att >= 90 && isAmanGrade && attitude === "Baik") {
-					status = "AMAN";
-				} else if (att >= 90 && isPerhatianGrade) {
-					status = "PERLU_PERHATIAN";
-				}
-				// If att < 90, it auto locks and is TIDAK_AMAN
-
-				await db
-					.update(courseGrades)
-					.set({ status, grade: letterGrade })
-					.where(eq(courseGrades.id, courseId));
-			}
-
-			// Recalculate GPA and sync to academic_data
-			const allGrades = await db.query.courseGrades.findMany({
-				where: eq(courseGrades.studentId, id),
-			});
-
-			const gradePoints: Record<string, number> = {
-				A: 400,
-				"A-": 370,
-				"B+": 330,
-				B: 300,
-				"B-": 270,
-				"C+": 230,
-				C: 200,
-				D: 100,
-				E: 0,
-			};
-
-			const totalPoints = allGrades.reduce(
-				(sum, g) => sum + (gradePoints[g.grade || "E"] || 0),
-				0,
+			await GradeCalculationService.calculateStudentGrades(
+				id,
+				current.semester ?? undefined,
 			);
-			const gpaScaled =
-				allGrades.length > 0 ? Math.round(totalPoints / allGrades.length) : 0;
-
-			const existingAcad = await db.query.academicData.findFirst({
-				where: eq(academicData.studentId, id),
-			});
-			if (existingAcad) {
-				await db
-					.update(academicData)
-					.set({ gpa: gpaScaled })
-					.where(eq(academicData.studentId, id));
-			} else {
-				await db.insert(academicData).values({ studentId: id, gpa: gpaScaled });
-			}
 
 			return { success: true };
 		},
@@ -986,6 +968,12 @@ export const academicRoutes = new Elysia()
 		},
 	)
 
+	// Semester yang tampil di tab Nilai: KRS sudah diambil & nilai lengkap
+	.get("/:id/academic/semesters", async ({ params }) => {
+		const data = await listCompletedSemesters(Number(params.id));
+		return { success: true, data };
+	})
+
 	// AKD-06: 1. Detail KHS & Rincian Komponen Nilai Otomatis
 	.get("/:id/academic/khs", async ({ params, query, set }) => {
 		try {
@@ -1136,6 +1124,11 @@ export const academicRoutes = new Elysia()
 		"/:id/academic/pddikti-report",
 		async (context) => {
 			const { params, body, set } = context;
+			const user = (context as any).user;
+			if (!hasRole(user, "akademik")) {
+				set.status = 403;
+				return { success: false, message: "Forbidden" };
+			}
 			try {
 				const id = Number(params.id);
 				const { regNo, isReported = true } = (body as any) || {};
@@ -1146,6 +1139,7 @@ export const academicRoutes = new Elysia()
 						pddiktiInput: isReported,
 						pddiktiReported: isReported,
 						pddiktiReportedAt: isReported ? new Date() : null,
+						pddiktiStatus: isReported ? "terdaftar" : "belum_diajukan",
 						pddiktiRegNo: regNo || null,
 						updatedAt: new Date(),
 					})
@@ -1178,5 +1172,76 @@ export const academicRoutes = new Elysia()
 					regNo: t.Optional(t.String()),
 				}),
 			),
+		},
+	)
+
+	// AKD-035/036: Catat status pendataan PDDIKTI secara manual oleh Akademik.
+	// Alur: belum_diajukan → menunggu → terdaftar | ditolak → (perbaiki) menunggu
+	.post(
+		"/:id/academic/pddikti-status",
+		async (context) => {
+			const { params, body, set } = context;
+			const user = (context as any).user;
+			if (!hasRole(user, "akademik")) {
+				set.status = 403;
+				return { success: false, message: "Forbidden" };
+			}
+			const id = Number(params.id);
+			const { status, note, regNo } = body;
+			if (status === "ditolak" && !note?.trim()) {
+				set.status = 400;
+				return {
+					success: false,
+					message: "Tulis alasan penolakan PDDIKTI agar data bisa diperbaiki.",
+				};
+			}
+			const current = await db.query.academicData.findFirst({
+				where: eq(academicData.studentId, id),
+				columns: { id: true },
+			});
+			if (!current) {
+				set.status = 404;
+				return { success: false, message: "Data akademik tidak ditemukan" };
+			}
+			const isRegistered = status === "terdaftar";
+			await db
+				.update(academicData)
+				.set({
+					pddiktiStatus: status,
+					pddiktiInput: isRegistered,
+					pddiktiReported: isRegistered,
+					pddiktiReportedAt: isRegistered ? new Date() : null,
+					...(status === "menunggu" ? { pddiktiSubmittedAt: new Date() } : {}),
+					pddiktiRejectionNote: status === "ditolak" ? note!.trim() : null,
+					...(regNo !== undefined ? { pddiktiRegNo: regNo || null } : {}),
+					updatedAt: new Date(),
+				})
+				.where(eq(academicData.studentId, id));
+
+			await db.insert(auditLogs).values({
+				userId: user.id,
+				action: "PDDIKTI_STATUS_CHANGED",
+				entity: "academic_data",
+				entityId: id,
+				details: { status, note: note || null },
+			});
+			await Promise.all([
+				cacheDel(`cache:student:${id}`),
+				cacheInvalidatePattern("cache:students:list:*"),
+				cacheInvalidatePattern("cache:mahasiswa:*"),
+			]);
+			return { success: true, message: "Status PDDIKTI diperbarui" };
+		},
+		{
+			body: t.Object({
+				status: t.Union([
+					t.Literal("belum_diajukan"),
+					t.Literal("menunggu"),
+					t.Literal("terdaftar"),
+					t.Literal("ditolak"),
+				]),
+				note: t.Optional(t.String()),
+				regNo: t.Optional(t.String()),
+			}),
 		},
 	);

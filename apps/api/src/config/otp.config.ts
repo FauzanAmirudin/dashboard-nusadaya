@@ -40,6 +40,14 @@ export const OTP_CONFIG = {
 		return process.env.OTP_LOGIN_ENABLED !== "false";
 	},
 
+	// Mode percobaan: kode OTP ikut di respons API. Selalu mati di produksi.
+	get TRIAL_MODE(): boolean {
+		return (
+			process.env.NODE_ENV !== "production" &&
+			process.env.OTP_TRIAL_MODE === "true"
+		);
+	},
+
 	// Secret key untuk HMAC hashing OTP (bukan plain SHA256)
 	get HMAC_SECRET(): string {
 		const secret = process.env.OTP_HMAC_SECRET;

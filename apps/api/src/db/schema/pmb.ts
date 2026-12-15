@@ -26,7 +26,11 @@ export const pmbData = pgTable(
 		documentsComplete: boolean("documents_complete").default(false),
 		dataInputted: boolean("data_inputted").default(false),
 		initialFollowUp: boolean("initial_follow_up").default(false),
-		pasFoto: boolean("pas_foto").default(false),
+		pasFoto: boolean("pas_foto").default(false), // agregat: true bila 4 jenis di bawah lengkap
+		pasFotoMerah: boolean("pas_foto_merah").default(false),
+		pasFotoPutih: boolean("pas_foto_putih").default(false),
+		pasFotoBadan: boolean("pas_foto_badan").default(false),
+		pasFotoSenyum: boolean("pas_foto_senyum").default(false),
 		isGapYear: boolean("is_gap_year").default(false),
 		notes: text("notes"),
 		isAcc: boolean("is_acc").default(false),
@@ -148,6 +152,9 @@ export const pmbDocuments = pgTable(
 		isVerified: boolean("is_verified").default(false),
 		verifiedAt: timestamp("verified_at"),
 		verifiedBy: integer("verified_by").references(() => users.id),
+		rejectNote: text("reject_note"),
+		rejectedAt: timestamp("rejected_at"),
+		rejectedBy: integer("rejected_by").references(() => users.id),
 	},
 	(t) => [index("idx_pmb_documents_student_id").on(t.studentId)],
 );
@@ -318,3 +325,11 @@ export const pmbFormResponses = pgTable(
 	},
 	(t) => [index("idx_pmb_form_responses_student_id").on(t.studentId)],
 );
+
+// Gambar contoh pas foto yang bisa diganti Akademik (tanpa baris = pakai gambar bawaan di web).
+export const pasFotoExamples = pgTable("pas_foto_examples", {
+	typeKey: text("type_key").primaryKey(), // lihat PAS_FOTO_TYPES di lib/pas-foto.ts
+	fileId: text("file_id").notNull(),
+	updatedBy: integer("updated_by").references(() => users.id),
+	updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});

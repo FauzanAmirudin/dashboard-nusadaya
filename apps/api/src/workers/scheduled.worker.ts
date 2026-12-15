@@ -3,6 +3,10 @@ import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { users } from "../db/schema";
 import { archiveOverdueWaitingStudents } from "../lib/waiting-list";
+import {
+	fillAbsentForEndedClasses,
+	fillAbsentForEndedDuties,
+} from "../modules/attendance/auto-absent.service";
 import { backupService } from "../modules/backup/service/backup.service";
 import { retentionService } from "../modules/backup/service/retention.service";
 import { runFileCleanup } from "./file.worker";
@@ -123,6 +127,24 @@ export function startScheduledWorker(): void {
 	};
 	setTimeout(runOverdueArchive, 45 * 1000);
 	setInterval(runOverdueArchive, 6 * 60 * 60 * 1000);
+
+	// 3b. Kuliah selesai: peserta yang belum mengisi dicatat "Tanpa Keterangan".
+	// Matikan dengan AUTO_ABSENT_KULIAH=off.
+	if (process.env.AUTO_ABSENT_KULIAH !== "off") {
+		const runAutoAbsent = async () => {
+			try {
+				const kuliah = await fillAbsentForEndedClasses();
+				const piket = await fillAbsentForEndedDuties();
+				const filled = kuliah.filled + piket.filled;
+				if (filled > 0)
+					console.log(`[ScheduledWorker] Tanpa Keterangan otomatis: ${filled}`);
+			} catch (err) {
+				console.error("[ScheduledWorker] Auto absent failed:", err);
+			}
+		};
+		setTimeout(runAutoAbsent, 60 * 1000);
+		setInterval(runAutoAbsent, 10 * 60 * 1000);
+	}
 
 	// 4. Initial Retention Cleanup — jalan 30 detik setelah server nyala
 	setTimeout(() => {

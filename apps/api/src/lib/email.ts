@@ -312,3 +312,111 @@ PENTING: Jika Anda tidak melakukan perubahan ini, akun Anda mungkin dalam bahaya
 		};
 	}
 }
+
+export interface SendPasswordResetEmailParams {
+	to: string;
+	name: string;
+	resetUrl: string;
+	expiresInMinutes: number;
+	requestIp?: string;
+	userAgent?: string;
+}
+
+/**
+ * Kirim tautan "lupa kata sandi". Di lokal tautan dicetak ke terminal (seperti OTP).
+ */
+export async function sendPasswordResetEmail({
+	to,
+	name,
+	resetUrl,
+	expiresInMinutes,
+	requestIp,
+}: SendPasswordResetEmailParams): Promise<{
+	success: boolean;
+	id?: string;
+	error?: string;
+}> {
+	const cleanRecipient = normalizeEmail(to);
+	if (!cleanRecipient) {
+		return { success: false, error: "Alamat email penerima tidak valid" };
+	}
+
+	if (!isProduction) {
+		console.log("\n=======================================================");
+		console.log("🔑 [LOCAL DEV] TAUTAN RESET KATA SANDI NUSADAYA ONEDATA");
+		console.log(`📧 Akun / Email: ${cleanRecipient} (${name})`);
+		console.log(`🔗 Tautan      : ${resetUrl}`);
+		console.log(`⏰ Masa Berlaku: ${expiresInMinutes} menit`);
+		console.log("=======================================================\n");
+		return { success: true, id: `local-dev-reset-${Date.now()}` };
+	}
+
+	if (!resend) {
+		return {
+			success: false,
+			error: "Layanan email belum dikonfigurasi di server.",
+		};
+	}
+
+	const plainText = `Halo ${name},
+
+Kami menerima permintaan untuk membuat kata sandi baru akun Nusadaya OneData Anda.
+
+Buka tautan berikut (berlaku ${expiresInMinutes} menit, sekali pakai):
+${resetUrl}
+
+Jika Anda tidak meminta ini, abaikan email ini. Kata sandi Anda tidak berubah.
+
+© ${new Date().getFullYear()} Nusadaya Academy`;
+
+	const htmlContent = `
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Buat Kata Sandi Baru</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b;">
+  <div style="max-width: 520px; margin: 32px auto; padding: 32px 24px; background-color: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0;">
+    <div style="text-align: center; margin-bottom: 24px;">
+      <h1 style="color: #0517B0; margin: 0; font-size: 20px; font-weight: 800;">NUSADAYA ONEDATA</h1>
+      <p style="color: #64748b; font-size: 13px; margin-top: 4px;">Buat Kata Sandi Baru</p>
+    </div>
+    <div style="border-top: 1px solid #f1f5f9; padding-top: 20px;">
+      <p style="font-size: 15px; color: #334155;">Halo, <strong>${escapeHtml(name)}</strong>,</p>
+      <p style="font-size: 14px; color: #475569; line-height: 1.6;">
+        Kami menerima permintaan untuk membuat kata sandi baru akun Anda. Klik tombol di bawah ini. Tautan berlaku ${expiresInMinutes} menit dan hanya bisa dipakai sekali.
+      </p>
+      <p style="text-align: center; margin: 24px 0;">
+        <a href="${escapeHtml(resetUrl)}" style="display: inline-block; background-color: #0517B0; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 24px; border-radius: 8px;">Buat kata sandi baru</a>
+      </p>
+      <p style="font-size: 12px; color: #64748b; line-height: 1.6; word-break: break-all;">
+        Jika tombol tidak bisa diklik, salin tautan ini ke browser:<br>${escapeHtml(resetUrl)}
+      </p>
+      <p style="font-size: 13px; color: #475569; line-height: 1.6;">
+        Tidak meminta ini? Abaikan email ini. Kata sandi Anda tidak berubah.
+      </p>
+      ${requestIp ? `<p style="font-size: 12px; color: #94a3b8;">Diminta dari IP ${escapeHtml(requestIp)}</p>` : ""}
+    </div>
+  </div>
+</body>
+</html>`;
+
+	try {
+		const sendPromise = resend.emails.send({
+			from: defaultSender,
+			to: [cleanRecipient],
+			subject: "Buat Kata Sandi Baru — Nusadaya OneData",
+			text: plainText,
+			html: htmlContent,
+		});
+		const timeoutPromise = new Promise<{ error: Error }>((_, reject) =>
+			setTimeout(() => reject(new Error("Timeout pengiriman email")), 8000),
+		);
+		const result = (await Promise.race([sendPromise, timeoutPromise])) as any;
+		return { success: !result.error, id: result.data?.id };
+	} catch (err: any) {
+		console.error("[Password Reset Email Error]:", err);
+		return { success: false, error: "Gagal mengirim email reset kata sandi." };
+	}
+}

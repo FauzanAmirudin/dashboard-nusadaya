@@ -63,6 +63,12 @@ export const academicData = pgTable(
 		pddiktiReported: boolean("pddikti_reported").default(false),
 		pddiktiReportedAt: timestamp("pddikti_reported_at"),
 		pddiktiRegNo: text("pddikti_reg_no"),
+		// Status pendataan PDDIKTI dicatat manual oleh Akademik (AKD-035):
+		// "belum_diajukan" | "menunggu" | "terdaftar" | "ditolak".
+		// `pddiktiInput` tetap jadi cerminan "terdaftar" untuk syarat ACC.
+		pddiktiStatus: text("pddikti_status").default("belum_diajukan").notNull(),
+		pddiktiSubmittedAt: timestamp("pddikti_submitted_at"),
+		pddiktiRejectionNote: text("pddikti_rejection_note"),
 
 		isAcc: boolean("is_acc").default(false),
 		accAt: timestamp("acc_at"),
@@ -117,6 +123,9 @@ export const academicDocuments = pgTable(
 		isVerified: boolean("is_verified").default(false),
 		verifiedAt: timestamp("verified_at"),
 		verifiedBy: integer("verified_by").references(() => users.id),
+		rejectNote: text("reject_note"),
+		rejectedAt: timestamp("rejected_at"),
+		rejectedBy: integer("rejected_by").references(() => users.id),
 	},
 	(t) => [index("idx_academic_documents_student_id").on(t.studentId)],
 );
@@ -150,6 +159,11 @@ export const courseGrades = pgTable(
 		),
 		attempt: integer("attempt").default(1).notNull(),
 		isLocked: boolean("is_locked").default(false).notNull(),
+		// AKD-124: catatan evaluasi akhir semester dari dosen (tampil di KHS)
+		lecturerSemesterNote: text("lecturer_semester_note"),
+		// AKD-125–127: nilai remedial untuk C-/D/E (hasil maks C); tetap < C → wajib ulang
+		remedialScore: integer("remedial_score"),
+		mustRepeat: boolean("must_repeat").default(false).notNull(),
 		lockedAt: timestamp("locked_at"),
 		lockedBy: integer("locked_by").references(() => users.id),
 		isPublished: boolean("is_published").default(false),

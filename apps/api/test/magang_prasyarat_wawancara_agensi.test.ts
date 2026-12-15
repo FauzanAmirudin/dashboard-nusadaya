@@ -7,16 +7,20 @@ import { db } from "../src/db";
 import {
 	academicData,
 	academicDocuments,
+	academicTerms,
 	auditLogs,
+	courseEnrollments,
 	courseGrades,
 	files,
 	financeDocuments,
 	internshipData,
 	internshipDocuments,
 	internshipInterviews,
+	paData,
 	pmbData,
 	pmbDocuments,
 	postInternshipDocs,
+	studentSemesterRegistrations,
 	students,
 	users,
 } from "../src/db/schema";
@@ -167,6 +171,13 @@ describe("Panel Magang: prasyarat ACC, wawancara, termin agensi", () => {
 				await db
 					.delete(courseGrades)
 					.where(eq(courseGrades.studentId, studentId));
+				await db
+					.delete(courseEnrollments)
+					.where(eq(courseEnrollments.studentId, studentId));
+				await db
+					.delete(studentSemesterRegistrations)
+					.where(eq(studentSemesterRegistrations.studentId, studentId));
+				await db.delete(paData).where(eq(paData.studentId, studentId));
 				await db
 					.delete(academicDocuments)
 					.where(eq(academicDocuments.studentId, studentId));
@@ -425,6 +436,58 @@ describe("Panel Magang: prasyarat ACC, wawancara, termin agensi", () => {
 				academicCommunication: true,
 			})
 			.onConflictDoNothing();
+
+		// AKD-145: 6 centang lama saja tidak cukup — ACC butuh 8 syarat
+		const rejected = await call("POST", "/academic/acc", superToken);
+		expect(rejected.status).toBe(400);
+
+		// Lengkapi 8 syarat: PDDIKTI, KRS disetujui, kehadiran ≥80%, nilai lulus,
+		// ACC PA, asesmen, sikap & komunikasi (bukan tujuan Taiwan)
+		await db
+			.update(academicData)
+			.set({
+				pddiktiStatus: "terdaftar",
+				attendanceTotal: 10,
+				attendancePresent: 10,
+				assessmentCompleted: true,
+			})
+			.where(eq(academicData.studentId, studentId));
+		await db
+			.insert(paData)
+			.values({ studentId, isAcc: true })
+			.onConflictDoNothing();
+		await db
+			.update(paData)
+			.set({ isAcc: true })
+			.where(eq(paData.studentId, studentId));
+		const anyCourse = await db.query.courses.findFirst();
+		const term = await db.query.academicTerms.findFirst();
+		if (anyCourse && term) {
+			await db
+				.insert(studentSemesterRegistrations)
+				.values({
+					studentId,
+					termId: term.id,
+					semester: 1,
+					krsStatus: "disetujui_pa",
+				})
+				.onConflictDoNothing();
+			await db
+				.insert(courseEnrollments)
+				.values({ courseId: anyCourse.id, studentId, status: "aktif" })
+				.onConflictDoNothing();
+			await db
+				.insert(courseGrades)
+				.values({
+					studentId,
+					courseId: anyCourse.id,
+					courseCode: `${anyCourse.code}-T`,
+					courseName: anyCourse.name,
+					grade: "A",
+					finalScore: 90,
+				})
+				.onConflictDoNothing();
+		}
 
 		const res = await call("POST", "/academic/acc", superToken);
 		expect(res.status).toBe(200);

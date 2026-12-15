@@ -24,6 +24,75 @@ import { cacheDel, cacheFetch, cacheInvalidatePattern } from "../../lib/cache";
 // 1. ACTIVE TERM PROVIDER
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Susunan pertemuan satu mata kuliah (AKD-045): jumlah sesi mengikuti
+ * pengaturan MK, UTS selalu di tengah dan UAS di sesi terakhir.
+ * Contoh: 16 sesi → UTS 8, UAS 16; 30 sesi → UTS 15, UAS 30.
+ */
+export function buildMeetingPlan(meetingCount: number) {
+	const total = Math.max(2, Math.floor(meetingCount) || 16);
+	const utsAt = Math.floor(total / 2);
+	return Array.from({ length: total }).map((_, index) => {
+		const meetingNumber = index + 1;
+		if (meetingNumber === utsAt) {
+			return {
+				meetingNumber,
+				meetingType: "uts" as const,
+				meetingLabel: "Ujian Tengah Semester (UTS)",
+			};
+		}
+		if (meetingNumber === total) {
+			return {
+				meetingNumber,
+				meetingType: "uas" as const,
+				meetingLabel: "Ujian Akhir Semester (UAS)",
+			};
+		}
+		return {
+			meetingNumber,
+			meetingType: "regular" as const,
+			meetingLabel: `Pertemuan ${meetingNumber}`,
+		};
+	});
+}
+
+function addDaysIso(isoDate: string, days: number): string {
+	const d = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`);
+	d.setUTCDate(d.getUTCDate() + days);
+	return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Tiga masa KRS per periode (AKD-040). Bila tidak diisi, dipakai bawaan:
+ * isi 7 hari sejak mulai, pemeriksaan PA 3 hari sesudahnya, perbaikan 3 hari
+ * sesudah pemeriksaan. Semua bisa diubah Akademik per periode.
+ */
+export function computeKrsWindows(input: {
+	krsStartDate?: string | null;
+	krsEndDate?: string | null;
+	krsReviewEndDate?: string | null;
+	krsRevisionEndDate?: string | null;
+}) {
+	const start = input.krsStartDate || null;
+	if (!start) {
+		return {
+			krsStartDate: null,
+			krsEndDate: input.krsEndDate || null,
+			krsReviewEndDate: input.krsReviewEndDate || null,
+			krsRevisionEndDate: input.krsRevisionEndDate || null,
+		};
+	}
+	const end = input.krsEndDate || addDaysIso(start, 6);
+	const reviewEnd = input.krsReviewEndDate || addDaysIso(end, 3);
+	const revisionEnd = input.krsRevisionEndDate || addDaysIso(reviewEnd, 3);
+	return {
+		krsStartDate: start,
+		krsEndDate: end,
+		krsReviewEndDate: reviewEnd,
+		krsRevisionEndDate: revisionEnd,
+	};
+}
+
 export async function getActiveAcademicTerm() {
 	return await cacheFetch(
 		"cache:academic-term:active",
@@ -93,53 +162,10 @@ export async function getStudentCoursesForTerm(
 					),
 		);
 
-	const enrolled = await enrollmentsQuery;
-	if (enrolled.length > 0) {
-		return enrolled;
-	}
-
-	// 2. Fallback untuk data transisi: ambil dari pencocokan angkatan & rombel
-	const [student] = await db
-		.select()
-		.from(students)
-		.where(eq(students.id, studentId));
-	if (!student) return [];
-
-	const legacyCourses = await db
-		.select({
-			enrollmentId: sql<number>`0`,
-			courseId: courses.id,
-			code: courses.code,
-			name: courses.name,
-			sks: courses.sks,
-			type: courses.type,
-			cohort: courses.cohort,
-			rombel: courses.rombel,
-			peminatan: courses.peminatan,
-			semester: courses.semester,
-			status: courses.status,
-			source: sql<string>`'paket'`,
-			enrollmentStatus: sql<string>`'aktif'`,
-			enrollmentNotes: sql<string | null>`null`,
-			dosenId: courses.dosenId,
-			dosenPendampingId: courses.dosenPendampingId,
-			masterCourseId: courses.masterCourseId,
-		})
-		.from(courses)
-		.where(
-			and(
-				eq(courses.cohort, student.cohort),
-				targetTermId ? eq(courses.termId, targetTermId) : sql`true`,
-			),
-		);
-
-	return legacyCourses.filter((c) => {
-		const rombelMatch =
-			!c.rombel || c.rombel === student.rombel || c.rombel === "Semua";
-		const peminatanMatch =
-			!c.peminatan || !student.subProgram || c.peminatan === student.subProgram;
-		return rombelMatch && peminatanMatch;
-	});
+	// AKD-091: mata kuliah mahasiswa = KRS yang disetujui (course_enrollments
+	// aktif). Tebakan dari angkatan/rombel tidak dipakai lagi; data lama sudah
+	// dipindahkan lewat scripts/migrasi-peserta-kelas-dari-krs.ts.
+	return enrollmentsQuery;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -178,6 +204,7 @@ export async function openClassesFromPackage(params: {
 			name: masterCourses.name,
 			sks: masterCourses.sks,
 			type: masterCourses.type,
+			meetingCount: masterCourses.meetingCount,
 		})
 		.from(curriculumPackages)
 		.innerJoin(
@@ -242,32 +269,19 @@ export async function openClassesFromPackage(params: {
 				masterCourseId: pkg.masterId,
 				termId,
 				semester,
+				meetingCount: pkg.meetingCount,
 				status: "dibuka",
 				createdBy,
 			})
 			.returning();
 
-		// Buat 16 pertemuan otomatis (sesuai standar perkuliahan)
-		const meetingsToInsert = Array.from({ length: 16 }).map((_, index) => {
-			const meetingNumber = index + 1;
-			let meetingType: "regular" | "uts" | "uas" = "regular";
-			let meetingLabel = `Pertemuan ${meetingNumber}`;
-			if (meetingNumber === 8) {
-				meetingType = "uts";
-				meetingLabel = "Ujian Tengah Semester (UTS)";
-			} else if (meetingNumber === 16) {
-				meetingType = "uas";
-				meetingLabel = "Ujian Akhir Semester (UAS)";
-			}
-			return {
-				courseId: newClass.id,
-				meetingNumber,
-				meetingType,
-				sessionType: pkg.type,
-				meetingLabel,
-				dosenPengajarId: fallbackDosenId,
-			};
-		});
+		// Pertemuan otomatis sesuai jumlah sesi MK (UTS tengah, UAS akhir)
+		const meetingsToInsert = buildMeetingPlan(pkg.meetingCount).map((m) => ({
+			courseId: newClass.id,
+			...m,
+			sessionType: pkg.type,
+			dosenPengajarId: fallbackDosenId,
+		}));
 
 		await db.insert(courseMeetings).values(meetingsToInsert);
 
@@ -422,7 +436,7 @@ export async function enrollCohortRombelToPackage(params: {
 				termId,
 				semester,
 				status: s.studentStatus || "aktif",
-				krsStatus: "disetujui",
+				krsStatus: "disetujui_pa",
 			})
 			.onConflictDoNothing();
 
@@ -571,6 +585,17 @@ export async function executeSemesterRollover(
 			})
 			.where(eq(courseGrades.termId, sourceTermId));
 
+		// KRS yang sudah disetujui di periode sumber menjadi Final (AKD-087)
+		await db
+			.update(studentSemesterRegistrations)
+			.set({ krsStatus: "final", updatedAt: new Date() })
+			.where(
+				and(
+					eq(studentSemesterRegistrations.termId, sourceTermId),
+					eq(studentSemesterRegistrations.krsStatus, "disetujui_pa"),
+				),
+			);
+
 		// TAHAP 2: Buka & Aktifkan Periode Tujuan (Task 5.5)
 		await db
 			.update(academicTerms)
@@ -611,7 +636,7 @@ export async function executeSemesterRollover(
 					termId: targetTermId,
 					semester: nextSem,
 					status: "aktif",
-					krsStatus: "draft",
+					krsStatus: "draf",
 					sksTaken: 0,
 					sksPassed: 0,
 				})

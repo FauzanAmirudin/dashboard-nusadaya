@@ -4,6 +4,7 @@ import {
 	academicData,
 	academicDocuments,
 	academicKhsTranscripts,
+	academicTerms,
 	auditLogs,
 	courseEnrollments,
 	courseGrades,
@@ -12,10 +13,17 @@ import {
 	courses,
 	internshipData,
 	internshipDocuments,
+	studentSemesterRegistrations,
 	students,
 	users,
 } from "../../db/schema";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
+import { semesterCode } from "../../lib/cohort";
+import {
+	type ExamCourseInput,
+	type SemesterOneExams,
+	summarizeSemesterOneExams,
+} from "./semester-one-exams";
 
 export interface GradeItem {
 	courseId: number;
@@ -41,6 +49,12 @@ export interface GradeItem {
 	isPassed: boolean;
 	isCustomEnrollment?: boolean;
 	enrollmentNotes?: string | null;
+	semester?: number | null;
+	termId?: number | null;
+	remedialScore?: number | null;
+	mustRepeat?: boolean;
+	lecturerSemesterNote?: string | null;
+	isLocked?: boolean;
 }
 
 export interface StudentAcademicSummary {
@@ -58,12 +72,17 @@ export interface StudentAcademicSummary {
 	qualityScoreTotal: number;
 	gpa: number; // IPK scaled by 100
 	gpaDisplay: string; // e.g. "3.75"
+	// AKD-130: IPS = rata-rata semester ini saja (scaled by 100)
+	ips?: number;
+	ipsDisplay?: string;
 	allUtsPassed: boolean;
 	allUasPassed: boolean;
 	utsStatus: "LULUS" | "REMEDIAL" | "BELUM_ADA_NILAI";
 	uasStatus: "LULUS" | "REMEDIAL" | "BELUM_ADA_NILAI";
 	evaluatedUtsCount: number;
 	evaluatedUasCount: number;
+	/** Syarat ACC: rincian UTS/UAS khusus MK semester 1 */
+	semesterOneExams: SemesterOneExams;
 	assignmentsCompleted: boolean;
 	khsPublished: boolean;
 	khsPublishedAt?: Date | null;
@@ -91,9 +110,51 @@ export function convertScoreToGrade(score: number): {
 	if (score >= 65) return { grade: "B-", gradePoint: 275, isPassed: true };
 	if (score >= 60) return { grade: "C+", gradePoint: 250, isPassed: true };
 	if (score >= 55) return { grade: "C", gradePoint: 200, isPassed: true };
+	// AKD-123: C- belum lulus (perlu remedial). Rentang angka masih CONTOH,
+	// menunggu pedoman resmi kampus (F7).
+	if (score >= 50) return { grade: "C-", gradePoint: 175, isPassed: false };
 	if (score >= 40) return { grade: "D", gradePoint: 100, isPassed: false };
 	return { grade: "E", gradePoint: 0, isPassed: false };
 }
+
+// AKD-125: huruf yang perlu remedial & batas lulus remedial (setara C).
+// Angka masih CONTOH, menunggu pedoman resmi kampus (F7).
+const NEEDS_REMEDIAL = ["C-", "D", "E"];
+const REMEDIAL_PASS_SCORE = 55;
+
+type GradeWeights = {
+	attendance: number;
+	theory: number;
+	practical: number;
+	uts: number;
+	uas: number;
+};
+
+// Bobot bawaan (sama dengan rumus lama halaman dosen):
+// Praktik: Presensi 10, Teori 20, Praktik 40, UTS 15, UAS 15
+// Teori:   Presensi 15, Teori/Tugas 25, UTS 30, UAS 30
+const DEFAULT_WEIGHTS: Record<"teori" | "praktik", GradeWeights> = {
+	praktik: { attendance: 10, theory: 20, practical: 40, uts: 15, uas: 15 },
+	teori: { attendance: 15, theory: 25, practical: 0, uts: 30, uas: 30 },
+};
+
+/** Bobot nilai sebuah MK: dari pengaturan MK (AKD-122) atau bawaan tipe. */
+export function resolveGradeWeights(course: {
+	type: string | null;
+	gradeWeights?: GradeWeights | null;
+}): GradeWeights {
+	const w = course.gradeWeights;
+	if (w) {
+		const total = w.attendance + w.theory + w.practical + w.uts + w.uas;
+		if (total === 100) return w;
+	}
+	return DEFAULT_WEIGHTS[course.type === "praktik" ? "praktik" : "teori"];
+}
+
+// Jumlah pertemuan maksimal per mata kuliah (AKD-044: 16, 30, dst.)
+const MAX_MEETINGS = 60;
+// AKD-091: matikan tebakan peserta kelas dari angkatan/rombel
+const USE_LEGACY_COHORT_ROSTER = false;
 
 export class GradeCalculationService {
 	/**
@@ -101,16 +162,23 @@ export class GradeCalculationService {
 	 */
 	static async calculateStudentGrades(
 		studentId: number,
-		targetSemester: number = 1,
+		semesterArg?: number,
 	): Promise<StudentAcademicSummary> {
 		const student = await db.query.students.findFirst({
 			where: eq(students.id, studentId),
 		});
 		if (!student) throw new Error(`Mahasiswa ID ${studentId} tidak ditemukan`);
+		// AKD-104: tanpa semester eksplisit, pakai semester mahasiswa saat ini
+		// (dulu selalu 1 sehingga nilai semester lain tertimpa ke semester 1)
+		const targetSemester = semesterArg ?? student.currentSemester ?? 1;
 
 		// 1. Ambil seluruh mata kuliah pendaftaran khusus (course_enrollments / didaftarkan / ditambahkan)
+		// AKD-091: peserta kelas = KRS yang disetujui (course_enrollments aktif)
 		const customEnrollments = await db.query.courseEnrollments.findMany({
-			where: eq(courseEnrollments.studentId, studentId),
+			where: and(
+				eq(courseEnrollments.studentId, studentId),
+				eq(courseEnrollments.status, "aktif"),
+			),
 			with: {
 				course: {
 					with: {
@@ -118,7 +186,7 @@ export class GradeCalculationService {
 						meetings: {
 							where: and(
 								gte(courseMeetings.meetingNumber, 1),
-								lte(courseMeetings.meetingNumber, 16),
+								lte(courseMeetings.meetingNumber, MAX_MEETINGS),
 							),
 						},
 					},
@@ -160,7 +228,7 @@ export class GradeCalculationService {
 						meetings: {
 							where: and(
 								gte(courseMeetings.meetingNumber, 1),
-								lte(courseMeetings.meetingNumber, 16),
+								lte(courseMeetings.meetingNumber, MAX_MEETINGS),
 							),
 						},
 					},
@@ -168,9 +236,11 @@ export class GradeCalculationService {
 			}
 		}
 
-		// 3. Ambil mata kuliah reguler yang sesuai dengan kohort, rombel, dan peminatan mahasiswa
+		// 3. (Dinonaktifkan — AKD-091) Dulu peserta kelas ditebak dari angkatan,
+		//    rombel & peminatan. Sekarang hanya dari KRS yang disetujui (langkah 1).
+		//    Data lama dipindahkan lewat scripts/migrasi-peserta-kelas-dari-krs.ts.
 		let regularCourses: any[] = [];
-		if (student.cohort) {
+		if (USE_LEGACY_COHORT_ROSTER && student.cohort) {
 			const allCohortCourses = await db.query.courses.findMany({
 				where: eq(courses.cohort, student.cohort),
 				with: {
@@ -178,7 +248,7 @@ export class GradeCalculationService {
 					meetings: {
 						where: and(
 							gte(courseMeetings.meetingNumber, 1),
-							lte(courseMeetings.meetingNumber, 16),
+							lte(courseMeetings.meetingNumber, MAX_MEETINGS),
 						),
 					},
 				},
@@ -245,6 +315,7 @@ export class GradeCalculationService {
 		let evaluatedTheoryCount = 0;
 		let totalUtsEvaluated = 0;
 		let totalUasEvaluated = 0;
+		const examInputs: ExamCourseInput[] = [];
 
 		for (const course of relevantCourses) {
 			// Ambil data nilai yang sudah ada di course_grades terlebih dahulu
@@ -266,12 +337,12 @@ export class GradeCalculationService {
 				});
 			}
 
-			// 1. Presensi (Pertemuan 1 - 16)
+			// 1. Presensi (semua pertemuan MK)
 			let presentCount = attendances.filter((a) => a.status === "hadir").length;
 			if (attendances.length === 0 && existingGrade?.attendancePresent) {
 				presentCount = existingGrade.attendancePresent;
 			}
-			const totalMeetings = 16;
+			const totalMeetings = course.meetingCount ?? 16;
 			const attendanceRate = Math.min(
 				100,
 				Math.round((presentCount / totalMeetings) * 100),
@@ -279,7 +350,7 @@ export class GradeCalculationService {
 
 			// 2. Evaluasi UTS (Pertemuan 8 / meetingType == 'uts')
 			const utsMeeting = (course.meetings || []).find(
-				(m: any) => m.meetingNumber === 8 || m.meetingType === "uts",
+				(m: any) => m.meetingType === "uts",
 			);
 			const utsAtt = utsMeeting
 				? attendances.find((a) => a.meetingId === utsMeeting.id)
@@ -309,7 +380,7 @@ export class GradeCalculationService {
 
 			// 3. Evaluasi UAS (Pertemuan 16 / meetingType == 'uas')
 			const uasMeeting = (course.meetings || []).find(
-				(m: any) => m.meetingNumber === 16 || m.meetingType === "uas",
+				(m: any) => m.meetingType === "uas",
 			);
 			const uasAtt = uasMeeting
 				? attendances.find((a) => a.meetingId === uasMeeting.id)
@@ -400,49 +471,26 @@ export class GradeCalculationService {
 				utsScore !== null ||
 				uasScore !== null;
 
-			if (course.type === "praktik") {
-				let activeWeight = 10; // Presensi 10%
-				let weightedSum = attendanceRate * 0.1;
-
-				if (avgTheory !== null) {
-					activeWeight += 20;
-					weightedSum += avgTheory * 0.2;
+			// AKD-121/122: satu rumus untuk semua halaman. Bobot per MK (diatur
+			// Akademik/dosen pengampu) atau bawaan per tipe MK. Komponen yang belum
+			// ada nilainya dinormalisasi agar tidak dihitung nol.
+			const weights = resolveGradeWeights(course);
+			let activeWeight = weights.attendance;
+			let weightedSum = attendanceRate * weights.attendance;
+			const components: [number | null, number][] = [
+				[avgTheory, weights.theory],
+				[avgPractical, weights.practical],
+				[utsScore, weights.uts],
+				[uasScore, weights.uas],
+			];
+			for (const [value, weight] of components) {
+				if (value !== null && weight > 0) {
+					activeWeight += weight;
+					weightedSum += value * weight;
 				}
-				if (avgPractical !== null) {
-					activeWeight += 40;
-					weightedSum += avgPractical * 0.4;
-				}
-				if (utsScore !== null) {
-					activeWeight += 15;
-					weightedSum += utsScore * 0.15;
-				}
-				if (uasScore !== null) {
-					activeWeight += 15;
-					weightedSum += uasScore * 0.15;
-				}
-
-				finalScore =
-					activeWeight > 0 ? Math.round((weightedSum / activeWeight) * 100) : 0;
-			} else {
-				let activeWeight = 15; // Presensi 15%
-				let weightedSum = attendanceRate * 0.15;
-
-				if (avgTheory !== null) {
-					activeWeight += 25;
-					weightedSum += avgTheory * 0.25;
-				}
-				if (utsScore !== null) {
-					activeWeight += 30;
-					weightedSum += utsScore * 0.3;
-				}
-				if (uasScore !== null) {
-					activeWeight += 30;
-					weightedSum += uasScore * 0.3;
-				}
-
-				finalScore =
-					activeWeight > 0 ? Math.round((weightedSum / activeWeight) * 100) : 0;
 			}
+			finalScore =
+				activeWeight > 0 ? Math.round(weightedSum / activeWeight) : 0;
 
 			// Batas sanitasi skor 0 - 100
 			finalScore = Math.max(0, Math.min(100, finalScore));
@@ -451,9 +499,38 @@ export class GradeCalculationService {
 			// Presensi saja tidak menghasilkan nilai akhir — dulu hal ini membuat
 			// mahasiswa tanpa nilai tampil 100/A hanya karena hadir 16 sesi.
 			const isEvaluated = hasAcademicScore;
-			const { grade, gradePoint, isPassed } = isEvaluated
+			let { grade, gradePoint, isPassed } = isEvaluated
 				? convertScoreToGrade(finalScore)
 				: { grade: "-", gradePoint: 0, isPassed: false };
+
+			// AKD-125–127: remedial untuk C-/D/E. Lulus remedial → paling tinggi C.
+			// Tetap di bawah C → wajib mengulang di semester berikutnya.
+			const remedialScore = existingGrade?.remedialScore ?? null;
+			let mustRepeat = false;
+			if (
+				isEvaluated &&
+				NEEDS_REMEDIAL.includes(grade) &&
+				remedialScore !== null
+			) {
+				if (remedialScore >= REMEDIAL_PASS_SCORE) {
+					grade = "C";
+					gradePoint = 200;
+					isPassed = true;
+				} else {
+					mustRepeat = true;
+				}
+			}
+
+			// AKD-161: nilai semester yang sudah dikunci tidak dihitung ulang
+			const isLocked = Boolean(existingGrade?.isLocked);
+			if (isLocked && existingGrade) {
+				finalScore = existingGrade.finalScore ?? finalScore;
+				grade = existingGrade.grade ?? grade;
+				gradePoint = existingGrade.gradePoint ?? gradePoint;
+				isPassed = grade !== "-" && !NEEDS_REMEDIAL.includes(grade);
+				mustRepeat = existingGrade.mustRepeat;
+			}
+			const courseSemester = course.semester ?? targetSemester;
 
 			const sks = course.sks || 2;
 			const qualityScore = isEvaluated ? sks * (gradePoint / 100) : 0;
@@ -462,6 +539,7 @@ export class GradeCalculationService {
 			if (isPassed) totalSksPassed += sks;
 			totalQualityPoints += qualityScore;
 
+			examInputs.push({ semester: course.semester, utsScore, uasScore });
 			if (utsScore !== null) {
 				totalUtsEvaluated++;
 				if (utsScore < 60) countUtsUnderStandard++;
@@ -494,7 +572,7 @@ export class GradeCalculationService {
 				dosenName: (course as any).dosen?.fullName || "Dosen Pengampu",
 				rombel: course.rombel,
 				attendancePresent: presentCount,
-				totalMeetings: 16,
+				totalMeetings,
 				attendanceRate,
 				theoryScore: avgTheory,
 				practicalScore: avgPractical,
@@ -508,12 +586,20 @@ export class GradeCalculationService {
 				isPassed,
 				isCustomEnrollment: customCourseIds.has(course.id),
 				enrollmentNotes: customEnrollmentNotes.get(course.id) || null,
+				semester: courseSemester,
+				termId: course.termId ?? null,
+				remedialScore,
+				mustRepeat,
+				lecturerSemesterNote: existingGrade?.lecturerSemesterNote ?? null,
+				isLocked,
 			};
 
 			gradesResult.push(gradeItem);
 
 			// Upsert ke courseGrades di database dengan nilai murni (null jika belum diisi)
-			if (existingGrade) {
+			if (isLocked) {
+				// AKD-161: baris terkunci tidak ditulis ulang
+			} else if (existingGrade) {
 				await db
 					.update(courseGrades)
 					.set({
@@ -522,7 +608,7 @@ export class GradeCalculationService {
 						dosenId: course.dosenId,
 						sks,
 						attendancePresent: presentCount,
-						totalMeetings: 16,
+						totalMeetings,
 						attendanceRate,
 						theoryScore: avgTheory ?? 0,
 						practicalScore: avgPractical ?? 0,
@@ -531,7 +617,9 @@ export class GradeCalculationService {
 						finalScore,
 						grade,
 						gradePoint,
-						semester: targetSemester,
+						semester: courseSemester,
+						termId: course.termId ?? null,
+						mustRepeat,
 						status: courseStatus,
 						updatedAt: new Date(),
 					})
@@ -548,7 +636,7 @@ export class GradeCalculationService {
 						dosenId: course.dosenId,
 						sks,
 						attendancePresent: presentCount,
-						totalMeetings: 16,
+						totalMeetings,
 						attendanceRate,
 						theoryScore: avgTheory ?? 0,
 						practicalScore: avgPractical ?? 0,
@@ -557,7 +645,9 @@ export class GradeCalculationService {
 						finalScore,
 						grade,
 						gradePoint,
-						semester: targetSemester,
+						semester: courseSemester,
+						termId: course.termId ?? null,
+						mustRepeat,
 						status: courseStatus,
 						isAcc: false,
 						updatedAt: new Date(),
@@ -574,7 +664,7 @@ export class GradeCalculationService {
 							dosenId: course.dosenId,
 							sks,
 							attendancePresent: presentCount,
-							totalMeetings: 16,
+							totalMeetings,
 							attendanceRate,
 							theoryScore: avgTheory ?? 0,
 							practicalScore: avgPractical ?? 0,
@@ -583,7 +673,9 @@ export class GradeCalculationService {
 							finalScore,
 							grade,
 							gradePoint,
-							semester: targetSemester,
+							semester: courseSemester,
+							termId: course.termId ?? null,
+							mustRepeat,
 							status: courseStatus,
 							updatedAt: new Date(),
 						},
@@ -600,6 +692,7 @@ export class GradeCalculationService {
 					and(
 						eq(courseGrades.studentId, studentId),
 						eq(courseGrades.semester, targetSemester),
+						eq(courseGrades.isLocked, false),
 						notInArray(courseGrades.courseId, validCourseIds),
 					),
 				);
@@ -610,15 +703,54 @@ export class GradeCalculationService {
 					and(
 						eq(courseGrades.studentId, studentId),
 						eq(courseGrades.semester, targetSemester),
+						eq(courseGrades.isLocked, false),
 					),
 				);
 		}
 
-		// Hitung Indeks Prestasi Kumulatif (IPK)
+		// Hitung Indeks Prestasi Kumulatif (IPK) — seluruh semester
 		const calculatedGpa =
 			totalSksTaken > 0
 				? Math.round((totalQualityPoints / totalSksTaken) * 100)
 				: 0;
+
+		// AKD-130: IPS per semester, terpisah dari IPK
+		const ipsOf = (items: GradeItem[]) => {
+			const evaluated = items.filter((g) => g.grade !== "-");
+			const sksSum = evaluated.reduce((a, g) => a + g.sks, 0);
+			const quality = evaluated.reduce((a, g) => a + g.qualityScore, 0);
+			return sksSum > 0 ? Math.round((quality / sksSum) * 100) : 0;
+		};
+		const calculatedIps = ipsOf(
+			gradesResult.filter(
+				(g) => (g.semester ?? targetSemester) === targetSemester,
+			),
+		);
+		// Simpan IPS & IPK ke registrasi semester per periode
+		const byTerm = new Map<number, GradeItem[]>();
+		for (const g of gradesResult) {
+			if (!g.termId) continue;
+			byTerm.set(g.termId, [...(byTerm.get(g.termId) || []), g]);
+		}
+		for (const [termId, items] of byTerm) {
+			await db
+				.update(studentSemesterRegistrations)
+				.set({
+					ips: ipsOf(items),
+					ipk: calculatedGpa,
+					sksTaken: items.reduce((a, g) => a + g.sks, 0),
+					sksPassed: items
+						.filter((g) => g.isPassed)
+						.reduce((a, g) => a + g.sks, 0),
+					updatedAt: new Date(),
+				})
+				.where(
+					and(
+						eq(studentSemesterRegistrations.studentId, studentId),
+						eq(studentSemesterRegistrations.termId, termId),
+					),
+				);
+		}
 
 		const utsStatus =
 			totalUtsEvaluated === 0
@@ -634,8 +766,10 @@ export class GradeCalculationService {
 					? "LULUS"
 					: "REMEDIAL";
 
-		const allUtsPassed = utsStatus === "LULUS";
-		const allUasPassed = uasStatus === "LULUS";
+		// Syarat ACC Lulus UTS/UAS: hanya MK semester 1, semua harus sudah dinilai
+		const semesterOneExams = summarizeSemesterOneExams(examInputs);
+		const allUtsPassed = semesterOneExams.uts.status === "LULUS";
+		const allUasPassed = semesterOneExams.uas.status === "LULUS";
 		const assignmentsCompleted =
 			evaluatedTheoryCount === 0 ||
 			totalTheoryAvgSum / evaluatedTheoryCount >= 65;
@@ -706,12 +840,15 @@ export class GradeCalculationService {
 			qualityScoreTotal: totalQualityPoints,
 			gpa: calculatedGpa,
 			gpaDisplay: (calculatedGpa / 100).toFixed(2),
+			ips: calculatedIps,
+			ipsDisplay: (calculatedIps / 100).toFixed(2),
 			allUtsPassed,
 			allUasPassed,
 			utsStatus,
 			uasStatus,
 			evaluatedUtsCount: totalUtsEvaluated,
 			evaluatedUasCount: totalUasEvaluated,
+			semesterOneExams,
 			assignmentsCompleted,
 			khsPublished: currentAcademic?.khsPublished ?? false,
 			khsPublishedAt: currentAcademic?.khsPublishedAt,
@@ -733,7 +870,7 @@ export class GradeCalculationService {
 		if (!student) throw new Error(`Mahasiswa ID ${studentId} tidak ditemukan`);
 
 		// Pastikan nilai terhitung terkini dari semester berjalan
-		await GradeCalculationService.calculateStudentGrades(studentId, 1);
+		await GradeCalculationService.calculateStudentGrades(studentId);
 
 		// Ambil seluruh course_grades mahasiswa ini dari seluruh semester yang pernah ditempuh
 		const allGrades = await db.query.courseGrades.findMany({
@@ -749,9 +886,15 @@ export class GradeCalculationService {
 			const sks = g.sks || 2;
 			const isEvaluated = g.grade !== "-" && g.status !== "PROSES";
 			const finalScore = g.finalScore ?? 0;
-			const { grade, gradePoint, isPassed } = isEvaluated
-				? convertScoreToGrade(finalScore)
-				: { grade: "-", gradePoint: 0, isPassed: false };
+			// Satu sumber nilai: pakai huruf tersimpan (termasuk hasil remedial)
+			const grade = isEvaluated
+				? g.grade || convertScoreToGrade(finalScore).grade
+				: "-";
+			const gradePoint = isEvaluated
+				? (g.gradePoint ?? convertScoreToGrade(finalScore).gradePoint)
+				: 0;
+			const isPassed =
+				isEvaluated && grade !== "-" && !NEEDS_REMEDIAL.includes(grade);
 			const qualityScore = isEvaluated ? sks * (gradePoint / 100) : 0;
 
 			if (isEvaluated) {
@@ -1153,6 +1296,21 @@ export class GradeCalculationService {
 			academicByStudent.set(a.studentId, a);
 		}
 
+		// Kode semester gaya PDDikti (20261 = 2026/2027 Ganjil) dari periode nilai
+		const terms = await db
+			.select({
+				id: academicTerms.id,
+				academicYear: academicTerms.academicYear,
+				semesterType: academicTerms.semesterType,
+			})
+			.from(academicTerms);
+		const codeByTerm = new Map<number, string>();
+		for (const t of terms) {
+			const code = semesterCode(t.academicYear, t.semesterType);
+			if (code) codeByTerm.set(t.id, code);
+		}
+		const termCodeOf = (g: any) => (g.termId && codeByTerm.get(g.termId)) || "";
+
 		if (exportType === "krs") {
 			const headers = [
 				"NIM",
@@ -1161,6 +1319,7 @@ export class GradeCalculationService {
 				"Rombel",
 				"Kode Program Studi",
 				"Semester",
+				"Kode Semester",
 				"Kode Mata Kuliah",
 				"Nama Mata Kuliah",
 				"Bobot SKS",
@@ -1177,6 +1336,7 @@ export class GradeCalculationService {
 						`"${s.rombel || "Kelas A"}"`,
 						`"${s.program || "HOSPITALITY"}"`,
 						`"${g.semester || 1}"`,
+						`"${termCodeOf(g)}"`,
 						`"${g.courseCode}"`,
 						`"${g.courseName}"`,
 						`"${g.sks || 2}"`,
@@ -1239,6 +1399,7 @@ export class GradeCalculationService {
 			"Nama Mahasiswa",
 			"Angkatan",
 			"Semester",
+			"Kode Semester",
 			"Kode Mata Kuliah",
 			"Nama Mata Kuliah",
 			"SKS",
@@ -1258,6 +1419,7 @@ export class GradeCalculationService {
 					`"${s.name}"`,
 					`"${s.cohort}"`,
 					`"${g.semester || 1}"`,
+					`"${termCodeOf(g)}"`,
 					`"${g.courseCode}"`,
 					`"${g.courseName}"`,
 					`"${g.sks || 2}"`,

@@ -12,6 +12,7 @@ import {
 	students,
 	users,
 } from "../../db/schema";
+import { beforeAccRevoke } from "../../lib/acc-revoke";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
 import { getMagangPrerequisites } from "../../lib/magang-prerequisites";
 import {
@@ -20,6 +21,7 @@ import {
 	recalculateInternshipStatus,
 	upsertInternshipFlags,
 } from "../../lib/magang-sync";
+import { PAS_FOTO_TYPES } from "../../lib/pas-foto";
 
 export { isTaiwanDestination };
 
@@ -238,7 +240,8 @@ export const internshipRoutes = new Elysia()
 		const checks = {
 			pasFoto:
 				hasValidDoc(pmbDocs, "pas_foto") ||
-				hasValidDoc(internshipDocs, "pas_foto"),
+				hasValidDoc(internshipDocs, "pas_foto") ||
+				PAS_FOTO_TYPES.every((p) => hasValidDoc(pmbDocs, p.key)),
 			ktm: hasValidDoc(pmbDocs, "ktm") || hasValidDoc(internshipDocs, "ktm"),
 			ktp: hasValidDoc(pmbDocs, "ktp") || hasValidDoc(internshipDocs, "ktp"),
 			kk: hasValidDoc(pmbDocs, "kk") || hasValidDoc(internshipDocs, "kk"),
@@ -621,6 +624,17 @@ export const internshipRoutes = new Elysia()
 		if (!hasRole(user, "magang", "internship", "superadmin")) {
 			set.status = 403;
 			return { success: false, message: "Forbidden" };
+		}
+
+		const revoked = await beforeAccRevoke({
+			studentId: id,
+			panel: "magang",
+			user,
+			reason: ((context as any).query?.alasan ?? "") as string,
+		});
+		if (revoked) {
+			set.status = revoked.status;
+			return { success: false, message: revoked.message };
 		}
 
 		const current = await db.query.internshipData.findFirst({

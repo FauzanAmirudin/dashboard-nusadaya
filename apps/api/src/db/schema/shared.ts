@@ -23,6 +23,8 @@ export const users = pgTable("users", {
 	email: text("email").unique(),
 	phone: text("phone"),
 	profilePhotoUrl: text("profile_photo_url"),
+	// Wajib ganti sandi saat pertama masuk (akun mahasiswa baru / sandi direset)
+	mustChangePassword: boolean("must_change_password").default(false).notNull(),
 	createdAt: timestamp("created_at").defaultNow().notNull(),
 	updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

@@ -19,6 +19,11 @@ import {
 	processResendOtp,
 	processVerifyOtp,
 } from "../service/auth.service";
+import {
+	PasswordResetError,
+	requestPasswordReset,
+	resetPasswordWithToken,
+} from "../service/password-reset.service";
 
 export const authRoutes = new Elysia({ prefix: "/auth" })
 	.use(cookie())
@@ -78,6 +83,59 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 		{
 			body: t.Object({
 				tempToken: t.String({ minLength: 10 }),
+			}),
+		},
+	)
+
+	// 3b. POST /forgot-password — kirim tautan reset ke email (respons selalu sama)
+	.post(
+		"/forgot-password",
+		async ({ body, request, set }) => {
+			try {
+				const result = await requestPasswordReset({
+					identifier: body.identifier,
+					ip: getClientIp(request),
+					userAgent: request.headers.get("user-agent") || undefined,
+				});
+				return { success: true, message: result.message };
+			} catch (err) {
+				if (err instanceof PasswordResetError) {
+					set.status = err.status;
+					return { success: false, message: err.message };
+				}
+				throw err;
+			}
+		},
+		{
+			body: t.Object({
+				identifier: t.String({ minLength: 1, maxLength: 254 }),
+			}),
+		},
+	)
+
+	// 3c. POST /reset-password — pakai token dari email untuk kata sandi baru
+	.post(
+		"/reset-password",
+		async ({ body, request, set }) => {
+			try {
+				const result = await resetPasswordWithToken({
+					token: body.token,
+					newPassword: body.newPassword,
+					ip: getClientIp(request),
+				});
+				return { success: true, message: result.message };
+			} catch (err) {
+				if (err instanceof PasswordResetError) {
+					set.status = err.status;
+					return { success: false, message: err.message };
+				}
+				throw err;
+			}
+		},
+		{
+			body: t.Object({
+				token: t.String({ minLength: 64, maxLength: 64 }),
+				newPassword: t.String({ minLength: 1, maxLength: 200 }),
 			}),
 		},
 	)
@@ -161,6 +219,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 				email: true,
 				phone: true,
 				profilePhotoUrl: true,
+				mustChangePassword: true,
 			},
 		});
 		if (dbUser) {
@@ -436,7 +495,11 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 			const newHash = await Bun.password.hash(newPassword);
 			await db
 				.update(users)
-				.set({ passwordHash: newHash, updatedAt: new Date() })
+				.set({
+					passwordHash: newHash,
+					mustChangePassword: false,
+					updatedAt: new Date(),
+				})
 				.where(eq(users.id, user.id));
 
 			// Cabut semua sesi lain demi keamanan (T7.5)

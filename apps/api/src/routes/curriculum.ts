@@ -11,6 +11,7 @@ import {
 	courses,
 	curricula,
 	curriculumPackages,
+	curriculumSemesterSettings,
 	masterCourses,
 	semesterRolloverLogs,
 	studentSemesterRegistrations,
@@ -18,9 +19,16 @@ import {
 	users,
 } from "../db/schema";
 import { cacheDel, cacheInvalidatePattern } from "../lib/cache";
+import {
+	ACADEMIC_YEAR_PATTERN,
+	INVALID_ACADEMIC_YEAR_MESSAGE,
+	isValidAcademicYear,
+} from "../lib/cohort";
 import { hasRole } from "../lib/permissions";
+import { requireRole } from "../middleware/rbac";
 import {
 	checkStudentScheduleConflict,
+	computeKrsWindows,
 	enrollCohortRombelToPackage,
 	executeSemesterRollover,
 	getAcademicTermById,
@@ -31,6 +39,21 @@ import {
 } from "../modules/academic/curriculum.service";
 
 export const curriculumRouter = new Elysia()
+	// Periode, kurikulum & KRS admin hanya untuk staf yang login (bukan akun mahasiswa).
+	// Mahasiswa memakai jalur /mahasiswa/krs.
+	.use(
+		requireRole([
+			"superadmin",
+			"akademik",
+			"dosen",
+			"pa",
+			"pmb",
+			"crm",
+			"finance",
+			"magang",
+			"evaluator",
+		]),
+	)
 	// ─────────────────────────────────────────────────────────────────────────
 	// 1. PERIODE AKADEMIK (Academic Terms)
 	// ─────────────────────────────────────────────────────────────────────────
@@ -63,6 +86,10 @@ export const curriculumRouter = new Elysia()
 				set.status = 403;
 				return { success: false, message: "Forbidden" };
 			}
+			if (!isValidAcademicYear(body.academicYear)) {
+				set.status = 400;
+				return { success: false, message: INVALID_ACADEMIC_YEAR_MESSAGE };
+			}
 			try {
 				const existing = await db.query.academicTerms.findFirst({
 					where: and(
@@ -88,8 +115,7 @@ export const curriculumRouter = new Elysia()
 							`${body.academicYear} ${body.semesterType === "ganjil" ? "Ganjil" : "Genap"}`,
 						startDate: body.startDate,
 						endDate: body.endDate,
-						krsStartDate: body.krsStartDate || null,
-						krsEndDate: body.krsEndDate || null,
+						...computeKrsWindows(body),
 						gradeLockDate: body.gradeLockDate || null,
 						status: body.status || "draft",
 						isActive: body.isActive || false,
@@ -115,13 +141,15 @@ export const curriculumRouter = new Elysia()
 		},
 		{
 			body: t.Object({
-				academicYear: t.String(),
+				academicYear: t.String({ pattern: ACADEMIC_YEAR_PATTERN }),
 				semesterType: t.String(),
 				name: t.Optional(t.String()),
 				startDate: t.String(),
 				endDate: t.String(),
 				krsStartDate: t.Optional(t.String()),
 				krsEndDate: t.Optional(t.String()),
+				krsReviewEndDate: t.Optional(t.String()),
+				krsRevisionEndDate: t.Optional(t.String()),
 				gradeLockDate: t.Optional(t.String()),
 				status: t.Optional(t.String()),
 				isActive: t.Optional(t.Boolean()),
@@ -148,6 +176,52 @@ export const curriculumRouter = new Elysia()
 
 		return { success: true, message: "Periode akademik aktif berhasil diubah" };
 	})
+	// AKD-040: ubah tiga masa KRS (isi, pemeriksaan PA, perbaikan) per periode
+	.patch(
+		"/academic-terms/:id/krs-windows",
+		async ({ params, body, set, user }: any) => {
+			if (!hasRole(user, "superadmin", "akademik")) {
+				set.status = 403;
+				return { success: false, message: "Forbidden" };
+			}
+			const windows = computeKrsWindows(body);
+			const { krsStartDate, krsEndDate, krsReviewEndDate, krsRevisionEndDate } =
+				windows;
+			if (
+				krsStartDate &&
+				krsEndDate &&
+				krsReviewEndDate &&
+				krsRevisionEndDate &&
+				!(
+					krsStartDate <= krsEndDate &&
+					krsEndDate <= krsReviewEndDate &&
+					krsReviewEndDate <= krsRevisionEndDate
+				)
+			) {
+				set.status = 400;
+				return {
+					success: false,
+					message:
+						"Urutan tanggal harus: mulai isi KRS ≤ akhir isi ≤ akhir pemeriksaan PA ≤ akhir perbaikan.",
+				};
+			}
+			const [updated] = await db
+				.update(academicTerms)
+				.set({ ...windows, updatedAt: new Date() })
+				.where(eq(academicTerms.id, parseInt(params.id, 10)))
+				.returning();
+			await cacheDel("cache:academic-term:active");
+			return { success: true, data: updated };
+		},
+		{
+			body: t.Object({
+				krsStartDate: t.String(),
+				krsEndDate: t.Optional(t.String()),
+				krsReviewEndDate: t.Optional(t.String()),
+				krsRevisionEndDate: t.Optional(t.String()),
+			}),
+		},
+	)
 	.patch(
 		"/academic-terms/:id/status",
 		async ({ params, body, set, user }: any) => {
@@ -217,6 +291,7 @@ export const curriculumRouter = new Elysia()
 					name: body.name.trim(),
 					sks: body.sks || 2,
 					type: body.type || "teori",
+					meetingCount: body.meetingCount || 16,
 					description: body.description || null,
 					isActive: body.isActive ?? true,
 					createdBy: user.id,
@@ -231,6 +306,7 @@ export const curriculumRouter = new Elysia()
 				name: t.String(),
 				sks: t.Optional(t.Number()),
 				type: t.Optional(t.String()),
+				meetingCount: t.Optional(t.Number({ minimum: 2, maximum: 60 })),
 				description: t.Optional(t.String()),
 				isActive: t.Optional(t.Boolean()),
 			}),
@@ -250,6 +326,7 @@ export const curriculumRouter = new Elysia()
 					name: body.name,
 					sks: body.sks,
 					type: body.type,
+					...(body.meetingCount ? { meetingCount: body.meetingCount } : {}),
 					description: body.description,
 					isActive: body.isActive,
 					updatedAt: new Date(),
@@ -264,6 +341,7 @@ export const curriculumRouter = new Elysia()
 				name: t.String(),
 				sks: t.Number(),
 				type: t.String(),
+				meetingCount: t.Optional(t.Number({ minimum: 2, maximum: 60 })),
 				description: t.Optional(t.String()),
 				isActive: t.Optional(t.Boolean()),
 			}),
@@ -310,7 +388,13 @@ export const curriculumRouter = new Elysia()
 			set.status = 404;
 			return { success: false, message: "Kurikulum tidak ditemukan" };
 		}
-		return { success: true, data: curr };
+		const semesterSettings = await db.query.curriculumSemesterSettings.findMany(
+			{
+				where: eq(curriculumSemesterSettings.curriculumId, id),
+				orderBy: [asc(curriculumSemesterSettings.semester)],
+			},
+		);
+		return { success: true, data: { ...curr, semesterSettings } };
 	})
 	.post(
 		"/curricula",
@@ -344,6 +428,67 @@ export const curriculumRouter = new Elysia()
 				endCohort: t.Optional(t.Number()),
 				maxSksPerSemester: t.Optional(t.Number()),
 				isActive: t.Optional(t.Boolean()),
+			}),
+		},
+	)
+	// AKD-043: ubah batas SKS kurikulum
+	.patch(
+		"/curricula/:id",
+		async ({ params, body, set, user }: any) => {
+			if (!hasRole(user, "superadmin", "akademik")) {
+				set.status = 403;
+				return { success: false, message: "Forbidden" };
+			}
+			const [updated] = await db
+				.update(curricula)
+				.set({ ...body, updatedAt: new Date() })
+				.where(eq(curricula.id, parseInt(params.id, 10)))
+				.returning();
+			if (!updated) {
+				set.status = 404;
+				return { success: false, message: "Kurikulum tidak ditemukan" };
+			}
+			return { success: true, data: updated };
+		},
+		{
+			body: t.Object({
+				name: t.Optional(t.String()),
+				maxSksPerSemester: t.Optional(t.Number({ minimum: 1, maximum: 40 })),
+				endCohort: t.Optional(t.Union([t.Number(), t.Null()])),
+				isActive: t.Optional(t.Boolean()),
+			}),
+		},
+	)
+	// AKD-043: mode pengisian KRS per semester (Paketan / Per Mata Kuliah)
+	.put(
+		"/curricula/:id/semester-settings",
+		async ({ params, body, set, user }: any) => {
+			if (!hasRole(user, "superadmin", "akademik")) {
+				set.status = 403;
+				return { success: false, message: "Forbidden" };
+			}
+			const curriculumId = parseInt(params.id, 10);
+			const [saved] = await db
+				.insert(curriculumSemesterSettings)
+				.values({
+					curriculumId,
+					semester: body.semester,
+					krsMode: body.krsMode,
+				})
+				.onConflictDoUpdate({
+					target: [
+						curriculumSemesterSettings.curriculumId,
+						curriculumSemesterSettings.semester,
+					],
+					set: { krsMode: body.krsMode, updatedAt: new Date() },
+				})
+				.returning();
+			return { success: true, data: saved };
+		},
+		{
+			body: t.Object({
+				semester: t.Number({ minimum: 1, maximum: 8 }),
+				krsMode: t.Union([t.Literal("paket"), t.Literal("per_mk")]),
 			}),
 		},
 	)
@@ -495,10 +640,24 @@ export const curriculumRouter = new Elysia()
 				})
 			: null;
 
-		const studentCourses = await getStudentCoursesForTerm(
+		const enrolledCourses = await getStudentCoursesForTerm(
 			studentId,
 			activeTerm?.id,
 		);
+		const dosenIds = [
+			...new Set(enrolledCourses.map((c) => c.dosenId).filter(Boolean)),
+		] as number[];
+		const dosenRows = dosenIds.length
+			? await db.query.users.findMany({
+					where: inArray(users.id, dosenIds),
+					columns: { id: true, fullName: true },
+				})
+			: [];
+		const dosenName = new Map(dosenRows.map((d) => [d.id, d.fullName]));
+		const studentCourses = enrolledCourses.map((c) => ({
+			...c,
+			dosenName: dosenName.get(c.dosenId) ?? null,
+		}));
 		const totalSks = studentCourses.reduce((sum, c) => sum + (c.sks || 2), 0);
 
 		return {
@@ -508,7 +667,7 @@ export const curriculumRouter = new Elysia()
 				term: activeTerm,
 				registration,
 				semester: registration?.semester || student?.currentSemester || 1,
-				krsStatus: registration?.krsStatus || "draft",
+				krsStatus: registration?.krsStatus || "draf",
 				totalSks,
 				courses: studentCourses,
 			},
@@ -663,7 +822,7 @@ export const curriculumRouter = new Elysia()
 			await db
 				.update(studentSemesterRegistrations)
 				.set({
-					krsStatus: "disetujui",
+					krsStatus: "disetujui_pa",
 					approvedBy: user.id,
 					approvedAt: new Date(),
 					updatedAt: new Date(),
@@ -748,12 +907,13 @@ export const curriculumRouter = new Elysia()
 	.post(
 		"/academic-rollover/execute",
 		async ({ body, set, user }: any) => {
-			if (!hasRole(user, "superadmin")) {
+			// AKD-160: Pergantian Semester bisa dijalankan Akademik (tidak hanya Superadmin)
+			if (!hasRole(user, "superadmin", "akademik")) {
 				set.status = 403;
 				return {
 					success: false,
 					message:
-						"Hanya Superadmin yang berwenang mengeksekusi pergantian semester",
+						"Hanya Bagian Akademik atau Superadmin yang berwenang menjalankan pergantian semester",
 				};
 			}
 			try {
@@ -791,12 +951,20 @@ export const curriculumRouter = new Elysia()
 	.post(
 		"/academic-terms/:id/reopen",
 		async ({ params, body, set, user }: any) => {
-			if (!hasRole(user, "superadmin")) {
+			// AKD-163: siapa pun dengan akses Panel Akademik, alasan wajib & tercatat
+			if (!hasRole(user, "superadmin", "akademik")) {
 				set.status = 403;
 				return {
 					success: false,
 					message:
-						"Hanya Superadmin yang berwenang membuka kembali periode akademik yang ditutup",
+						"Hanya pengguna dengan akses Panel Akademik yang bisa membuka kunci periode",
+				};
+			}
+			if (!body.reason?.trim()) {
+				set.status = 400;
+				return {
+					success: false,
+					message: "Alasan membuka kunci wajib diisi.",
 				};
 			}
 			const id = parseInt(params.id, 10);
@@ -807,6 +975,11 @@ export const curriculumRouter = new Elysia()
 					updatedAt: new Date(),
 				})
 				.where(eq(academicTerms.id, id));
+			// Nilai periode ini bisa diisi lagi sementara (nilai susulan)
+			await db
+				.update(courseGrades)
+				.set({ isLocked: false })
+				.where(eq(courseGrades.termId, id));
 
 			// Catat audit
 			await db.insert(academicAuditLogs).values({
@@ -827,4 +1000,42 @@ export const curriculumRouter = new Elysia()
 				reason: t.String(),
 			}),
 		},
-	);
+	)
+	// AKD-163: pasang kunci kembali setelah nilai susulan selesai diisi
+	.post("/academic-terms/:id/relock", async ({ params, set, user }: any) => {
+		if (!hasRole(user, "superadmin", "akademik")) {
+			set.status = 403;
+			return { success: false, message: "Forbidden" };
+		}
+		const id = parseInt(params.id, 10);
+		const term = await db.query.academicTerms.findFirst({
+			where: eq(academicTerms.id, id),
+		});
+		if (!term) {
+			set.status = 404;
+			return { success: false, message: "Periode tidak ditemukan" };
+		}
+		if (term.isActive) {
+			set.status = 400;
+			return {
+				success: false,
+				message: "Periode yang sedang aktif tidak bisa dikunci dari sini.",
+			};
+		}
+		await db
+			.update(academicTerms)
+			.set({ status: "ditutup", updatedAt: new Date() })
+			.where(eq(academicTerms.id, id));
+		await db
+			.update(courseGrades)
+			.set({ isLocked: true, lockedAt: new Date(), lockedBy: user.id })
+			.where(eq(courseGrades.termId, id));
+		await db.insert(academicAuditLogs).values({
+			termId: id,
+			action: "term_relock",
+			details: { relockedAt: new Date().toISOString() },
+			reason: "Kunci nilai dipasang kembali setelah nilai susulan selesai",
+			performedBy: user.id,
+		});
+		return { success: true, message: "Kunci nilai periode dipasang kembali" };
+	});

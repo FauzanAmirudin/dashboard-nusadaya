@@ -10,7 +10,11 @@ import {
 	timestamp,
 	unique,
 } from "drizzle-orm/pg-core";
-import { academicTerms, masterCourses } from "./curriculum";
+import {
+	academicTerms,
+	masterCourses,
+	studentSemesterRegistrations,
+} from "./curriculum";
 import { activityTypeEnum, courseTypeEnum, meetingTypeEnum } from "./enums";
 import { students, users } from "./shared";
 
@@ -40,6 +44,17 @@ export const courses = pgTable(
 		),
 		termId: integer("term_id").references(() => academicTerms.id),
 		semester: integer("semester"), // 1 - 6
+		// Jumlah pertemuan termasuk UTS (tengah) & UAS (akhir) (AKD-044)
+		meetingCount: integer("meeting_count").default(16).notNull(),
+		// Bobot nilai per MK dalam persen (AKD-122); null = bobot bawaan tipe MK.
+		// { attendance, theory, practical, uts, uas } — total 100.
+		gradeWeights: jsonb("grade_weights").$type<{
+			attendance: number;
+			theory: number;
+			practical: number;
+			uts: number;
+			uas: number;
+		}>(),
 		status: text("status").default("dibuka").notNull(), // "draft" | "dibuka" | "ditutup"
 		notes: text("notes"),
 		createdBy: integer("created_by").references(() => users.id),
@@ -47,7 +62,13 @@ export const courses = pgTable(
 		updatedAt: timestamp("updated_at").defaultNow().notNull(),
 	},
 	(t) => [
-		unique("courses_code_unique").on(t.code),
+		// Kode boleh dipakai ulang di periode/angkatan/rombel berbeda (AKD-046)
+		unique("uq_courses_code_term_cohort_rombel").on(
+			t.code,
+			t.termId,
+			t.cohort,
+			t.rombel,
+		),
 		index("idx_courses_cohort").on(t.cohort),
 		index("idx_courses_dosen_id").on(t.dosenId),
 		index("idx_courses_dosen_pendamping_id").on(t.dosenPendampingId),
@@ -138,5 +159,33 @@ export const courseEnrollments = pgTable(
 		index("idx_course_enrollments_student_id").on(t.studentId),
 		unique("uq_course_enrollment").on(t.courseId, t.studentId),
 		index("idx_course_enrollments_term_id").on(t.termId),
+	],
+);
+
+// Item KRS (pilihan mata kuliah mahasiswa) — AKD-061.
+// Peserta kelas dosen (course_enrollments) baru dibuat saat KRS disetujui PA.
+// status: "dipilih" | "menunggu_dibuka" (MK ulang yang kelasnya belum dibuka)
+export const krsItems = pgTable(
+	"krs_items",
+	{
+		id: serial("id").primaryKey(),
+		registrationId: integer("registration_id")
+			.notNull()
+			.references(() => studentSemesterRegistrations.id, {
+				onDelete: "cascade",
+			}),
+		courseId: integer("course_id").references(() => courses.id, {
+			onDelete: "set null",
+		}),
+		masterCourseId: integer("master_course_id").references(
+			() => masterCourses.id,
+		),
+		isRepeat: boolean("is_repeat").default(false).notNull(),
+		status: text("status").default("dipilih").notNull(),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+	},
+	(t) => [
+		unique("uq_krs_item_course").on(t.registrationId, t.courseId),
+		index("idx_krs_items_registration").on(t.registrationId),
 	],
 );

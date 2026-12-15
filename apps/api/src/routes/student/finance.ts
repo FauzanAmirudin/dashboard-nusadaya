@@ -37,6 +37,7 @@ import {
 	vocabLogs,
 	weeklyEvents,
 } from "../../db/schema";
+import { beforeAccRevoke } from "../../lib/acc-revoke";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
 import {
 	computeFinanceAccRequirements,
@@ -551,6 +552,16 @@ export const financeRoutes = new Elysia()
 			return { success: false, message: "Forbidden" };
 		}
 		const id = Number(params.id);
+		const revoked = await beforeAccRevoke({
+			studentId: id,
+			panel: "finance",
+			user,
+			reason: ((context as any).query?.alasan ?? "") as string,
+		});
+		if (revoked) {
+			set.status = revoked.status;
+			return { success: false, message: revoked.message };
+		}
 
 		const currentFinance = await db.query.financeData.findFirst({
 			where: eq(financeData.studentId, id),

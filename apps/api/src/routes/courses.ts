@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { db } from "../db";
 import {
+	academicTerms,
 	courseEnrollments,
 	courseGrades,
 	courseMeetingActivities,
@@ -15,7 +16,9 @@ import {
 } from "../db/schema";
 import { cacheInvalidatePattern } from "../lib/cache";
 import { getValidUserId, hasRole } from "../lib/permissions";
+import { courseAccessGuard } from "../middleware/course-access";
 import {
+	buildMeetingPlan,
 	checkStudentScheduleConflict,
 	getActiveAcademicTerm,
 } from "../modules/academic/curriculum.service";
@@ -460,7 +463,44 @@ async function computeDosenRekap({
 	};
 }
 
+/** Periode MK sudah ditutup (nilai terkunci)? (AKD-161) */
+async function isCourseTermLocked(termId: number | null) {
+	if (!termId) return false;
+	const term = await db.query.academicTerms.findFirst({
+		where: eq(academicTerms.id, termId),
+		columns: { status: true },
+	});
+	return term?.status === "ditutup";
+}
+
+/** Catat dosen hadir mengajar pada satu pertemuan (AKD-102). */
+async function recordTeachingAttendance(meetingId: number, dosenId: number) {
+	const meeting = await db.query.courseMeetings.findFirst({
+		where: eq(courseMeetings.id, meetingId),
+	});
+	if (!meeting) return;
+	const current: number[] = Array.isArray(meeting.attendedDosenIds)
+		? (meeting.attendedDosenIds.filter(
+				(id) => typeof id === "number",
+			) as number[])
+		: meeting.dosenPengajarId
+			? [meeting.dosenPengajarId]
+			: [];
+	const attended = Array.from(new Set([...current, dosenId]));
+	await db
+		.update(courseMeetings)
+		.set({
+			attendedDosenIds: attended,
+			isTeamTeachingAttended: attended.length > 1,
+			dosenPengajarId: meeting.dosenPengajarId ?? dosenId,
+			teachingStatus: "terlaksana",
+			updatedAt: new Date(),
+		})
+		.where(eq(courseMeetings.id, meetingId));
+}
+
 export const coursesRoutes = new Elysia({ prefix: "/courses" })
+	.use(courseAccessGuard)
 	.onAfterResponse(async ({ request, set }) => {
 		if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
 			const status = typeof set.status === "number" ? set.status : 200;
@@ -539,16 +579,31 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 			const sksNum = input.sks ? Number(input.sks) : 2;
 
 			const cleanCode = input.code.trim();
+			const meetingCount = Math.min(
+				60,
+				Math.max(2, Number(input.meetingCount) || 16),
+			);
 
-			// Validation: Code must be globally unique (hanya satu per mata kuliah)
+			// Kelas baru selalu terikat ke periode aktif (AKD-047)
+			const activeTerm = await getActiveAcademicTerm();
+
+			// Kode boleh dipakai lagi di periode/angkatan/rombel lain (AKD-046),
+			// tetapi tidak boleh dobel di periode + angkatan + rombel yang sama.
 			const existingCourse = await db.query.courses.findFirst({
-				where: sql`LOWER(${courses.code}) = LOWER(${cleanCode})`,
+				where: and(
+					sql`LOWER(${courses.code}) = LOWER(${cleanCode})`,
+					activeTerm
+						? eq(courses.termId, activeTerm.id)
+						: sql`${courses.termId} IS NULL`,
+					eq(courses.cohort, cohortNum),
+					eq(courses.rombel, targetRombel),
+				),
 			});
 			if (existingCourse) {
 				set.status = 400;
 				return {
 					success: false,
-					message: `Kode mata kuliah '${cleanCode}' sudah digunakan oleh mata kuliah '${existingCourse.name}'. Kode mata kuliah harus unik (hanya satu per mata kuliah).`,
+					message: `Kode mata kuliah '${cleanCode}' sudah dipakai '${existingCourse.name}' untuk angkatan ${cohortNum} ${targetRombel} di periode ini.`,
 				};
 			}
 
@@ -583,41 +638,24 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 					cohort: cohortNum,
 					rombel: targetRombel,
 					type: input.type,
+					termId: activeTerm?.id ?? null,
+					semester: input.semester ? Number(input.semester) : null,
+					masterCourseId: input.masterCourseId
+						? Number(input.masterCourseId)
+						: null,
+					meetingCount,
 					createdBy: user.id,
 				})
 				.returning();
 
-			// Auto-generate meetings: PKKMB (-1), Beginning Class (0), and Pertemuan 1..16 (8=UTS, 16=UAS)
-			const meetingsToInsert: {
-				courseId: number;
-				meetingNumber: number;
-				meetingType: "regular" | "uts" | "uas";
-				meetingLabel: string;
-				description?: string;
-			}[] = [];
-
-			for (let i = 1; i <= 16; i++) {
-				let mType: "regular" | "uts" | "uas" = "regular";
-				let mLabel = `Pertemuan ${i}`;
-
-				if (i === 8) {
-					mType = "uts";
-					mLabel = "Ujian Tengah Semester (UTS)";
-				} else if (i === 16) {
-					mType = "uas";
-					mLabel = "Ujian Akhir Semester (UAS)";
-				}
-
-				meetingsToInsert.push({
+			// Pertemuan otomatis sesuai jumlah sesi (UTS tengah, UAS akhir) (AKD-045)
+			await db.insert(courseMeetings).values(
+				buildMeetingPlan(meetingCount).map((m) => ({
 					courseId: newCourse.id,
-					meetingNumber: i,
-					meetingType: mType,
-					meetingLabel: mLabel,
+					...m,
 					description: "",
-				});
-			}
-
-			await db.insert(courseMeetings).values(meetingsToInsert);
+				})),
+			);
 
 			return { success: true, data: newCourse };
 		},
@@ -632,6 +670,9 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 				type: t.Enum({ teori: "teori", praktik: "praktik" }),
 				rombel: t.Optional(t.String()),
 				sks: t.Optional(t.Union([t.Number(), t.String()])),
+				meetingCount: t.Optional(t.Number({ minimum: 2, maximum: 60 })),
+				semester: t.Optional(t.Number({ minimum: 1, maximum: 8 })),
+				masterCourseId: t.Optional(t.Number()),
 			}),
 		},
 	)
@@ -933,7 +974,11 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 			return { success: false, message: "Mata kuliah tidak ditemukan" };
 		}
 		const data = await db.query.courseEnrollments.findMany({
-			where: eq(courseEnrollments.courseId, courseId),
+			// AKD-090: hanya peserta aktif (KRS disetujui), bukan yang dibatalkan
+			where: and(
+				eq(courseEnrollments.courseId, courseId),
+				eq(courseEnrollments.status, "aktif"),
+			),
 			with: {
 				student: {
 					columns: {
@@ -964,7 +1009,10 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 		}
 		const rows = await db
 			.select({
+				id: courseGrades.id,
 				studentId: courseGrades.studentId,
+				studentName: students.name,
+				studentNim: students.nim,
 				finalScore: courseGrades.finalScore,
 				grade: courseGrades.grade,
 				gradePoint: courseGrades.gradePoint,
@@ -972,8 +1020,14 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 				attendancePresent: courseGrades.attendancePresent,
 				totalMeetings: courseGrades.totalMeetings,
 				status: courseGrades.status,
+				// AKD-124–127
+				remedialScore: courseGrades.remedialScore,
+				mustRepeat: courseGrades.mustRepeat,
+				lecturerSemesterNote: courseGrades.lecturerSemesterNote,
+				isLocked: courseGrades.isLocked,
 			})
 			.from(courseGrades)
+			.leftJoin(students, eq(students.id, courseGrades.studentId))
 			.where(eq(courseGrades.courseId, courseId));
 		return { success: true, data: rows };
 	})
@@ -1206,6 +1260,7 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 				studentId: sId,
 				addedBy: validUserId,
 				notes: notes || null,
+				source: "manual", // pembeda dari peserta hasil KRS ("paket"/"mengulang")
 			}));
 
 			const inserted = await db
@@ -1216,7 +1271,7 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 			// Auto-synchronize full AKD-06 academic calculation for each newly enrolled student
 			for (const sId of toInsert) {
 				try {
-					await GradeCalculationService.calculateStudentGrades(sId, 1);
+					await GradeCalculationService.calculateStudentGrades(sId);
 				} catch (syncErr) {
 					console.error(
 						`Gagal sinkron nilai setelah enrollment untuk student ${sId}:`,
@@ -1270,10 +1325,7 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 			);
 
 		try {
-			await GradeCalculationService.calculateStudentGrades(
-				existing.studentId,
-				1,
-			);
+			await GradeCalculationService.calculateStudentGrades(existing.studentId);
 		} catch (syncErr) {
 			console.error(`Gagal sinkron nilai setelah delete enrollment:`, syncErr);
 		}
@@ -1287,6 +1339,78 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 	// ==========================================
 	// 2. MEETINGS CRUD
 	// ==========================================
+	// AKD-122: bobot nilai per MK (Akademik atau dosen pengampu), total 100%
+	.put(
+		"/:id/grade-weights",
+		async ({ params, body, user, set }: any) => {
+			const courseId = parseInt(params.id, 10);
+			const course = await db.query.courses.findFirst({
+				where: eq(courses.id, courseId),
+			});
+			if (!course) {
+				set.status = 404;
+				return { success: false, message: "Mata kuliah tidak ditemukan" };
+			}
+			const isLecturer =
+				course.dosenId === Number(user?.id) ||
+				course.dosenPendampingId === Number(user?.id);
+			if (!hasRole(user, "akademik", "superadmin") && !isLecturer) {
+				set.status = 403;
+				return { success: false, message: "Forbidden" };
+			}
+			if (body.reset) {
+				await db
+					.update(courses)
+					.set({ gradeWeights: null, updatedAt: new Date() })
+					.where(eq(courses.id, courseId));
+				return { success: true, message: "Bobot kembali ke bawaan" };
+			}
+			const w = {
+				attendance: body.attendance ?? 0,
+				theory: body.theory ?? 0,
+				practical: body.practical ?? 0,
+				uts: body.uts ?? 0,
+				uas: body.uas ?? 0,
+			};
+			const total = w.attendance + w.theory + w.practical + w.uts + w.uas;
+			if (total !== 100) {
+				set.status = 400;
+				return {
+					success: false,
+					message: `Total bobot harus 100%, sekarang ${total}%.`,
+				};
+			}
+			await db
+				.update(courses)
+				.set({ gradeWeights: w, updatedAt: new Date() })
+				.where(eq(courses.id, courseId));
+
+			// Hitung ulang nilai peserta kelas dengan bobot baru
+			const participants = await db.query.courseEnrollments.findMany({
+				where: and(
+					eq(courseEnrollments.courseId, courseId),
+					eq(courseEnrollments.status, "aktif"),
+				),
+				columns: { studentId: true },
+			});
+			for (const p of participants) {
+				await GradeCalculationService.calculateStudentGrades(p.studentId).catch(
+					(err) => console.error("[Bobot] Gagal hitung ulang:", err),
+				);
+			}
+			return { success: true, message: "Bobot nilai disimpan", data: w };
+		},
+		{
+			body: t.Object({
+				reset: t.Optional(t.Boolean()),
+				attendance: t.Optional(t.Number({ minimum: 0, maximum: 100 })),
+				theory: t.Optional(t.Number({ minimum: 0, maximum: 100 })),
+				practical: t.Optional(t.Number({ minimum: 0, maximum: 100 })),
+				uts: t.Optional(t.Number({ minimum: 0, maximum: 100 })),
+				uas: t.Optional(t.Number({ minimum: 0, maximum: 100 })),
+			}),
+		},
+	)
 	.get("/:id/meetings", async ({ params, user, set }) => {
 		const courseId = parseInt(params.id, 10);
 
@@ -1490,7 +1614,10 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 			let updatedCount = 0;
 			for (const meeting of meetings) {
 				let targetDate: string | null = null;
-				if (meeting.meetingNumber >= 1 && meeting.meetingNumber <= 16) {
+				if (
+					meeting.meetingNumber >= 1 &&
+					meeting.meetingNumber <= (course.meetingCount ?? 16)
+				) {
 					const daysOffset = (meeting.meetingNumber - 1) * 7;
 					targetDate = addDays(startDate, daysOffset);
 				}
@@ -1636,6 +1763,17 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 				return { success: false, message: "Forbidden" };
 			}
 
+			// AKD-161: absen & nilai periode yang sudah ditutup tidak bisa diubah
+			if (await isCourseTermLocked(course.termId)) {
+				set.status = 403;
+				return {
+					success: false,
+					code: "TERM_LOCKED",
+					message:
+						"Periode mata kuliah ini sudah ditutup dan nilainya terkunci. Minta Bagian Akademik membuka kunci sementara.",
+				};
+			}
+
 			// Delete existing attendances for this meeting
 			await db
 				.delete(courseMeetingAttendances)
@@ -1670,7 +1808,7 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 
 				for (const studentId of studentIds) {
 					try {
-						await GradeCalculationService.calculateStudentGrades(studentId, 1);
+						await GradeCalculationService.calculateStudentGrades(studentId);
 					} catch (calcErr) {
 						console.error(
 							`Gagal menghitung nilai student ${studentId}:`,
@@ -1678,6 +1816,15 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 						);
 					}
 				}
+			}
+
+			// AKD-102: dosen yang menyimpan absen/nilai pertemuan otomatis tercatat
+			// hadir mengajar (team teaching: dosen kedua digabung).
+			const isCourseLecturer =
+				course.dosenId === Number(user?.id) ||
+				course.dosenPendampingId === Number(user?.id);
+			if (user && hasRole(user, "dosen") && isCourseLecturer) {
+				await recordTeachingAttendance(meetingId, Number(user.id));
 			}
 
 			return {

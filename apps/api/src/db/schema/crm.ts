@@ -134,6 +134,10 @@ export const crmDocuments = pgTable(
 		isVerified: boolean("is_verified").default(false),
 		verifiedAt: timestamp("verified_at"),
 		verifiedBy: integer("verified_by").references(() => users.id),
+		// Penolakan berkas unggahan mahasiswa (catatan wajib diisi staf)
+		rejectNote: text("reject_note"),
+		rejectedAt: timestamp("rejected_at"),
+		rejectedBy: integer("rejected_by").references(() => users.id),
 	},
 	(t) => [index("idx_crm_documents_student_id").on(t.studentId)],
 );

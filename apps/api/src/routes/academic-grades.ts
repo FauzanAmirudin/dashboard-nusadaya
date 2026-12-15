@@ -2,6 +2,7 @@ import { desc, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { db } from "../db";
 import { academicKhsTranscripts, students } from "../db/schema";
+import { hasRole } from "../lib/permissions";
 import { requireRole } from "../middleware/rbac";
 import { GradeCalculationService } from "../modules/academic/grade-calculation.service";
 
@@ -11,7 +12,13 @@ export const academicGradesRouter = new Elysia({ prefix: "/academic" })
 	// 1. Kalkulasi Nilai Akhir Massal (Batch)
 	.post(
 		"/calculate-all-grades",
-		async ({ body, set }) => {
+		async (context) => {
+			const { body, set } = context;
+			// Alat admin: hanya Akademik/Superadmin (dosen tidak boleh hitung massal)
+			if (!hasRole((context as any).user, "akademik", "superadmin")) {
+				set.status = 403;
+				return { success: false, message: "Forbidden" };
+			}
 			try {
 				const { cohort, rombel } = body as { cohort?: number; rombel?: string };
 				if (!cohort) {
@@ -51,6 +58,11 @@ export const academicGradesRouter = new Elysia({ prefix: "/academic" })
 		async (context) => {
 			const { body, set } = context;
 			const user = (context as any).user;
+			// Alat admin: hanya Akademik/Superadmin
+			if (!hasRole(user, "akademik", "superadmin")) {
+				set.status = 403;
+				return { success: false, message: "Forbidden" };
+			}
 			try {
 				const { cohort } = body as { cohort?: number };
 				if (!cohort) {
@@ -84,7 +96,12 @@ export const academicGradesRouter = new Elysia({ prefix: "/academic" })
 	)
 
 	// 3. Ekspor Data Feeder PDDIKTI (Segmen 14)
-	.get("/pddikti/export", async ({ query, set }) => {
+	.get("/pddikti/export", async ({ query, set, user }: any) => {
+		// AKD-038: laporan PDDIKTI hanya untuk Akademik/Superadmin (bukan dosen)
+		if (!hasRole(user, "akademik", "superadmin")) {
+			set.status = 403;
+			return { success: false, message: "Forbidden" };
+		}
 		try {
 			const cohort = query.cohort ? Number(query.cohort) : undefined;
 			const type = (query.type as "krs" | "khs" | "kelulusan") || "khs";
