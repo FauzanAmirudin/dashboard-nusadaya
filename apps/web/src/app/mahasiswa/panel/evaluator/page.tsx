@@ -1,34 +1,15 @@
 "use client";
 
-import {
-	AlertCircle,
-	ArrowLeft,
-	Award,
-	CheckCircle,
-	CheckCircle2,
-	Clock,
-	ExternalLink,
-	FileDown,
-	FileText,
-	Info,
-	RefreshCw,
-	ShieldCheck,
-	Sparkles,
-	XCircle,
-} from "lucide-react";
+import { ArrowLeft, ChevronRight, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Badge } from "@/components/ui/badge";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 import { api } from "@/lib/eden";
 import { useAuthStore } from "@/store";
+import { openMahasiswaPreview } from "@/utils/mahasiswa-preview";
+import type { Kategori } from "@/utils/status-kategori";
 
 export default function EvaluatorPanelMahasiswa() {
 	const { user, isAuthenticated, hasHydrated } = useAuthStore();
@@ -78,37 +59,32 @@ export default function EvaluatorPanelMahasiswa() {
 
 	const decisionMap: Record<
 		string,
-		{ label: string; color: string; badge: string; desc: string }
+		{ label: string; kategori: Kategori; desc: string }
 	> = {
 		layak_berangkat: {
-			label: "Layak Berangkat (ACC Penuh)",
-			color: "text-emerald-700 bg-emerald-50 border-emerald-200",
-			badge: "bg-emerald-600 text-white",
-			desc: "Seluruh kualifikasi dari 6 divisi telah terpenuhi dan disetujui. Mahasiswa siap diberangkatkan ke negara penempatan magang.",
+			label: "Layak berangkat",
+			kategori: "selesai",
+			desc: "Semua syarat dari 6 divisi sudah terpenuhi. Anda siap diberangkatkan ke negara penempatan magang.",
 		},
 		lanjut_interview: {
-			label: "Lanjut Tahap Interview User",
-			color: "text-blue-700 bg-blue-50 border-blue-200",
-			badge: "bg-blue-600 text-white",
-			desc: "Mahasiswa direkomendasikan untuk mengikuti tahap wawancara langsung dengan pihak industri/perusahaan luar negeri.",
+			label: "Lanjut interview user",
+			kategori: "menunggu",
+			desc: "Anda direkomendasikan mengikuti wawancara langsung dengan perusahaan.",
 		},
 		ttd_kontrak: {
-			label: "Penandatanganan Kontrak",
-			color: "text-indigo-700 bg-indigo-50 border-indigo-200",
-			badge: "bg-indigo-600 text-white",
-			desc: "Tahap penandatanganan dokumen perjanjian magang kerja dan surat persetujuan resmi.",
+			label: "Tanda tangan kontrak",
+			kategori: "menunggu",
+			desc: "Tahap penandatanganan perjanjian magang dan surat persetujuan resmi.",
 		},
 		remedial: {
-			label: "Perlu Remedial / Pembinaan",
-			color: "text-rose-700 bg-rose-50 border-rose-200",
-			badge: "bg-rose-600 text-white",
-			desc: "Terdapat aspek bahasa, sikap, atau nilai akademik yang memerlukan perbaikan sebelum dapat dievaluasi kembali.",
+			label: "Perlu pembinaan",
+			kategori: "bermasalah",
+			desc: "Ada aspek bahasa, sikap, atau nilai yang perlu diperbaiki sebelum dievaluasi kembali.",
 		},
 		menunggu: {
-			label: "Menunggu Evaluasi",
-			color: "text-amber-700 bg-amber-50 border-amber-200",
-			badge: "bg-amber-500 text-white",
-			desc: "Data mahasiswa sedang dalam tahap peninjauan terpadu oleh Tim Evaluator Nusadaya.",
+			label: "Menunggu evaluasi",
+			kategori: "menunggu",
+			desc: "Data Anda sedang ditinjau Tim Evaluasi.",
 		},
 	};
 
@@ -116,277 +92,150 @@ export default function EvaluatorPanelMahasiswa() {
 		decisionMap[data?.evaluatorDecision || "menunggu"] || decisionMap.menunggu;
 
 	const panelList = [
-		{
-			key: "pmb",
-			name: "1. PMB",
-			path: "pmb",
-			desc: "Pendaftaran & Berkas Dasar",
-		},
-		{
-			key: "crm",
-			name: "2. CRM",
-			path: "crm",
-			desc: "Buku Komunikasi & Praktik",
-		},
-		{
-			key: "finance",
-			name: "3. Finance",
-			path: "finance",
-			desc: "Administrasi & Tagihan",
-		},
-		{
-			key: "academic",
-			name: "4. Akademik",
-			path: "akademik",
-			desc: "Nilai & SKS Vokasi",
-		},
-		{ key: "pa", name: "5. PA", path: "pa", desc: "Hafalan & Konseling" },
-		{
-			key: "internship",
-			name: "6. Magang",
-			path: "magang",
-			desc: "Paspor, Visa & MCU",
-		},
+		{ key: "pmb", name: "PMB", path: "pmb" },
+		{ key: "crm", name: "CRM", path: "crm" },
+		{ key: "finance", name: "Keuangan", path: "finance" },
+		{ key: "academic", name: "Akademik", path: "akademik" },
+		{ key: "pa", name: "PA", path: "pa" },
+		{ key: "internship", name: "Magang", path: "magang" },
 	];
-
-	const allPanelsAcc = panelList.every(
-		(p) => data?.panels?.[p.key]?.isAcc === true,
-	);
 	const accCount = panelList.filter(
 		(p) => data?.panels?.[p.key]?.isAcc === true,
 	).length;
-	const accPercent = Math.round((accCount / 6) * 100);
 
 	return (
-		<div className="max-w-4xl mx-auto space-y-6 pb-12">
+		<div className="max-w-3xl space-y-10 pb-12">
 			<Link
-				href="/mahasiswa/dashboard"
-				className="inline-flex items-center text-sm font-medium text-slate-500 hover:text-slate-900 transition-colors"
+				href="/mahasiswa/saya"
+				className="inline-flex min-h-11 items-center text-sm font-medium text-slate-500 hover:text-slate-900"
 			>
-				<ArrowLeft className="w-4 h-4 mr-1" /> Kembali ke Dashboard
+				<ArrowLeft className="mr-1 h-4 w-4" aria-hidden /> Kembali ke Saya
 			</Link>
 
-			<Card className="border-slate-200/90 shadow-sm overflow-hidden rounded-2xl">
-				<div className="h-2 w-full bg-[#0517B0]"></div>
-				<CardHeader className="border-b border-slate-100 bg-slate-50/50 pb-6">
-					<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-						<div>
-							<CardTitle className="text-2xl text-slate-900 flex items-center gap-2 font-bold tracking-tight">
-								Panel Evaluator & Finalisasi Keberangkatan
-							</CardTitle>
-							<CardDescription className="mt-1 text-sm text-slate-500">
-								Sidang Keputusan Akhir, Pengesahan Direktur & Penerbitan Surat
-								Keputusan (SK)
-							</CardDescription>
-						</div>
-						<Badge
+			<header className="space-y-4">
+				<div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+					<div>
+						<h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
+							Evaluasi &amp; finalisasi
+						</h1>
+						<p className="mt-1 text-sm text-slate-500">
+							Keputusan akhir, pengesahan direktur, dan SK keberangkatan.
+						</p>
+					</div>
+					<StatusBadge kategori={currentDecision.kategori}>
+						{currentDecision.label}
+					</StatusBadge>
+				</div>
+				<p className="text-sm text-slate-700">{currentDecision.desc}</p>
+				{data?.evaluatorNotes && (
+					<div className="space-y-1">
+						<p className="text-sm font-medium text-slate-900">
+							Catatan tim evaluasi
+						</p>
+						<p className="whitespace-pre-wrap text-sm text-slate-700">
+							{data.evaluatorNotes}
+						</p>
+					</div>
+				)}
+				{data?.decidedAt && (
+					<p className="text-sm text-slate-500">
+						Ditetapkan {formatDate(data.decidedAt)}
+					</p>
+				)}
+			</header>
+
+			<section aria-labelledby="persetujuan-sk" className="space-y-3">
+				<h2
+					id="persetujuan-sk"
+					className="text-base font-semibold text-slate-900"
+				>
+					Persetujuan &amp; SK
+				</h2>
+				<dl className="zebra divide-y divide-slate-200 border-y border-slate-200 text-sm">
+					<div className="flex flex-wrap justify-between gap-x-3 py-3">
+						<dt className="text-slate-700">Persetujuan direktur</dt>
+						<dd
 							className={
-								allPanelsAcc
-									? "bg-emerald-500 text-white px-3.5 py-1.5 text-sm rounded-full shadow-sm font-semibold"
-									: "bg-amber-500 text-white px-3.5 py-1.5 text-sm rounded-full shadow-sm font-semibold"
+								data?.isApprovedByDirector
+									? "text-st-selesai-fg"
+									: "text-st-menunggu-fg"
 							}
 						>
-							{accCount}/6 Divisi ACC ({accPercent}%)
-						</Badge>
+							{data?.isApprovedByDirector ? "Disetujui" : "Menunggu"}
+						</dd>
 					</div>
-				</CardHeader>
-				<CardContent className="p-6 sm:p-8 space-y-8">
-					{/* Section 1: Banner Keputusan Evaluator */}
-					<div
-						className={`p-6 rounded-2xl border ${currentDecision.color} space-y-3`}
+					<div className="flex flex-wrap justify-between gap-x-3 py-3">
+						<dt className="text-slate-700">SK keberangkatan</dt>
+						<dd
+							className={
+								data?.skDocumentUrl ? "text-st-selesai-fg" : "text-slate-500"
+							}
+						>
+							{data?.skDocumentUrl ? "Terbit" : "Belum terbit"}
+						</dd>
+					</div>
+				</dl>
+				{data?.skDocumentUrl && (
+					<Button
+						type="button"
+						onClick={() =>
+							openMahasiswaPreview(data.skDocumentUrl, "SK Keberangkatan")
+						}
+						className="h-11 w-full bg-[#0517B0] px-6 text-white hover:bg-[#04128A] sm:w-auto"
 					>
-						<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-							<div>
-								<span className="text-xs font-bold uppercase tracking-wider block opacity-75">
-									Keputusan Tim Evaluator
-								</span>
-								<h2 className="text-xl sm:text-2xl font-extrabold mt-1">
-									{currentDecision.label}
-								</h2>
-							</div>
-							<Badge
-								className={`${currentDecision.badge} px-3.5 py-1.5 text-xs uppercase font-bold tracking-wider`}
-							>
-								{data?.evaluatorDecision
-									? data.evaluatorDecision.replace("_", " ")
-									: "MENUNGGU"}
-							</Badge>
-						</div>
-						<p className="text-xs sm:text-sm leading-relaxed opacity-90">
-							{currentDecision.desc}
-						</p>
+						Lihat SK
+					</Button>
+				)}
+			</section>
 
-						{data?.evaluatorNotes && (
-							<div className="mt-4 pt-3 border-t border-black/10 text-xs">
-								<span className="font-bold block mb-1">
-									Catatan Khusus Evaluator:
-								</span>
-								<p className="italic bg-white/70 p-3 rounded-xl border border-black/5 whitespace-pre-wrap">
-									"{data.evaluatorNotes}"
-								</p>
-							</div>
-						)}
-
-						{data?.decidedAt && (
-							<p className="text-[11px] opacity-75 pt-2">
-								Ditetapkan pada: {formatDate(data.decidedAt)}
-							</p>
-						)}
-					</div>
-
-					{/* Section 2: Status Pengesahan Direktur & Penerbitan SK */}
-					<div className="p-6 bg-slate-50 border border-slate-200/90 rounded-2xl space-y-4">
-						<div className="flex items-center gap-2">
-							<ShieldCheck className="w-5 h-5 text-[#0517B0]" />
-							<h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-								Persetujuan Direktur & Surat Keputusan (SK)
-							</h3>
-						</div>
-
-						<div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-							<div className="p-4 bg-white rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-								<div>
-									<span className="text-xs text-slate-500 font-semibold block">
-										Persetujuan Direktur Utama
+			<section aria-labelledby="divisi-acc" className="space-y-3">
+				<div className="flex flex-wrap items-baseline justify-between gap-x-3">
+					<h2
+						id="divisi-acc"
+						className="text-base font-semibold text-slate-900"
+					>
+						Divisi
+					</h2>
+					<span className="text-sm text-slate-500">
+						{accCount} dari {panelList.length} ACC
+					</span>
+				</div>
+				<Progress
+					value={(accCount / panelList.length) * 100}
+					aria-label="Divisi yang sudah ACC"
+				/>
+				<ul className="zebra divide-y divide-slate-200 border-y border-slate-200">
+					{panelList.map((p) => {
+						const panelData = data?.panels?.[p.key];
+						const isAcc = Boolean(panelData?.isAcc);
+						return (
+							<li key={p.key}>
+								<Link
+									href={`/mahasiswa/panel/${p.path}`}
+									className="flex min-h-12 items-center gap-3 py-3 text-sm hover:bg-[#e8ebfa] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0517B0]/30"
+								>
+									<span className="min-w-0 flex-1 font-medium text-slate-900">
+										{p.name}
 									</span>
-									<span className="text-sm font-bold text-slate-800 mt-1 block">
-										{data?.isApprovedByDirector
-											? "Telah Disetujui (Approved)"
-											: "Menunggu Pengesahan"}
-									</span>
-								</div>
-								{data?.isApprovedByDirector ? (
-									<Badge className="bg-emerald-100 text-emerald-800 border-0">
-										<CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Disetujui
-									</Badge>
-								) : (
-									<Badge variant="outline" className="text-slate-500 bg-white">
-										<Clock className="w-3.5 h-3.5 mr-1" /> Pending
-									</Badge>
-								)}
-							</div>
-
-							<div className="p-4 bg-white rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-								<div>
-									<span className="text-xs text-slate-500 font-semibold block">
-										Surat Keputusan (SK) Keberangkatan
-									</span>
-									<span className="text-sm font-bold text-slate-800 mt-1 block">
-										{data?.skDocumentUrl
-											? "Dokumen SK Terbit"
-											: "Belum Diterbitkan"}
-									</span>
-								</div>
-								{data?.skDocumentUrl ? (
-									<a
-										href={data.skDocumentUrl}
-										target="_blank"
-										rel="noopener noreferrer"
-										className="inline-flex items-center gap-1 text-xs font-semibold text-white bg-[#0517B0] hover:bg-blue-800 px-3 py-1.5 rounded-lg transition-colors shadow-xs"
+									<span
+										className={
+											isAcc ? "text-st-selesai-fg" : "text-st-perlu-fg"
+										}
 									>
-										<FileDown className="w-3.5 h-3.5" /> Unduh SK
-									</a>
-								) : (
-									<Badge variant="outline" className="text-slate-400 bg-white">
-										Belum Ada
-									</Badge>
-								)}
-							</div>
-						</div>
-					</div>
-
-					{/* Section 3: Ringkasan Status ACC 6 Divisi with Progress Bar */}
-					<div className="space-y-4 pt-2">
-						<div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-							<div>
-								<h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
-									<Award className="w-4 h-4 text-[#0517B0]" />
-									Status Rekomendasi 6 Pintu Validasi Divisi
-								</h3>
-								<p className="text-xs text-slate-500 mt-0.5">
-									{accCount} dari 6 divisi telah memberikan status rekomendasi
-									ACC
-								</p>
-							</div>
-							<span className="text-base font-extrabold text-[#0517B0] font-mono">
-								{accPercent}%
-							</span>
-						</div>
-
-						<Progress
-							value={accPercent}
-							className="h-3 bg-slate-100 rounded-full"
-						/>
-
-						<div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-2">
-							{panelList.map((p) => {
-								const panelData = data?.panels?.[p.key];
-								const isAcc = Boolean(panelData?.isAcc);
-
-								return (
-									<div
-										key={p.key}
-										className="p-4 bg-white border border-slate-200/90 rounded-2xl shadow-xs flex flex-col justify-between space-y-3"
-									>
-										<div className="flex justify-between items-start">
-											<div>
-												<h4 className="font-bold text-slate-900 text-sm">
-													{p.name}
-												</h4>
-												<p className="text-[11px] text-slate-500 mt-0.5">
-													{p.desc}
-												</p>
-												{isAcc && panelData?.accAt && (
-													<p className="text-[10px] text-emerald-600 font-medium mt-1">
-														ACC: {formatDate(panelData.accAt)}
-													</p>
-												)}
-											</div>
-											{isAcc ? (
-												<Badge className="bg-emerald-100 text-emerald-800 border-0 text-[10px] font-bold">
-													ACC
-												</Badge>
-											) : (
-												<Badge
-													variant="outline"
-													className="text-amber-700 border-amber-300 bg-amber-50/50 text-[10px]"
-												>
-													Proses
-												</Badge>
-											)}
-										</div>
-
-										<Link
-											href={`/mahasiswa/panel/${p.path}`}
-											className="inline-flex items-center justify-between text-xs text-[#0517B0] hover:text-blue-800 font-semibold pt-2 border-t border-slate-100"
-										>
-											<span>Buka Panel Divisi</span>
-											<ExternalLink className="w-3 h-3" />
-										</Link>
-									</div>
-								);
-							})}
-						</div>
-
-						{/* Action Tip */}
-						{!allPanelsAcc && (
-							<div className="p-4 bg-blue-50/70 border border-blue-200/80 rounded-2xl flex items-start gap-3 mt-4">
-								<Info className="w-5 h-5 text-[#0517B0] shrink-0 mt-0.5" />
-								<div className="text-xs text-slate-700 leading-relaxed">
-									<span className="font-bold text-slate-900 block mb-0.5">
-										Panduan Langkah Mahasiswa:
+										{isAcc
+											? `ACC${panelData?.accAt ? ` · ${formatDate(panelData.accAt)}` : ""}`
+											: "Proses"}
 									</span>
-									Periksa panel divisi yang masih bertanda{" "}
-									<span className="font-semibold text-amber-700">"Proses"</span>{" "}
-									untuk melengkapi berkas, tagihan, atau syarat kehadiran yang
-									belum terpenuhi agar evaluator dapat merekomendasikan
-									penerbitan SK Keberangkatan.
-								</div>
-							</div>
-						)}
-					</div>
-				</CardContent>
-			</Card>
+									<ChevronRight
+										className="h-4 w-4 shrink-0 text-slate-500"
+										aria-hidden
+									/>
+								</Link>
+							</li>
+						);
+					})}
+				</ul>
+			</section>
 		</div>
 	);
 }

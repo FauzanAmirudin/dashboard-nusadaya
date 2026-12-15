@@ -1,38 +1,21 @@
 "use client";
 
-import {
-	AlertTriangle,
-	Camera,
-	CheckCircle2,
-	Compass,
-	Eye,
-	HelpCircle,
-	Loader2,
-	MapPin,
-	RefreshCw,
-	ShieldCheck,
-	Sparkles,
-	VideoOff,
-	X,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogHeader,
-	DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { API_URL, getToken } from "@/lib/eden";
 import { cn } from "@/lib/utils";
+import {
+	calculateDistanceMeters,
+	drawCheckinWatermark,
+} from "./selfie-watermark";
 
 export interface SelfieCheckinModalProps {
 	isOpen: boolean;
 	onClose: () => void;
-	attendanceType: "baris_pagi" | "kuliah" | "piket" | "ods";
+	attendanceType: "kuliah" | "piket" | "ods";
 	title?: string;
 	subtitle?: string;
 	sessionId?: number;
@@ -44,26 +27,6 @@ export interface SelfieCheckinModalProps {
 }
 
 type Step = "CAMERA" | "REVIEW" | "SUBMITTING" | "RESULT";
-
-// Helper Haversine formula untuk menghitung jarak GPS ke kampus (dalam meter)
-function calculateDistanceMeters(
-	lat1: number,
-	lon1: number,
-	lat2: number,
-	lon2: number,
-): number {
-	const R = 6371000;
-	const dLat = ((lat2 - lat1) * Math.PI) / 180;
-	const dLon = ((lon2 - lon1) * Math.PI) / 180;
-	const a =
-		Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-		Math.cos((lat1 * Math.PI) / 180) *
-			Math.cos((lat2 * Math.PI) / 180) *
-			Math.sin(dLon / 2) *
-			Math.sin(dLon / 2);
-	const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-	return Math.round(R * c);
-}
 
 export function SelfieCheckinModal({
 	isOpen,
@@ -282,7 +245,7 @@ export function SelfieCheckinModal({
 		try {
 			const token = getToken();
 			const res = await fetch(
-				`${API_URL}/attendance/checkpoint-config/active?type=${attendanceType || "baris_pagi"}`,
+				`${API_URL}/attendance/checkpoint-config/active?type=${attendanceType || "kuliah"}`,
 				{
 					headers: token ? { Authorization: `Bearer ${token}` } : {},
 				},
@@ -460,92 +423,15 @@ export function SelfieCheckinModal({
 		// 1. Gambar frame video langsung
 		ctx.drawImage(video, 0, 0, targetWidth, targetHeight);
 
-		// 2. Render watermark container di sudut kiri bawah
-		const boxHeight = 160;
-		const boxY = targetHeight - boxHeight;
-
-		// Gradient overlay gelap
-		const gradient = ctx.createLinearGradient(0, boxY - 30, 0, targetHeight);
-		gradient.addColorStop(0, "rgba(0, 0, 0, 0)");
-		gradient.addColorStop(0.3, "rgba(10, 15, 30, 0.75)");
-		gradient.addColorStop(1, "rgba(10, 15, 30, 0.95)");
-		ctx.fillStyle = gradient;
-		ctx.fillRect(0, boxY - 30, targetWidth, boxHeight + 30);
-
-		// Garis aksen biru/emas Nusadaya
-		ctx.fillStyle = "#3B82F6";
-		ctx.fillRect(0, targetHeight - 6, targetWidth, 6);
-
-		// Format tanggal & jam
-		const now = new Date();
-		const dateFormatted = new Intl.DateTimeFormat("id-ID", {
-			timeZone: "Asia/Jakarta",
-			weekday: "long",
-			day: "numeric",
-			month: "long",
-			year: "numeric",
-		}).format(now);
-
-		const timeFormatted = new Intl.DateTimeFormat("id-ID", {
-			timeZone: "Asia/Jakarta",
-			hour: "2-digit",
-			minute: "2-digit",
-			second: "2-digit",
-		})
-			.format(now)
-			.replace(/\./g, ":");
-
-		const latStr = coords.latitude.toFixed(6);
-		const lonStr = coords.longitude.toFixed(6);
-
-		// Teks Watermark
-		ctx.textAlign = "left";
-		ctx.textBaseline = "middle";
-
-		// Baris 1: Brand & Sistem
-		ctx.font = "bold 20px sans-serif";
-		ctx.fillStyle = "#F8FAFC";
-		ctx.fillText(
-			"NUSADAYA ACADEMY BANDAR LAMPUNG — PRESENSI TERVERIFIKASI",
-			24,
-			boxY + 20,
-		);
-
-		// Baris 2: Mahasiswa & NIM
-		ctx.font = "600 17px sans-serif";
-		ctx.fillStyle = "#60A5FA";
-		ctx.fillText(
-			`Mahasiswa: ${studentName}  |  NIM: ${studentNim}`,
-			24,
-			boxY + 50,
-		);
-
-		// Baris 3: Waktu WIB
-		ctx.font = "15px sans-serif";
-		ctx.fillStyle = "#E2E8F0";
-		ctx.fillText(
-			`Waktu: ${dateFormatted} pukul ${timeFormatted} WIB`,
-			24,
-			boxY + 80,
-		);
-
-		// Baris 4: Koordinat GPS & Akurasi
-		ctx.font = "14px monospace";
-		ctx.fillStyle = "#94A3B8";
-		ctx.fillText(
-			`GPS: Lat ${latStr}, Long ${lonStr}  (Akurasi: ±${coords.accuracy}m)`,
-			24,
-			boxY + 110,
-		);
-
-		// Baris 5: Anti-spoofing security tag & verifikasi radius kampus
-		ctx.font = "12px sans-serif";
-		ctx.fillStyle = "#22C55E";
-		ctx.fillText(
-			`● Terverifikasi di Lingkungan Kampus Bandar Lampung (${distanceMeters ?? 0}m dari titik pusat)`,
-			24,
-			boxY + 135,
-		);
+		// 2. Render watermark di sudut kiri bawah
+		drawCheckinWatermark(ctx, {
+			width: targetWidth,
+			height: targetHeight,
+			studentName,
+			studentNim,
+			coords,
+			distanceMeters,
+		});
 
 		// 3. Export to Blob (image/jpeg quality 0.85)
 		canvas.toBlob(
@@ -595,10 +481,7 @@ export function SelfieCheckinModal({
 			formData.append("clientTimestamp", Date.now().toString());
 
 			let endpoint = "";
-			if (attendanceType === "baris_pagi") {
-				endpoint = `${API_URL}/attendance/baris-pagi/selfie-checkin`;
-				if (sessionId) formData.append("sessionId", sessionId.toString());
-			} else if (attendanceType === "kuliah") {
+			if (attendanceType === "kuliah") {
 				endpoint = `${API_URL}/attendance/kuliah/selfie-checkin`;
 				if (scheduleId) formData.append("scheduleId", scheduleId.toString());
 			} else if (attendanceType === "piket") {
@@ -637,435 +520,264 @@ export function SelfieCheckinModal({
 		}
 	};
 
+	const gpsOk = gpsStatus === "success" && isWithinRadius;
+	const gpsOut = gpsStatus === "success" && isWithinRadius === false;
+	const statusText = gpsOk
+		? `Lokasi sesuai, ${distanceMeters} m dari titik presensi`
+		: gpsOut
+			? `Di luar area presensi: ${distanceMeters} m (maks. ${checkpoint.radiusMeters} m)`
+			: gpsStatus === "loading"
+				? "Membaca lokasi perangkat..."
+				: gpsErrorMsg || "Lokasi belum terdeteksi";
+	const detailClass =
+		"group border-t border-slate-200 [&_summary::-webkit-details-marker]:hidden";
+	const summaryClass =
+		"flex min-h-11 cursor-pointer list-none items-center justify-between text-sm font-medium text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40";
+
 	return (
 		<Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
 			<DialogContent
-				className="w-full max-w-lg p-0 overflow-hidden rounded-2xl border-slate-200/90 shadow-2xl bg-white max-h-[92vh] flex flex-col"
+				className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border-slate-200 bg-white p-0"
 				aria-describedby="selfie-checkin-desc"
 			>
-				{/* Header */}
-				<div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-					<div className="flex items-center gap-2.5">
-						<div className="w-9 h-9 rounded-xl bg-blue-600/10 text-blue-600 flex items-center justify-center font-bold">
-							<Camera className="w-5 h-5" />
-						</div>
-						<div>
-							<DialogTitle className="text-sm font-bold text-slate-800">
-								{title || "Presensi Selfie & Lokasi GPS"}
-							</DialogTitle>
-							<p
-								id="selfie-checkin-desc"
-								className="text-[11px] text-slate-500 font-medium"
-							>
-								{subtitle ||
-									"Arahkan wajah ke kamera dan pastikan GPS aktif di kampus"}
-							</p>
-						</div>
+				<div className="flex items-start justify-between gap-3 border-b border-slate-100 py-4 pl-4 pr-14 sm:pl-6">
+					<div className="min-w-0">
+						<DialogTitle className="text-base font-bold text-slate-900">
+							{title || "Presensi Selfie & Lokasi GPS"}
+						</DialogTitle>
+						<p
+							id="selfie-checkin-desc"
+							className="mt-0.5 text-sm text-slate-500 [overflow-wrap:anywhere]"
+						>
+							{subtitle ||
+								"Arahkan wajah ke kamera dan pastikan GPS aktif di kampus"}
+						</p>
 					</div>
-					<Badge
-						variant="outline"
-						className="text-[10px] font-semibold bg-white border-slate-200 text-slate-600 px-2 py-0.5"
-					>
+					<span className="shrink-0 pt-0.5 text-sm tabular-nums text-slate-500">
 						{liveClock} WIB
-					</Badge>
+					</span>
 				</div>
 
-				{/* Body Content */}
-				<div className="p-4 flex-1 overflow-y-auto">
-					{/* STEP 1: CAMERA STREAM */}
+				<div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
 					{step === "CAMERA" && (
-						<div className="space-y-3">
-							{/* Target Campus Checkpoint Info */}
-							<div className="p-3 rounded-xl border border-blue-100 bg-blue-50/70 flex items-start gap-2.5 text-xs">
-								<div className="w-7 h-7 rounded-lg bg-blue-600/10 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
-									<MapPin className="w-4 h-4" />
-								</div>
-								<div className="flex-1 min-w-0">
-									<div className="flex items-center justify-between gap-2">
-										<h5 className="font-bold text-slate-800 text-[11px] truncate">
-											{checkpoint.label}
-										</h5>
-										<Badge
-											variant="outline"
-											className="text-[9px] px-1.5 py-0 bg-white border-blue-200 text-blue-700 font-semibold shrink-0"
-										>
-											Radius Maks. {checkpoint.radiusMeters}m
-										</Badge>
-									</div>
-									<p className="text-[10px] text-slate-500 line-clamp-2 mt-0.5 leading-snug">
-										{checkpoint.address}
-									</p>
-								</div>
-							</div>
-
-							{/* Container Video Webcam - Tetap ter-mount di DOM agar tidak memicu AbortError */}
-							<div className="relative aspect-3/4 sm:aspect-4/3 w-full bg-slate-900 rounded-2xl overflow-hidden shadow-inner flex items-center justify-center">
-								{/* Live Video Element */}
+						<div className="space-y-4">
+							{/* Video tetap ter-mount agar tidak memicu AbortError */}
+							<div className="relative flex aspect-3/4 w-full items-center justify-center overflow-hidden rounded-xl bg-slate-900 sm:aspect-4/3">
 								<video
 									ref={videoRef}
 									playsInline
 									autoPlay
 									muted
 									className={cn(
-										"w-full h-full object-cover transform -scale-x-100",
+										"h-full w-full -scale-x-100 transform object-cover",
 										cameraError ? "invisible pointer-events-none" : "block",
 									)}
 								/>
 
-								{/* Overlay Error Kamera jika gagal */}
 								{cameraError && (
-									<div className="absolute inset-0 p-6 text-center flex flex-col items-center justify-center bg-rose-50/95 border border-rose-200 text-rose-800 space-y-3 z-20">
-										<VideoOff className="w-10 h-10 mx-auto text-rose-500 stroke-[1.5]" />
-										<h4 className="font-bold text-sm">
-											Kamera Tidak Dapat Diakses
+									<div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-white p-6 text-center">
+										<h4 className="text-base font-semibold text-slate-900">
+											Kamera tidak dapat diakses
 										</h4>
-										<p className="text-xs text-rose-600 leading-relaxed max-w-xs mx-auto">
+										<p className="max-w-xs text-sm text-slate-600">
 											{cameraError}
 										</p>
 										<Button
 											type="button"
 											onClick={() => startCamera()}
-											size="sm"
-											className="bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs gap-1.5"
+											variant="outline"
+											className="h-11 rounded-xl text-sm"
 										>
-											<RefreshCw className="w-3.5 h-3.5" />
-											Coba Buka Kamera Lagi
+											Coba buka kamera lagi
 										</Button>
 									</div>
 								)}
 
-								{/* Shutter flash overlay */}
 								{isShutterActive && !cameraError && (
-									<div className="absolute inset-0 bg-white opacity-80 transition-opacity duration-300 pointer-events-none" />
+									<div className="pointer-events-none absolute inset-0 bg-white opacity-80 transition-opacity duration-300" />
 								)}
 
-								{/* Oval Facial Guide */}
 								{!cameraError && (
-									<div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center">
-										<div className="w-48 h-64 sm:w-56 sm:h-72 border-2 border-dashed border-white/60 rounded-full shadow-[0_0_0_9999px_rgba(0,0,0,0.35)] flex items-center justify-center">
-											<div className="w-full h-full border border-blue-400/40 rounded-full animate-pulse" />
-										</div>
-										<p className="mt-3 text-[11px] font-semibold text-white/90 bg-black/50 px-3 py-1 rounded-full backdrop-blur-xs">
-											Posisikan wajah Anda di dalam lingkaran
+									<div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+										<div className="h-64 w-48 rounded-full border-2 border-dashed border-white/70 shadow-[0_0_0_9999px_rgba(0,0,0,0.35)] sm:h-72 sm:w-56" />
+										<p className="mt-3 px-3 text-center text-sm font-medium text-white">
+											Posisikan wajah di dalam lingkaran
 										</p>
 									</div>
 								)}
-
-								{/* Top Live Badge */}
-								{!cameraError && (
-									<div className="absolute top-3 left-3 flex items-center gap-1.5 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-full text-white text-[10px] font-bold">
-										<span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
-										<span>LIVE WEBCAM</span>
-									</div>
-								)}
 							</div>
 
-							{/* GPS Status Card */}
-							<div
-								className={cn(
-									"p-3.5 rounded-xl border flex flex-col gap-2.5 text-xs transition-colors",
-									gpsStatus === "success"
-										? isWithinRadius
-											? "border-emerald-200 bg-emerald-50/80"
-											: "border-rose-300 bg-rose-50/90"
-										: gpsStatus === "loading"
-											? "border-slate-200 bg-slate-50/90"
-											: "border-rose-200 bg-rose-50/80",
-								)}
-							>
-								<div className="flex items-center justify-between gap-3">
-									<div className="flex items-center gap-2.5 min-w-0">
-										<div
-											className={cn(
-												"w-8 h-8 rounded-lg flex items-center justify-center shrink-0",
-												gpsStatus === "success"
-													? isWithinRadius
-														? "bg-emerald-100 text-emerald-700"
-														: "bg-rose-100 text-rose-700"
-													: gpsStatus === "loading"
-														? "bg-blue-100 text-blue-700"
-														: "bg-rose-100 text-rose-700",
-											)}
-										>
-											{gpsStatus === "loading" ? (
-												<Loader2 className="w-4 h-4 animate-spin" />
-											) : isWithinRadius ? (
-												<CheckCircle2 className="w-4 h-4" />
-											) : (
-												<AlertTriangle className="w-4 h-4" />
-											)}
-										</div>
-										<div className="min-w-0">
-											<div className="flex items-center gap-1.5 flex-wrap">
-												<p
-													className={cn(
-														"font-bold text-xs truncate",
-														gpsStatus === "success"
-															? isWithinRadius
-																? "text-emerald-900"
-																: "text-rose-900"
-															: "text-slate-800",
-													)}
-												>
-													{gpsStatus === "success"
-														? isWithinRadius
-															? "Lokasi Valid di Kampus"
-															: "Di Luar Radius Kampus"
-														: gpsStatus === "loading"
-															? "Membaca Lokasi Perangkat..."
-															: "Lokasi Belum Terdeteksi"}
-												</p>
-												{gpsStatus === "success" && (
-													<Badge
-														variant="outline"
-														className={cn(
-															"text-[9px] px-1.5 py-0 font-bold",
-															isWithinRadius
-																? "bg-emerald-100 text-emerald-800 border-emerald-300"
-																: "bg-rose-100 text-rose-800 border-rose-300",
-														)}
-													>
-														{isWithinRadius
-															? `${distanceMeters}m (Dalam Area)`
-															: `${distanceMeters}m (Di Luar Radius)`}
-													</Badge>
-												)}
-											</div>
-											<p className="text-[11px] text-slate-600 truncate mt-0.5">
-												{gpsStatus === "success" && coords
-													? `GPS HP: Lat ${coords.latitude.toFixed(4)}, Long ${coords.longitude.toFixed(4)} (±${coords.accuracy}m)`
-													: gpsErrorMsg ||
-														"Membaca sensor lokasi GPS perangkat..."}
-											</p>
-										</div>
-									</div>
-
-									<div className="flex items-center gap-1.5 shrink-0">
-										<Button
-											type="button"
-											size="sm"
-											variant="outline"
-											onClick={() => fetchGPS()}
-											title="Segarkan posisi GPS perangkat"
-											className="h-7 text-[11px] px-2.5 rounded-lg border-slate-300 gap-1"
-										>
-											<RefreshCw className="w-3 h-3" />
-											Segarkan
-										</Button>
-									</div>
-								</div>
-
-								{/* Warning jika berada di luar radius kampus */}
-								{gpsStatus === "success" && !isWithinRadius && (
-									<div className="p-2.5 rounded-lg bg-rose-100/80 border border-rose-300 text-[11px] text-rose-900 flex items-start gap-2">
-										<AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-										<div className="flex-1 space-y-1">
-											<p className="font-bold">
-												Presensi Tidak Dapat Dilakukan di Luar Kampus!
-											</p>
-											<p className="leading-relaxed">
-												Perangkat Anda saat ini terdeteksi berada{" "}
-												<strong>{distanceMeters} meter</strong> dari kampus
-												(Batas radius maksimal diperbolehkan:{" "}
-												<strong>{checkpoint.radiusMeters} meter</strong>).
-												Presensi wajib dilakukan secara langsung di lingkungan
-												Kampus Nusadaya Academy Bandar Lampung.
-											</p>
-										</div>
-									</div>
-								)}
-
-								{/* Error jika GPS gagal dibaca */}
-								{gpsStatus === "error" && gpsErrorMsg && (
-									<div className="p-2.5 rounded-lg bg-rose-50/90 border border-rose-200/80 text-[11px] text-rose-800 flex items-start gap-2">
-										<AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-										<div className="flex-1 space-y-1">
-											<p className="font-medium leading-relaxed">
-												{gpsErrorMsg}
-											</p>
-											<p className="text-slate-600">
-												Pastikan GPS perangkat Anda aktif dan Anda telah
-												mengizinkan akses lokasi pada browser untuk melanjutkan
-												presensi.
-											</p>
-										</div>
-									</div>
-								)}
-							</div>
-
-							{/* Action Shutter Button */}
-							<div className="pt-1">
-								<Button
-									onClick={handleCapture}
-									disabled={
-										!!cameraError ||
-										gpsStatus !== "success" ||
-										!coords ||
-										isWithinRadius === false
-									}
+							<div className="flex items-start justify-between gap-3">
+								<p
+									role="status"
 									className={cn(
-										"w-full h-12 font-bold rounded-xl shadow-md transition-all flex items-center justify-center gap-2 text-sm",
-										isWithinRadius === false
-											? "bg-rose-100 text-rose-700 hover:bg-rose-100 border border-rose-300 cursor-not-allowed opacity-90"
-											: "bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50",
+										"min-w-0 text-sm [overflow-wrap:anywhere]",
+										gpsOk
+											? "text-st-selesai-fg"
+											: gpsOut || gpsStatus === "error"
+												? "text-st-bermasalah-fg"
+												: "text-slate-600",
 									)}
 								>
-									<Camera className="w-4 h-4" />
-									<span>
-										{isWithinRadius === false
-											? "Presensi Diblokir (Di Luar Radius Kampus)"
-											: gpsStatus === "loading"
-												? "Membaca Lokasi Perangkat..."
-												: "Ambil Foto Selfie & Terverifikasi"}
-									</span>
+									{statusText}
+								</p>
+								<Button
+									type="button"
+									variant="ghost"
+									onClick={() => fetchGPS()}
+									title="Segarkan posisi GPS perangkat"
+									className="-my-2 -mr-2 h-11 shrink-0 px-3 text-sm text-[#0517B0]"
+								>
+									Segarkan
 								</Button>
-								{gpsStatus !== "success" && (
-									<p className="text-center text-[11px] text-amber-600 mt-1.5 flex items-center justify-center gap-1 font-medium">
-										<AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-										Menunggu titik koordinat GPS sebelum foto dapat diambil
-									</p>
-								)}
-								{gpsStatus === "success" && isWithinRadius === false && (
-									<p className="text-center text-[11px] text-rose-600 mt-1.5 flex items-center justify-center gap-1 font-semibold">
-										<AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-										Anda harus berada di lingkungan kampus untuk mengambil foto
-										absen
-									</p>
-								)}
 							</div>
+
+							{gpsOut && (
+								<p className="text-sm text-slate-600">
+									Presensi hanya bisa dilakukan di lokasi penugasan. Dekati
+									titik presensi lalu tekan Segarkan.
+								</p>
+							)}
+							{gpsStatus === "error" && (
+								<p className="text-sm text-slate-600">
+									Pastikan GPS aktif dan izin lokasi di peramban sudah
+									diberikan.
+								</p>
+							)}
+
+							<details className={detailClass}>
+								<summary className={summaryClass}>
+									Detail lokasi
+									<span aria-hidden="true" className="text-slate-400">
+										▾
+									</span>
+								</summary>
+								<div className="space-y-1 pb-3 text-sm text-slate-600">
+									<p className="font-medium text-slate-800">
+										{checkpoint.label}
+									</p>
+									<p>{checkpoint.address}</p>
+									<p>Radius maksimal {checkpoint.radiusMeters} m</p>
+									{coords && (
+										<p>
+											GPS perangkat: {coords.latitude.toFixed(4)},{" "}
+											{coords.longitude.toFixed(4)} (±{coords.accuracy} m)
+										</p>
+									)}
+								</div>
+							</details>
+
+							<Button
+								onClick={handleCapture}
+								disabled={
+									!!cameraError ||
+									gpsStatus !== "success" ||
+									!coords ||
+									isWithinRadius === false
+								}
+								className="h-12 w-full rounded-xl bg-primary text-base font-semibold text-white hover:bg-[#04128A] disabled:opacity-50"
+							>
+								{gpsOut
+									? "Di luar area presensi"
+									: gpsStatus === "loading"
+										? "Membaca lokasi..."
+										: "Ambil foto selfie"}
+							</Button>
 						</div>
 					)}
 
-					{/* STEP 2: PHOTO REVIEW */}
 					{step === "REVIEW" && capturedImageUrl && (
 						<div className="space-y-4">
-							<div className="relative rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-black">
-								<img
-									src={capturedImageUrl}
-									alt="Preview Selfie Absensi"
-									className="w-full h-auto object-cover max-h-[380px]"
-								/>
-								<div className="absolute top-3 right-3 bg-black/70 backdrop-blur-md px-2.5 py-1 rounded-full text-[10px] font-semibold text-emerald-400 flex items-center gap-1">
-									<ShieldCheck className="w-3.5 h-3.5" />
-									<span>Watermark Terpasang</span>
-								</div>
-							</div>
+							<img
+								src={capturedImageUrl}
+								alt="Pratinjau selfie presensi"
+								className="max-h-[380px] w-full rounded-xl border border-slate-200 bg-black object-cover"
+							/>
+							<p className="text-sm text-slate-600">
+								Foto sudah diberi watermark: nama, lokasi, koordinat, dan waktu.
+							</p>
 
-							<div className="p-3 bg-blue-50/70 border border-blue-200/80 rounded-xl text-xs space-y-1 text-slate-700">
-								<div className="flex items-center gap-2 font-bold text-blue-900">
-									<Sparkles className="w-4 h-4 text-blue-600" />
-									<span>Data Tersemat Pada Foto:</span>
-								</div>
-								<p className="text-slate-600 pl-6">
-									Mahasiswa:{" "}
-									<span className="font-semibold">{studentName}</span> (
-									{studentNim})
-								</p>
-								<p className="text-slate-600 pl-6">
-									Lokasi Kampus:{" "}
-									<span className="font-semibold">{checkpoint.label}</span>
-								</p>
-								<p className="text-slate-600 pl-6">
-									GPS Perangkat:{" "}
-									<span className="font-semibold">
-										{coords?.latitude.toFixed(6)},{" "}
-										{coords?.longitude.toFixed(6)}
-									</span>{" "}
-									(Akurasi ±{coords?.accuracy}m)
-								</p>
-								<p className="text-slate-600 pl-6">
-									Jarak ke Kampus:{" "}
-									<span className="font-semibold text-emerald-700">
-										{distanceMeters} meter
-									</span>{" "}
-									(Memenuhi radius batas ≤ {checkpoint.radiusMeters}m)
-								</p>
-								<p className="text-slate-600 pl-6">
-									Waktu Server:{" "}
-									<span className="font-semibold">{liveClock} WIB</span>
-								</p>
-							</div>
+							<details className={detailClass}>
+								<summary className={summaryClass}>
+									Data pada foto
+									<span aria-hidden="true" className="text-slate-400">
+										▾
+									</span>
+								</summary>
+								<dl className="space-y-1 pb-3 text-sm text-slate-600 [overflow-wrap:anywhere]">
+									<p>
+										Mahasiswa: {studentName} ({studentNim})
+									</p>
+									<p>Lokasi: {checkpoint.label}</p>
+									<p>
+										GPS: {coords?.latitude.toFixed(6)},{" "}
+										{coords?.longitude.toFixed(6)} (±{coords?.accuracy} m)
+									</p>
+									<p>
+										Jarak: {distanceMeters} m (batas {checkpoint.radiusMeters}{" "}
+										m)
+									</p>
+									<p>Waktu: {liveClock} WIB</p>
+								</dl>
+							</details>
 
-							<div className="grid grid-cols-2 gap-2.5 pt-1">
-								<Button
-									type="button"
-									variant="outline"
-									onClick={handleRetake}
-									className="h-11 rounded-xl text-slate-700 font-semibold border-slate-300 text-xs"
-								>
-									Ambil Ulang Foto
-								</Button>
+							<div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
 								<Button
 									type="button"
 									onClick={handleSubmit}
 									disabled={isWithinRadius === false}
-									className="h-11 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md disabled:opacity-50"
+									className="h-12 rounded-xl bg-primary text-base font-semibold text-white hover:bg-[#04128A] disabled:opacity-50 sm:order-2"
 								>
-									Kirim Presensi Sekarang
+									Kirim presensi
+								</Button>
+								<Button
+									type="button"
+									variant="outline"
+									onClick={handleRetake}
+									className="h-12 rounded-xl border-slate-300 text-sm font-medium text-slate-700 sm:order-1"
+								>
+									Ambil ulang
 								</Button>
 							</div>
 						</div>
 					)}
 
-					{/* STEP 3: SUBMITTING */}
 					{step === "SUBMITTING" && (
-						<div className="py-16 text-center space-y-4">
-							<div className="relative w-16 h-16 mx-auto flex items-center justify-center">
-								<div className="absolute inset-0 rounded-full border-4 border-blue-600/20 border-t-blue-600 animate-spin" />
-								<Camera className="w-6 h-6 text-blue-600" />
-							</div>
-							<div>
-								<h4 className="font-bold text-base text-slate-800">
-									Mengunggah Bukti Presensi...
-								</h4>
-								<p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
-									Sistem memverifikasi integritas foto, koordinat geolokasi, dan
-									mencatat kehadiran Anda.
-								</p>
-							</div>
+						<div className="space-y-2 py-16 text-center" role="status">
+							<Loader2 className="mx-auto size-6 animate-spin text-slate-500 motion-reduce:animate-none" />
+							<h4 className="text-base font-semibold text-slate-900">
+								Mengirim presensi...
+							</h4>
+							<p className="mx-auto max-w-xs text-sm text-slate-500">
+								Foto dan lokasi Anda sedang diperiksa.
+							</p>
 						</div>
 					)}
 
-					{/* STEP 4: RESULT */}
 					{step === "RESULT" && submissionResult && (
-						<div className="py-6 text-center space-y-4">
-							<div className="w-16 h-16 mx-auto rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shadow-sm">
-								<CheckCircle2 className="w-10 h-10" />
-							</div>
-
+						<div className="space-y-4 py-4 text-center">
 							<div className="space-y-1.5">
-								<h3 className="font-bold text-lg text-slate-800">
-									Presensi Berhasil Dikirim!
+								<h3 className="text-lg font-semibold text-slate-900">
+									Presensi terkirim
 								</h3>
-								<p className="text-xs text-slate-600 max-w-sm mx-auto leading-relaxed">
+								<p className="mx-auto max-w-sm text-sm text-slate-600">
 									{submissionResult.message}
 								</p>
+								{submissionResult.data?.distance !== undefined && (
+									<p className="text-sm text-slate-500">
+										Jarak ke titik {submissionResult.data.distance} m
+										{submissionResult.data.isWithinRadius
+											? ""
+											: " (menunggu verifikasi)"}
+									</p>
+								)}
 							</div>
-
-							{submissionResult.data?.distance !== undefined && (
-								<div className="inline-flex items-center gap-2 bg-slate-100 text-slate-700 px-3.5 py-1.5 rounded-full text-xs font-semibold">
-									<MapPin className="w-3.5 h-3.5 text-blue-600" />
-									<span>
-										Jarak ke Titik: {submissionResult.data.distance} meter
-									</span>
-									{submissionResult.data.isWithinRadius ? (
-										<span className="text-emerald-600">(Dalam Area)</span>
-									) : (
-										<span className="text-amber-600 font-bold">
-											(Menunggu Verifikasi)
-										</span>
-									)}
-								</div>
-							)}
-
-							<div className="pt-4">
-								<Button
-									onClick={onClose}
-									className="w-full h-11 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl text-xs"
-								>
-									Selesai & Tutup
-								</Button>
-							</div>
+							<Button
+								onClick={onClose}
+								className="h-12 w-full rounded-xl bg-primary text-base font-semibold text-white hover:bg-[#04128A]"
+							>
+								Selesai
+							</Button>
 						</div>
 					)}
 				</div>

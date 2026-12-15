@@ -1,27 +1,13 @@
 "use client";
 
-import {
-	AlertCircle,
-	Building2,
-	CheckCircle2,
-	Clock,
-	Lock,
-	Save,
-	Upload,
-} from "lucide-react";
+import { ArrowLeft, ChevronDown } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { formatTanggal, getJson } from "@/components/mahasiswa/portal-shared";
 import { AvatarPersonFallback } from "@/components/ui/AvatarPersonFallback";
 import { Avatar, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -32,9 +18,41 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { api } from "@/lib/eden";
+import { api, authFetch } from "@/lib/eden";
 import { useAuthStore } from "@/store";
 import { filterPhone, preventNonPhoneKey } from "@/utils/form-validators";
+
+type ProfileRequest = {
+	id: number;
+	field: "birthDate" | "parentName";
+	newValue: string;
+	status: "menunggu" | "disetujui" | "ditolak";
+	note: string | null;
+};
+
+/** Status pengajuan terbaru untuk satu data yang butuh ACC Akademik (P4). */
+function RequestNote({
+	requests,
+	field,
+}: {
+	requests: ProfileRequest[];
+	field: ProfileRequest["field"];
+}) {
+	const latest = requests.find((r) => r.field === field);
+	if (!latest || latest.status === "disetujui") return null;
+	const value =
+		field === "birthDate" ? formatTanggal(latest.newValue) : latest.newValue;
+	return latest.status === "menunggu" ? (
+		<p className="text-sm text-st-menunggu-fg">
+			Menunggu persetujuan Akademik: {value}
+		</p>
+	) : (
+		<p className="text-sm text-st-bermasalah-fg">
+			Perubahan ke {value} ditolak Akademik
+			{latest.note ? `: ${latest.note}` : "."}
+		</p>
+	);
+}
 
 export default function MahasiswaProfil() {
 	const { user, isAuthenticated, hasHydrated } = useAuthStore();
@@ -55,6 +73,10 @@ export default function MahasiswaProfil() {
 	const [parentJob, setParentJob] = useState("");
 	const [parentIncome, setParentIncome] = useState("");
 	const [parentPhone, setParentPhone] = useState("");
+	// Hubungan hanya ditanyakan bila belum ada data orang tua dari PMB
+	const [parentRelation, setParentRelation] = useState("");
+	const [hasParentRecord, setHasParentRecord] = useState(false);
+	const [requests, setRequests] = useState<ProfileRequest[]>([]);
 
 	useEffect(() => {
 		setMounted(true);
@@ -85,11 +107,24 @@ export default function MahasiswaProfil() {
 				setGender(data?.gender || "");
 				setSchoolOrigin(data?.schoolOrigin || "");
 
-				setParentName(data?.parentName || "");
-				setParentJob(data?.parentJob || "");
-				setParentIncome(data?.parentIncome || "");
-				setParentPhone(data?.parentPhone || "");
+				// Orang tua: satu sumber dengan data orang tua formulir PMB
+				const parent = await getJson<{
+					relation: string | null;
+					parentName: string | null;
+					parentJob: string | null;
+					parentIncome: string | null;
+					parentPhone: string | null;
+				}>("/mahasiswa/profil/orang-tua");
+				setParentName(parent?.parentName || "");
+				setParentJob(parent?.parentJob || "");
+				setParentIncome(parent?.parentIncome || "");
+				setParentPhone(parent?.parentPhone || "");
+				setParentRelation(parent?.relation || "");
+				setHasParentRecord(Boolean(parent?.relation));
 			}
+			setRequests(
+				(await getJson<ProfileRequest[]>("/mahasiswa/profil/pengajuan")) ?? [],
+			);
 		} catch (err) {
 			console.error(err);
 		}
@@ -104,6 +139,16 @@ export default function MahasiswaProfil() {
 			toast.error("Nomor telepon orang tua minimal 8 digit");
 			return;
 		}
+		const hasParentInput = [
+			parentName,
+			parentJob,
+			parentIncome,
+			parentPhone,
+		].some((v) => v.trim());
+		if (!hasParentRecord && hasParentInput && !parentRelation) {
+			toast.error("Pilih hubungan orang tua: ayah, ibu, atau wali");
+			return;
+		}
 		setIsSubmitting(true);
 		try {
 			const res = await api.mahasiswa.profil.patch({
@@ -112,13 +157,40 @@ export default function MahasiswaProfil() {
 				birthDate: birthDate ? new Date(birthDate).toISOString() : undefined,
 				gender,
 				schoolOrigin,
-				parentName,
-				parentJob,
-				parentIncome,
-				parentPhone,
 			});
+			// Orang tua disimpan ke data orang tua PMB (satu sumber)
+			const parentRes = await authFetch("/mahasiswa/profil/orang-tua", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					...(hasParentRecord || !parentRelation
+						? {}
+						: { relation: parentRelation }),
+					parentName,
+					parentJob,
+					parentIncome,
+					parentPhone,
+				}),
+			});
+			const parentBody = (await parentRes.json().catch(() => ({}))) as {
+				success?: boolean;
+				message?: string;
+				data?: { needsApproval?: boolean };
+			};
+			if (!parentBody.success) {
+				toast.error(parentBody.message || "Gagal menyimpan data orang tua");
+				return;
+			}
+			// P4: tanggal lahir & nama orang tua disimpan setelah disetujui Akademik
+			const needsApproval =
+				birthDate !== (student?.birthDate?.split("T")[0] || "") ||
+				Boolean(parentBody.data?.needsApproval);
 			if (res.data?.success) {
-				toast.success("Profil berhasil diperbarui");
+				toast.success(
+					needsApproval
+						? "Profil disimpan. Perubahan tanggal lahir / nama orang tua menunggu persetujuan Akademik."
+						: "Profil berhasil diperbarui",
+				);
 				fetchData();
 			} else {
 				toast.error(res.data?.message || "Gagal memperbarui profil");
@@ -169,6 +241,8 @@ export default function MahasiswaProfil() {
 			if (data.success) {
 				toast.success("Foto profil berhasil diperbarui");
 				fetchData();
+				// Beri tahu header (MahasiswaHeader) agar foto avatar ikut berganti
+				window.dispatchEvent(new Event("mahasiswa:foto-diperbarui"));
 			} else {
 				toast.error(data.message || "Gagal mengunggah foto");
 			}
@@ -182,350 +256,348 @@ export default function MahasiswaProfil() {
 
 	if (!mounted) return null;
 
+	// Hanya baris penempatan yang terisi; perusahaan disembunyikan bila sama dengan mitra.
+	const intern = student?.internship;
+	const city = intern?.destinationCity;
+	const country = intern?.agenNegaraTujuan || student?.destinationCountry;
+	const internshipRows = (
+		[
+			[
+				"Mitra penempatan",
+				intern?.mitraPenempatanNama || intern?.internshipCompany,
+			],
+			[
+				"Hotel / perusahaan magang",
+				intern?.mitraPenempatanNama &&
+				intern?.internshipCompany !== intern?.mitraPenempatanNama
+					? intern?.internshipCompany
+					: null,
+			],
+			[
+				"Kota & negara tujuan",
+				city && country ? `${city} (${country})` : city || country,
+			],
+			["Departemen peminatan", intern?.agenPeminatan || student?.subProgram],
+			["Durasi magang", intern?.internshipDuration],
+			[
+				"Perkiraan keberangkatan",
+				intern?.estDepartureDate
+					? new Date(intern.estDepartureDate).toLocaleDateString("id-ID", {
+							day: "numeric",
+							month: "long",
+							year: "numeric",
+						})
+					: null,
+			],
+		] as [string, string | null | undefined][]
+	).filter(([, value]) => value);
+
 	return (
-		<div className="max-w-4xl mx-auto space-y-6">
-			<Card className="border-slate-200 shadow-sm overflow-hidden">
-				<div className="h-2 w-full bg-[#0517B0]"></div>
-				<CardHeader className="border-b border-slate-100 bg-slate-50/50 pb-6">
-					<CardTitle className="text-2xl text-slate-800">
-						Profil & Biodata Mahasiswa
-					</CardTitle>
-					<CardDescription className="text-sm mt-1">
-						Lengkapi data diri Anda sesuai dengan identitas kependudukan yang
-						sah. Beberapa data akademik dikunci dan hanya dapat diubah oleh
-						administrator.
-					</CardDescription>
-				</CardHeader>
-				<CardContent className="p-6">
-					{/* FOTO PROFIL */}
-					<div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 mb-8 pb-8 border-b border-slate-100">
-						<Avatar className="h-32 w-32 border-4 border-white shadow-md">
-							<AvatarImage
-								src={
-									student?.profilePhotoUrl
-										? `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"}${student.profilePhotoUrl}`
-										: ""
+		<div className="max-w-3xl space-y-10 pb-20 sm:pb-12 [&_[data-slot=input]]:min-h-11 [&_[data-slot=select-trigger]]:min-h-11 [&_button]:min-h-11">
+			<div className="space-y-4">
+				<Link
+					href="/mahasiswa/saya"
+					className="inline-flex min-h-11 items-center text-sm font-medium text-slate-600 hover:text-slate-900"
+				>
+					<ArrowLeft className="mr-1 h-4 w-4" aria-hidden /> Kembali ke Saya
+				</Link>
+				<header className="space-y-1">
+					<h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
+						Profil
+					</h1>
+				</header>
+			</div>
+
+			{/* FOTO PROFIL */}
+			<section
+				aria-labelledby="foto-profil"
+				className="flex items-center gap-4 sm:gap-5"
+			>
+				<Avatar className="h-20 w-20 shrink-0 border border-slate-200">
+					<AvatarImage
+						src={
+							student?.profilePhotoUrl
+								? `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"}${student.profilePhotoUrl}`
+								: ""
+						}
+					/>
+					<AvatarPersonFallback />
+				</Avatar>
+				<div className="min-w-0 space-y-2">
+					<h2 id="foto-profil" className="sr-only">
+						Foto profil
+					</h2>
+					<p className="text-sm text-slate-500">Pas foto formal, maks. 2 MB.</p>
+					<div className="relative w-fit">
+						<Button
+							disabled={isUploading}
+							variant="outline"
+							className="border-slate-300 text-slate-700 hover:bg-slate-50"
+						>
+							{isUploading ? "Mengunggah..." : "Ganti foto"}
+						</Button>
+						<input
+							type="file"
+							accept="image/*"
+							aria-label="Ganti foto profil"
+							className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
+							onChange={handlePhotoUpload}
+							disabled={isUploading || !student}
+						/>
+					</div>
+				</div>
+			</section>
+
+			{/* DATA PRIBADI */}
+			<section aria-labelledby="data-pribadi" className="space-y-5">
+				<h2
+					id="data-pribadi"
+					className="text-base font-semibold text-slate-900"
+				>
+					Data pribadi
+				</h2>
+				<div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
+					<div className="space-y-2">
+						<Label htmlFor="profil-tempat-lahir">Tempat lahir</Label>
+						<Input
+							id="profil-tempat-lahir"
+							value={birthPlace}
+							onChange={(e) => setBirthPlace(e.target.value)}
+							placeholder="Kota kelahiran"
+						/>
+					</div>
+					<div className="space-y-2">
+						<Label htmlFor="profil-tanggal-lahir">
+							Tanggal lahir
+							<span className="font-normal text-slate-500">
+								{" "}
+								· diperiksa Akademik
+							</span>
+						</Label>
+						<Input
+							id="profil-tanggal-lahir"
+							type="date"
+							value={birthDate}
+							onChange={(e) => setBirthDate(e.target.value)}
+						/>
+						<RequestNote requests={requests} field="birthDate" />
+					</div>
+					<div className="space-y-2">
+						<Label htmlFor="profil-jenis-kelamin">Jenis kelamin</Label>
+						<Select
+							value={gender}
+							onValueChange={(val) => setGender(val || "")}
+						>
+							<SelectTrigger id="profil-jenis-kelamin" className="w-full">
+								<SelectValue placeholder="Pilih jenis kelamin" />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="Laki-laki">Laki-laki</SelectItem>
+								<SelectItem value="Perempuan">Perempuan</SelectItem>
+							</SelectContent>
+						</Select>
+					</div>
+					<div className="space-y-2">
+						<Label htmlFor="profil-telepon">Nomor HP / WhatsApp aktif</Label>
+						<Input
+							id="profil-telepon"
+							inputMode="tel"
+							value={phone}
+							onKeyDown={preventNonPhoneKey}
+							onChange={(e) => setPhone(filterPhone(e.target.value, 15))}
+							placeholder="Contoh: 081234567890"
+						/>
+					</div>
+					<div className="space-y-2 sm:col-span-2">
+						<Label htmlFor="profil-asal-sekolah">
+							Asal sekolah (SMA/SMK/sederajat)
+						</Label>
+						<Input
+							id="profil-asal-sekolah"
+							value={schoolOrigin}
+							onChange={(e) => setSchoolOrigin(e.target.value)}
+							placeholder="Nama sekolah asal"
+						/>
+					</div>
+				</div>
+			</section>
+
+			{/* ORANG TUA */}
+			<section aria-labelledby="orang-tua" className="space-y-5">
+				<h2 id="orang-tua" className="text-base font-semibold text-slate-900">
+					Orang tua / wali
+				</h2>
+				<div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
+					{!hasParentRecord && (
+						<div className="space-y-2 sm:col-span-2">
+							<Label htmlFor="profil-hubungan-ortu">Hubungan</Label>
+							<Select
+								value={parentRelation}
+								onValueChange={(val) => setParentRelation(val || "")}
+							>
+								<SelectTrigger
+									id="profil-hubungan-ortu"
+									className="w-full sm:w-1/2"
+								>
+									<SelectValue placeholder="Pilih ayah, ibu, atau wali" />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="ayah">Ayah</SelectItem>
+									<SelectItem value="ibu">Ibu</SelectItem>
+									<SelectItem value="wali">Wali</SelectItem>
+								</SelectContent>
+							</Select>
+						</div>
+					)}
+					<div className="space-y-2">
+						<Label htmlFor="profil-nama-ortu">
+							Nama orang tua / wali
+							<span className="font-normal text-slate-500">
+								{" "}
+								· diperiksa Akademik
+							</span>
+						</Label>
+						<Input
+							id="profil-nama-ortu"
+							value={parentName}
+							onChange={(e) => setParentName(e.target.value)}
+							placeholder="Nama lengkap orang tua"
+						/>
+						<RequestNote requests={requests} field="parentName" />
+					</div>
+					<div className="space-y-2">
+						<Label htmlFor="profil-telepon-ortu">Nomor HP orang tua</Label>
+						<Input
+							id="profil-telepon-ortu"
+							inputMode="tel"
+							value={parentPhone}
+							onKeyDown={preventNonPhoneKey}
+							onChange={(e) => setParentPhone(filterPhone(e.target.value, 15))}
+							placeholder="Untuk dihubungi saat darurat"
+						/>
+					</div>
+					<div className="space-y-2">
+						<Label htmlFor="profil-pekerjaan-ortu">Pekerjaan orang tua</Label>
+						<Input
+							id="profil-pekerjaan-ortu"
+							value={parentJob}
+							onChange={(e) => setParentJob(e.target.value)}
+							placeholder="Pekerjaan saat ini"
+						/>
+					</div>
+					<div className="space-y-2">
+						<Label htmlFor="profil-penghasilan-ortu">
+							Perkiraan penghasilan per bulan
+						</Label>
+						<Select
+							value={parentIncome}
+							onValueChange={(val) => setParentIncome(val || "")}
+						>
+							<SelectTrigger id="profil-penghasilan-ortu" className="w-full">
+								<SelectValue placeholder="Pilih kisaran penghasilan" />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="< Rp 1.000.000">
+									Kurang dari Rp 1.000.000
+								</SelectItem>
+								<SelectItem value="Rp 1.000.000 - Rp 3.000.000">
+									Rp 1.000.000 - Rp 3.000.000
+								</SelectItem>
+								<SelectItem value="Rp 3.000.000 - Rp 5.000.000">
+									Rp 3.000.000 - Rp 5.000.000
+								</SelectItem>
+								<SelectItem value="Rp 5.000.000 - Rp 10.000.000">
+									Rp 5.000.000 - Rp 10.000.000
+								</SelectItem>
+								<SelectItem value="> Rp 10.000.000">
+									Lebih dari Rp 10.000.000
+								</SelectItem>
+							</SelectContent>
+						</Select>
+					</div>
+				</div>
+			</section>
+
+			{/* SIMPAN: menempel di atas menu bawah pada HP, di akhir formulir pada layar lebar */}
+			<div className="fixed inset-x-0 bottom-[calc(3.5rem_+_env(safe-area-inset-bottom))] z-30 max-sm:mb-0 border-t border-slate-200 bg-white px-4 py-3 sm:static sm:z-auto sm:border-0 sm:bg-transparent sm:p-0">
+				<Button
+					onClick={handleSave}
+					disabled={isSubmitting}
+					className="min-h-11 w-full bg-[#0517B0] text-white hover:bg-[#04128A] sm:w-auto sm:px-6"
+				>
+					{isSubmitting ? "Menyimpan..." : "Simpan perubahan"}
+				</Button>
+			</div>
+
+			{/* DATA DARI STAF (hanya baca) */}
+			<section aria-labelledby="data-staf" className="space-y-1">
+				<h2 id="data-staf" className="text-base font-semibold text-slate-900">
+					Data dari staf
+				</h2>
+				<div className="mt-3 divide-y divide-slate-200 border-y border-slate-200">
+					<details className="group">
+						<summary className="zebra-head flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-medium text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/30">
+							Data akademik
+							<ChevronDown
+								className="h-4 w-4 shrink-0 text-slate-500 transition-transform group-open:rotate-180"
+								aria-hidden
+							/>
+						</summary>
+						<dl className="grid grid-cols-1 gap-4 pb-4 sm:grid-cols-2">
+							<ReadOnly
+								label="Program & angkatan"
+								value={
+									student?.program
+										? `${student.program} (${student.cohort})`
+										: null
 								}
 							/>
-							<AvatarPersonFallback />
-						</Avatar>
-						<div className="flex flex-col items-center sm:items-start gap-2">
-							<h3 className="text-lg font-semibold text-slate-800">
-								Foto Profil
-							</h3>
-							<p className="text-sm text-slate-500 text-center sm:text-left mb-2 max-w-sm">
-								Gunakan pas foto formal berlatar belakang warna solid
-								(merah/biru). Maksimal ukuran file 2MB.
+							<ReadOnly
+								label="Dosen PA"
+								value={student?.pa?.fullName || "Belum ditentukan"}
+							/>
+						</dl>
+					</details>
+					<details className="group">
+						<summary className="zebra-head flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-medium text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/30">
+							<span>Penempatan magang</span>
+							<span className="ml-auto text-xs font-normal text-slate-500">
+								{student?.internship?.agenReady
+									? "Terverifikasi"
+									: "Dalam proses"}
+							</span>
+							<ChevronDown
+								className="h-4 w-4 shrink-0 text-slate-500 transition-transform group-open:rotate-180"
+								aria-hidden
+							/>
+						</summary>
+						{internshipRows.length > 0 ? (
+							<dl className="grid grid-cols-1 gap-4 pb-4 sm:grid-cols-2">
+								{internshipRows.map(([label, value]) => (
+									<ReadOnly key={label} label={label} value={value} />
+								))}
+							</dl>
+						) : (
+							<p className="pb-4 text-sm text-slate-500">
+								Belum ada data penempatan.
 							</p>
-							<div className="relative">
-								<Button
-									disabled={isUploading}
-									variant="outline"
-									className="border-[#0517B0] text-[#0517B0] hover:bg-blue-50"
-								>
-									{isUploading ? (
-										"Mengunggah..."
-									) : (
-										<>
-											<Upload className="w-4 h-4 mr-2" /> Unggah Foto Baru
-										</>
-									)}
-								</Button>
-								<input
-									type="file"
-									accept="image/*"
-									className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
-									onChange={handlePhotoUpload}
-									disabled={isUploading || !student}
-								/>
-							</div>
-						</div>
-					</div>
+						)}
+					</details>
+				</div>
+			</section>
+		</div>
+	);
+}
 
-					{/* DATA READ-ONLY */}
-					<div className="mb-10">
-						<div className="flex items-center gap-2 mb-4">
-							<Lock className="w-4 h-4 text-slate-500" />
-							<h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider">
-								Data Akademik (Terkunci)
-							</h3>
-						</div>
-						<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-100">
-							<div>
-								<Label className="text-xs text-slate-500 font-semibold mb-1 block">
-									Nama Lengkap
-								</Label>
-								<p className="font-medium text-slate-800 text-sm truncate">
-									{student?.name || "-"}
-								</p>
-							</div>
-							<div>
-								<Label className="text-xs text-slate-500 font-semibold mb-1 block">
-									NIM
-								</Label>
-								<p className="font-medium text-slate-800 text-sm">
-									{student?.nim || "-"}
-								</p>
-							</div>
-							<div>
-								<Label className="text-xs text-slate-500 font-semibold mb-1 block">
-									Program & Angkatan
-								</Label>
-								<p className="font-medium text-slate-800 text-sm">
-									{student?.program || "-"} ({student?.cohort})
-								</p>
-							</div>
-							<div>
-								<Label className="text-xs text-slate-500 font-semibold mb-1 block">
-									Dosen PA
-								</Label>
-								<p className="font-medium text-slate-800 text-sm truncate">
-									{student?.pa?.fullName || "Belum Ditentukan"}
-								</p>
-							</div>
-						</div>
-					</div>
-
-					{/* DATA PENEMPATAN MAGANG (TERKUNCI) */}
-					<div className="mb-10">
-						<div className="flex items-center justify-between mb-4">
-							<div className="flex items-center gap-2">
-								<Building2 className="w-4 h-4 text-[#0517B0]" />
-								<h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider">
-									Informasi Penempatan Magang Industri
-								</h3>
-							</div>
-							{student?.internship?.agenReady ? (
-								<Badge className="bg-emerald-100 text-emerald-800 border-0 text-xs font-semibold gap-1">
-									<CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />{" "}
-									Penempatan Terverifikasi
-								</Badge>
-							) : (
-								<Badge
-									variant="outline"
-									className="text-slate-500 bg-white text-xs font-medium gap-1"
-								>
-									<Clock className="w-3.5 h-3.5 text-amber-500" /> Proses
-									Penempatan
-								</Badge>
-							)}
-						</div>
-						<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-100">
-							<div>
-								<Label className="text-xs text-slate-500 font-semibold mb-1 block">
-									Mitra Penempatan
-								</Label>
-								<p className="font-semibold text-slate-900 text-sm">
-									{student?.internship?.mitraPenempatanNama ||
-										student?.internship?.internshipCompany ||
-										"-"}
-								</p>
-							</div>
-							<div>
-								<Label className="text-xs text-slate-500 font-semibold mb-1 block">
-									Hotel / Perusahaan Magang
-								</Label>
-								<p className="font-medium text-slate-800 text-sm truncate">
-									{student?.internship?.internshipCompany || "-"}
-								</p>
-							</div>
-							<div>
-								<Label className="text-xs text-slate-500 font-semibold mb-1 block">
-									Kota & Negara Tujuan
-								</Label>
-								<p className="font-medium text-slate-800 text-sm">
-									{student?.internship?.destinationCity || "-"} (
-									{student?.internship?.agenNegaraTujuan ||
-										student?.destinationCountry ||
-										"-"}
-									)
-								</p>
-							</div>
-							<div>
-								<Label className="text-xs text-slate-500 font-semibold mb-1 block">
-									Departemen Peminatan
-								</Label>
-								<p className="font-bold text-blue-700 text-sm">
-									{student?.internship?.agenPeminatan ||
-										student?.subProgram ||
-										"-"}
-								</p>
-							</div>
-							<div>
-								<Label className="text-xs text-slate-500 font-semibold mb-1 block">
-									Durasi Magang
-								</Label>
-								<p className="font-medium text-slate-800 text-sm">
-									{student?.internship?.internshipDuration ||
-										"12 Bulan (1 Tahun)"}
-								</p>
-							</div>
-							<div>
-								<Label className="text-xs text-slate-500 font-semibold mb-1 block">
-									Estimasi Keberangkatan
-								</Label>
-								<p className="font-medium text-slate-800 text-sm">
-									{student?.internship?.estDepartureDate
-										? new Date(
-												student.internship.estDepartureDate,
-											).toLocaleDateString("id-ID", {
-												day: "numeric",
-												month: "long",
-												year: "numeric",
-											})
-										: "-"}
-								</p>
-							</div>
-						</div>
-					</div>
-
-					{/* DATA EDITABLE: PRIBADI */}
-					<div className="mb-10">
-						<h3 className="text-sm font-bold text-[#0517B0] uppercase tracking-wider mb-4 pb-2 border-b border-slate-100">
-							Informasi Pribadi
-						</h3>
-						<div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
-							<div className="grid grid-cols-2 gap-4 md:col-span-2">
-								<div className="space-y-2">
-									<Label>Tempat Lahir</Label>
-									<Input
-										value={birthPlace}
-										onChange={(e) => setBirthPlace(e.target.value)}
-										placeholder="Kota kelahiran"
-									/>
-								</div>
-								<div className="space-y-2">
-									<Label>Tanggal Lahir</Label>
-									<Input
-										type="date"
-										value={birthDate}
-										onChange={(e) => setBirthDate(e.target.value)}
-									/>
-								</div>
-							</div>
-							<div className="space-y-2">
-								<Label>Jenis Kelamin</Label>
-								<Select
-									value={gender}
-									onValueChange={(val) => setGender(val || "")}
-								>
-									<SelectTrigger>
-										<SelectValue placeholder="Pilih Jenis Kelamin" />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="Laki-laki">Laki-laki</SelectItem>
-										<SelectItem value="Perempuan">Perempuan</SelectItem>
-									</SelectContent>
-								</Select>
-							</div>
-							<div className="space-y-2">
-								<Label>Nomor Telepon / WhatsApp Aktif</Label>
-								<Input
-									value={phone}
-									onKeyDown={preventNonPhoneKey}
-									onChange={(e) => setPhone(filterPhone(e.target.value, 15))}
-									placeholder="Contoh: 081234567890"
-								/>
-							</div>
-							<div className="space-y-2">
-								<Label>Asal Sekolah (SMA/SMK/Sederajat)</Label>
-								<Input
-									value={schoolOrigin}
-									onChange={(e) => setSchoolOrigin(e.target.value)}
-									placeholder="Nama sekolah asal"
-								/>
-							</div>
-						</div>
-					</div>
-
-					{/* DATA EDITABLE: ORANG TUA */}
-					<div className="mb-8">
-						<h3 className="text-sm font-bold text-[#0517B0] uppercase tracking-wider mb-4 pb-2 border-b border-slate-100">
-							Informasi Orang Tua / Wali
-						</h3>
-						<div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
-							<div className="space-y-2">
-								<Label>Nama Orang Tua / Wali</Label>
-								<Input
-									value={parentName}
-									onChange={(e) => setParentName(e.target.value)}
-									placeholder="Nama lengkap orang tua"
-								/>
-							</div>
-							<div className="space-y-2">
-								<Label>Nomor Telepon Orang Tua</Label>
-								<Input
-									value={parentPhone}
-									onKeyDown={preventNonPhoneKey}
-									onChange={(e) =>
-										setParentPhone(filterPhone(e.target.value, 15))
-									}
-									placeholder="Nomor kontak orang tua darurat"
-								/>
-							</div>
-							<div className="space-y-2">
-								<Label>Pekerjaan Orang Tua</Label>
-								<Input
-									value={parentJob}
-									onChange={(e) => setParentJob(e.target.value)}
-									placeholder="Pekerjaan saat ini"
-								/>
-							</div>
-							<div className="space-y-2">
-								<Label>Estimasi Penghasilan per Bulan</Label>
-								<Select
-									value={parentIncome}
-									onValueChange={(val) => setParentIncome(val || "")}
-								>
-									<SelectTrigger>
-										<SelectValue placeholder="Pilih Kisaran Penghasilan" />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="< Rp 1.000.000">
-											Kurang dari Rp 1.000.000
-										</SelectItem>
-										<SelectItem value="Rp 1.000.000 - Rp 3.000.000">
-											Rp 1.000.000 - Rp 3.000.000
-										</SelectItem>
-										<SelectItem value="Rp 3.000.000 - Rp 5.000.000">
-											Rp 3.000.000 - Rp 5.000.000
-										</SelectItem>
-										<SelectItem value="Rp 5.000.000 - Rp 10.000.000">
-											Rp 5.000.000 - Rp 10.000.000
-										</SelectItem>
-										<SelectItem value="> Rp 10.000.000">
-											Lebih dari Rp 10.000.000
-										</SelectItem>
-									</SelectContent>
-								</Select>
-							</div>
-						</div>
-					</div>
-
-					<div className="flex items-center justify-between p-4 bg-blue-50 border border-blue-100 rounded-lg">
-						<div className="flex items-center gap-3">
-							<AlertCircle className="w-5 h-5 text-blue-600 shrink-0" />
-							<p className="text-sm text-blue-800">
-								Pastikan semua data terisi dengan benar. Data ini akan digunakan
-								untuk keperluan pemberkasan.
-							</p>
-						</div>
-						<Button
-							onClick={handleSave}
-							disabled={isSubmitting}
-							className="bg-[#0517B0] hover:bg-[#04128A] text-white whitespace-nowrap ml-4"
-						>
-							{isSubmitting ? (
-								"Menyimpan..."
-							) : (
-								<>
-									<Save className="w-4 h-4 mr-2" /> Simpan Data
-								</>
-							)}
-						</Button>
-					</div>
-				</CardContent>
-			</Card>
+/** Satu pasang label–nilai data yang hanya bisa dibaca. */
+function ReadOnly({ label, value }: { label: string; value?: string | null }) {
+	if (!value) return null;
+	return (
+		<div className="min-w-0">
+			<dt className="text-xs text-slate-500">{label}</dt>
+			<dd className="mt-0.5 text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">
+				{value}
+			</dd>
 		</div>
 	);
 }

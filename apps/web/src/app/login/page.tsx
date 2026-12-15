@@ -16,6 +16,7 @@ import {
 	ShieldCheck,
 } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -105,6 +106,18 @@ function CredentialsForm({
 							<Eye className="h-5 w-5" />
 						)}
 					</button>
+				</div>
+				<div className="flex justify-end">
+					<Link
+						href={
+							email
+								? `/lupa-sandi?akun=${encodeURIComponent(email)}`
+								: "/lupa-sandi"
+						}
+						className="inline-flex min-h-11 items-center text-sm font-medium text-slate-600 underline decoration-slate-300 underline-offset-4 hover:text-slate-900 hover:decoration-slate-900"
+					>
+						Lupa kata sandi?
+					</Link>
 				</div>
 			</div>
 
@@ -555,6 +568,15 @@ function LoginForm() {
 							</AlertDescription>
 						</div>
 					</Alert>
+				)}
+
+				{reason === "password_reset" && step === "credentials" && (
+					<p
+						role="status"
+						className="mb-5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700"
+					>
+						Kata sandi baru sudah tersimpan. Silakan masuk.
+					</p>
 				)}
 
 				{/* Success Alert */}
