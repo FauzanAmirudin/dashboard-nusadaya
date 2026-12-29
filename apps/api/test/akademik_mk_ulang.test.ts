@@ -22,6 +22,7 @@ import {
 	getStudentKrsView,
 	saveStudentKrsSelection,
 } from "../src/modules/academic/krs.service";
+import { buatMahasiswaUji, hapusMahasiswaUji, hari } from "./mahasiswa-uji";
 
 describe("MK wajib ulang otomatis masuk KRS (prototipe Bab 16)", () => {
 	it("semua skenario prototipe terpenuhi", async () => {
@@ -43,9 +44,7 @@ describe("MK wajib ulang otomatis masuk KRS (prototipe Bab 16)", () => {
 				.where(eq(academicTerms.id, term.id));
 			await cacheDel("cache:academic-term:active");
 		};
-		const st = (await db.query.students.findFirst({
-			where: eq(students.id, 312),
-		}))!;
+		const st = await buatMahasiswaUji();
 		const origSem = st.currentSemester;
 		const anyClass = (await db.query.courses.findFirst({
 			where: eq(courses.termId, term.id),
@@ -115,10 +114,10 @@ describe("MK wajib ulang otomatis masuk KRS (prototipe Bab 16)", () => {
 				.returning();
 			c.g = g.id;
 			await setWin({
-				krsStartDate: "2026-11-28",
-				krsEndDate: "2026-12-04",
-				krsReviewEndDate: "2026-12-07",
-				krsRevisionEndDate: "2026-12-10",
+				krsStartDate: hari(-4),
+				krsEndDate: hari(2),
+				krsReviewEndDate: hari(5),
+				krsRevisionEndDate: hari(8),
 			});
 			let v = await getStudentKrsView(st.id);
 			ok(
@@ -217,6 +216,7 @@ describe("MK wajib ulang otomatis masuk KRS (prototipe Bab 16)", () => {
 				.where(eq(students.id, st.id));
 			await setWin(orig);
 			console.log("Data uji dibersihkan.");
+			await hapusMahasiswaUji(st.id);
 		}
 		expect(failures).toEqual([]);
 	}, 60000);

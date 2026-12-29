@@ -1,21 +1,18 @@
 /**
  * P4 (9 Des 2026): tanggal lahir & nama orang tua yang diubah mahasiswa
  * menunggu ACC Akademik; data lain tetap langsung tersimpan.
- * Menulis ke DB lokal (mahasiswa1), lalu mengembalikan nilai awalnya.
+ * Menulis ke DB lokal (mahasiswa uji), lalu menghapusnya.
  */
 import { afterAll, describe, expect, it } from "bun:test";
 import { jwt } from "@elysiajs/jwt";
-import { and, eq, gte } from "drizzle-orm";
+import { eq, gte } from "drizzle-orm";
 import { Elysia } from "elysia";
 import { app } from "../src";
 import { db } from "../src/db";
-import {
-	notifications,
-	profileChangeRequests,
-	students,
-} from "../src/db/schema";
+import { notifications, students } from "../src/db/schema";
 import { JWT_SECRET } from "../src/middleware/auth";
 import { normalizeValue } from "../src/modules/student-portal/profile-requests.service";
+import { buatMahasiswaUji, hapusMahasiswaUji } from "./mahasiswa-uji";
 
 async function tokenFor(role: string, id: number) {
 	const signer = new Elysia()
@@ -39,34 +36,11 @@ const call = (token: string, method: string, path: string, body?: unknown) =>
 	);
 
 const startedAt = new Date(Date.now() - 1000);
-const student = await db.query.students.findFirst({
-	where: eq(students.nim, "250001"),
-});
-const original = student
-	? {
-			birthDate: student.birthDate,
-			parentName: student.parentName,
-			birthPlace: student.birthPlace,
-			updatedAt: student.updatedAt,
-		}
-	: null;
+const student = await buatMahasiswaUji();
 
 afterAll(async () => {
-	if (!student || !original) return;
-	await db.update(students).set(original).where(eq(students.id, student.id));
-	await db
-		.delete(profileChangeRequests)
-		.where(eq(profileChangeRequests.studentId, student.id));
-	if (student.studentUserId) {
-		await db
-			.delete(notifications)
-			.where(
-				and(
-					eq(notifications.userId, student.studentUserId),
-					gte(notifications.createdAt, startedAt),
-				),
-			);
-	}
+	await db.delete(notifications).where(gte(notifications.createdAt, startedAt));
+	await hapusMahasiswaUji(student.id);
 });
 
 describe("Normalisasi nilai pembanding", () => {
@@ -78,9 +52,9 @@ describe("Normalisasi nilai pembanding", () => {
 	});
 });
 
-describe.skipIf(!student?.studentUserId)("Alur pengajuan profil", () => {
+describe("Alur pengajuan profil", () => {
 	it("simpan profil → tgl lahir & ortu jadi pengajuan, data lain langsung", async () => {
-		const mhs = await tokenFor("mahasiswa", student!.studentUserId!);
+		const mhs = await tokenFor("mahasiswa", student.studentUserId!);
 		const akd = await tokenFor("akademik", 36);
 
 		const res = await call(mhs, "PATCH", "/mahasiswa/profil", {
@@ -91,13 +65,13 @@ describe.skipIf(!student?.studentUserId)("Alur pengajuan profil", () => {
 		expect(res.status).toBe(200);
 
 		const after = await db.query.students.findFirst({
-			where: eq(students.id, student!.id),
+			where: eq(students.id, student.id),
 		});
 		expect(after?.birthPlace).toBe("UJI Kota");
 		expect(normalizeValue("birthDate", after?.birthDate)).toBe(
-			normalizeValue("birthDate", original!.birthDate),
+			normalizeValue("birthDate", student.birthDate),
 		);
-		expect(after?.parentName).toBe(original!.parentName);
+		expect(after?.parentName).toBe(student.parentName);
 
 		const own = await (
 			await call(mhs, "GET", "/mahasiswa/profil/pengajuan")
@@ -157,9 +131,9 @@ describe.skipIf(!student?.studentUserId)("Alur pengajuan profil", () => {
 		expect((await approve()).status).toBe(409);
 
 		const final = await db.query.students.findFirst({
-			where: eq(students.id, student!.id),
+			where: eq(students.id, student.id),
 		});
 		expect(normalizeValue("birthDate", final?.birthDate)).toBe("2001-02-03");
-		expect(final?.parentName).toBe(original!.parentName);
+		expect(final?.parentName).toBe(student.parentName);
 	});
 });

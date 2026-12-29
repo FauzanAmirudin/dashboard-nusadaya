@@ -17,7 +17,6 @@ import {
 	courses,
 	krsItems,
 	masterCourses,
-	students,
 } from "../src/db/schema";
 import { getAcademicAccRequirements } from "../src/lib/academic-acc-requirements";
 import { JWT_SECRET } from "../src/middleware/auth";
@@ -27,6 +26,7 @@ import {
 	previewSemesterRollover,
 } from "../src/modules/academic/curriculum.service";
 import { GradeCalculationService } from "../src/modules/academic/grade-calculation.service";
+import { buatMahasiswaUji, hapusMahasiswaUji } from "./mahasiswa-uji";
 
 async function tokenFor(role: string, id: number) {
 	const signer = new Elysia()
@@ -55,9 +55,7 @@ describe("Alur nilai, remedial, ACC, kunci periode, pergantian semester", () => 
 			if (!c) failures.push(m);
 		};
 		const term = (await getActiveAcademicTerm())!;
-		const st = (await db.query.students.findFirst({
-			where: eq(students.id, 312),
-		}))!;
+		const st = await buatMahasiswaUji();
 		const anyClass = (await db.query.courses.findFirst({
 			where: eq(courses.termId, term.id),
 		}))!;
@@ -247,6 +245,7 @@ describe("Alur nilai, remedial, ACC, kunci periode, pergantian semester", () => 
 					.delete(masterCourses)
 					.where(inArray(masterCourses.id, made.masterIds));
 			console.log("Data uji dibersihkan.");
+			await hapusMahasiswaUji(st.id);
 		}
 		expect(failures).toEqual([]);
 	}, 60000);

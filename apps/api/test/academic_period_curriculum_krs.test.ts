@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { jwt } from "@elysiajs/jwt";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { Elysia } from "elysia";
@@ -36,8 +36,22 @@ import { curriculumRouter } from "../src/routes/curriculum";
 describe("Periode Akademik, Kurikulum Paket Semester, KRS & Rollover (Fase 1 s.d. 9)", () => {
 	let adminUser: any;
 	let adminToken: string;
+	let semesterAsli: { id: number; semester: number | null }[] = [];
+
+	// Pergantian semester menaikkan semua mahasiswa aktif; kembalikan semesternya
+	afterAll(async () => {
+		for (const { id, semester } of semesterAsli) {
+			await db
+				.update(students)
+				.set({ currentSemester: semester })
+				.where(eq(students.id, id));
+		}
+	});
 
 	beforeAll(async () => {
+		semesterAsli = await db
+			.select({ id: students.id, semester: students.currentSemester })
+			.from(students);
 		adminUser = await db.query.users.findFirst({
 			where: eq(users.role, "superadmin"),
 		});

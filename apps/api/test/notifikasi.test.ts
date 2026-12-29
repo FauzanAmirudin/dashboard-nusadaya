@@ -3,7 +3,7 @@
  * - Keputusan CRM (berkas route > 1000 baris) dikirim lewat pengamat.
  * - Pengumuman Akademik dikirim ke mahasiswa aktif angkatan sasaran.
  * - Mahasiswa melihat & menandai notifikasinya sendiri.
- * Menulis ke DB lokal (mahasiswa1, crm_data, pengumuman), lalu memulihkannya.
+ * Menulis ke DB lokal (mahasiswa uji, pengumuman), lalu menghapusnya.
  */
 import { afterAll, describe, expect, it } from "bun:test";
 import { jwt } from "@elysiajs/jwt";
@@ -14,13 +14,13 @@ import { db } from "../src/db";
 import {
 	announcements,
 	auditLogs,
-	crmData,
 	notifications,
 	students,
 	studentWarnings,
 	users,
 } from "../src/db/schema";
 import { JWT_SECRET } from "../src/middleware/auth";
+import { buatMahasiswaUji, hapusMahasiswaUji } from "./mahasiswa-uji";
 
 async function tokenFor(role: string, id: number) {
 	const signer = new Elysia()
@@ -44,14 +44,7 @@ const call = (token: string, method: string, path: string, body?: unknown) =>
 	);
 
 const startedAt = new Date(Date.now() - 1000);
-const student = await db.query.students.findFirst({
-	where: eq(students.nim, "250001"),
-});
-const crmBefore = student
-	? await db.query.crmData.findFirst({
-			where: eq(crmData.studentId, student.id),
-		})
-	: undefined;
+const student = await buatMahasiswaUji();
 const staff = async (username: string) =>
 	(await db.query.users.findFirst({ where: eq(users.username, username) }))?.id;
 let announcementId: number | null = null;
@@ -68,7 +61,7 @@ afterAll(async () => {
 			.where(
 				and(
 					eq(auditLogs.action, "WARNING_LETTER_ISSUED"),
-					eq(auditLogs.entityId, student!.id),
+					eq(auditLogs.entityId, student.id),
 					gt(auditLogs.id, auditMaxId),
 				),
 			);
@@ -77,26 +70,23 @@ afterAll(async () => {
 	if (announcementId) {
 		await db.delete(announcements).where(eq(announcements.id, announcementId));
 	}
-	if (student && crmBefore) {
-		const { id: _id, studentId: _sid, ...rest } = crmBefore;
-		await db.update(crmData).set(rest).where(eq(crmData.studentId, student.id));
-	}
+	await hapusMahasiswaUji(student.id);
 });
 
-describe.skipIf(!student?.studentUserId || !crmBefore)("Notifikasi P3", () => {
+describe("Notifikasi P3", () => {
 	it("CRM minta revisi → mahasiswa mendapat notifikasi", async () => {
 		const crm = await tokenFor("crm", (await staff("crm"))!);
 		const res = await call(
 			crm,
 			"POST",
-			`/students/${student!.id}/crm/review-pramagang-video`,
+			`/students/${student.id}/crm/review-pramagang-video`,
 			{ status: "PERLU_REVISI", notes: "UJI tautan tidak bisa dibuka" },
 		);
 		expect(res.status).toBe(200);
 
 		const rows = await db.query.notifications.findMany({
 			where: and(
-				eq(notifications.userId, student!.studentUserId!),
+				eq(notifications.userId, student.studentUserId!),
 				gte(notifications.createdAt, startedAt),
 			),
 		});
@@ -111,7 +101,7 @@ describe.skipIf(!student?.studentUserId || !crmBefore)("Notifikasi P3", () => {
 		const res = await call(akd, "POST", "/scheduling/announcements", {
 			title: "UJI Pengumuman",
 			description: "<p>uji</p>",
-			targetCohort: String(student!.cohort),
+			targetCohort: String(student.cohort),
 			publishedAt: new Date().toISOString(),
 		});
 		expect(res.status).toBe(200);
@@ -125,20 +115,20 @@ describe.skipIf(!student?.studentUserId || !crmBefore)("Notifikasi P3", () => {
 		});
 		const audience = await db.query.students.findMany({
 			where: and(
-				eq(students.cohort, student!.cohort),
+				eq(students.cohort, student.cohort),
 				eq(students.studentStatus, "aktif"),
 			),
 			columns: { studentUserId: true },
 		});
 		const expected = audience.filter((s) => s.studentUserId).length;
 		expect(sent.length).toBe(expected);
-		expect(sent.map((n) => n.userId)).toContain(student!.studentUserId!);
+		expect(sent.map((n) => n.userId)).toContain(student.studentUserId!);
 	});
 
 	it("Surat peringatan → mahasiswa mendapat notifikasi", async () => {
 		const akd = await tokenFor("akademik", (await staff("akademik"))!);
 		const res = await call(akd, "POST", "/student-status/warnings", {
-			studentId: student!.id,
+			studentId: student.id,
 			letterNumber: "UJI/SP/1",
 			level: 1,
 			issuedAt: "2026-12-09",
@@ -148,7 +138,7 @@ describe.skipIf(!student?.studentUserId || !crmBefore)("Notifikasi P3", () => {
 		warningId = (await res.json()).data.id;
 		const rows = await db.query.notifications.findMany({
 			where: and(
-				eq(notifications.userId, student!.studentUserId!),
+				eq(notifications.userId, student.studentUserId!),
 				gte(notifications.createdAt, startedAt),
 			),
 		});
@@ -158,11 +148,11 @@ describe.skipIf(!student?.studentUserId || !crmBefore)("Notifikasi P3", () => {
 	});
 
 	it("mahasiswa melihat notifikasinya & menandai sudah dibaca", async () => {
-		const mhs = await tokenFor("mahasiswa", student!.studentUserId!);
+		const mhs = await tokenFor("mahasiswa", student.studentUserId!);
 		const list = await (await call(mhs, "GET", "/mahasiswa/notifikasi")).json();
 		expect(list.data.unread).toBeGreaterThanOrEqual(2);
 		expect(
-			list.data.items.every((n: any) => n.userId === student!.studentUserId),
+			list.data.items.every((n: any) => n.userId === student.studentUserId),
 		).toBe(true);
 
 		const one = list.data.items[0].id;

@@ -34,6 +34,8 @@ const outsider = await db.query.users.findFirst({
 	where: eq(users.role, "finance"),
 });
 let schedId = 0;
+// Jam tetap: kelas 00:01 + masa tunggu 60 menit belum lewat bila tes berjalan dini hari.
+const siang = new Date(`${nowWib().date}T12:00:00+07:00`);
 
 async function call(
 	u: { id: number } | undefined,
@@ -107,11 +109,11 @@ describe("auto Tanpa Keterangan + cek dosen", () => {
 			} as never)
 			.returning();
 		schedId = s.id;
-		const r = await fillAbsentForEndedClasses(new Date(), {
+		const r = await fillAbsentForEndedClasses(siang, {
 			scheduleId: schedId,
 		});
 		expect(r.filled).toBeGreaterThan(0);
-		const again = await fillAbsentForEndedClasses(new Date(), {
+		const again = await fillAbsentForEndedClasses(siang, {
 			scheduleId: schedId,
 		});
 		expect(again.filled).toBe(0); // idempoten

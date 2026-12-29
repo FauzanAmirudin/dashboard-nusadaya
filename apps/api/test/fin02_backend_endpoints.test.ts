@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { jwt } from "@elysiajs/jwt";
 import { eq } from "drizzle-orm";
 import { Elysia } from "elysia";
@@ -6,12 +6,22 @@ import { app } from "../src";
 import { db } from "../src/db";
 import { financeData, users } from "../src/db/schema";
 import { JWT_SECRET } from "../src/middleware/auth";
+import { buatMahasiswaUji, hapusMahasiswaUji } from "./mahasiswa-uji";
 
 describe("FIN-02: 4 Termin Baku Biaya & Dokumen Kontrak vs Suhan", () => {
 	let financeToken: string;
 	let superToken: string;
+	let studentId: number;
+	let tanpaBiayaId: number;
+
+	afterAll(async () => {
+		await hapusMahasiswaUji(studentId);
+		await hapusMahasiswaUji(tanpaBiayaId);
+	});
 
 	beforeAll(async () => {
+		studentId = (await buatMahasiswaUji()).id;
+		tanpaBiayaId = (await buatMahasiswaUji()).id;
 		const financeUser = await db.query.users.findFirst({
 			where: eq(users.role, "finance"),
 		});
@@ -45,9 +55,6 @@ describe("FIN-02: 4 Termin Baku Biaya & Dokumen Kontrak vs Suhan", () => {
 		superToken = await resSuper.text();
 	});
 	it("TC-FIN02-01: GET /students/:id/finance should return 4 termin baku compatibility fields", async () => {
-		const existing = await db.query.financeData.findFirst();
-		const studentId = existing?.studentId || 11;
-
 		const res = await app.handle(
 			new Request(`http://localhost:3001/students/${studentId}/finance`, {
 				method: "GET",
@@ -90,9 +97,6 @@ describe("FIN-02: 4 Termin Baku Biaya & Dokumen Kontrak vs Suhan", () => {
 	});
 
 	it("TC-FIN02-04: PMB Total DP syncs bidirectionally with Finance Registrasi Awal", async () => {
-		const existing = await db.query.financeData.findFirst();
-		const studentId = existing?.studentId || 11;
-
 		// 1. Simulasikan PMB menetapkan Total DP melalui PUT payment-plan
 		const pmbRes = await app.handle(
 			new Request(
@@ -134,9 +138,8 @@ describe("FIN-02: 4 Termin Baku Biaya & Dokumen Kontrak vs Suhan", () => {
 	});
 
 	it("TC-FIN02-05: Mahasiswa yang belum ditentukan skema biayanya bernilai 0 di Finance dan ACC diblokir jika total biaya 0", async () => {
-		// Gunakan student 25 atau data mahasiswa yang belum diisi PMB
 		const res = await app.handle(
-			new Request("http://localhost:3001/students/25/finance", {
+			new Request(`http://localhost:3001/students/${tanpaBiayaId}/finance`, {
 				method: "GET",
 				headers: { Authorization: `Bearer ${financeToken}` },
 			}),
@@ -152,18 +155,18 @@ describe("FIN-02: 4 Termin Baku Biaya & Dokumen Kontrak vs Suhan", () => {
 
 		// Simulasi percobaan ACC ketika totalBiayaPendidikan masih 0 harus diblokir (400)
 		const accRes = await app.handle(
-			new Request("http://localhost:3001/students/25/finance/acc", {
-				method: "POST",
-			}),
+			new Request(
+				`http://localhost:3001/students/${tanpaBiayaId}/finance/acc`,
+				{
+					method: "POST",
+				},
+			),
 		);
 		// Tanpa auth header atau dengan total biaya 0 -> status 401 atau 400
 		expect([400, 401]).toContain(accRes.status);
 	});
 
 	it("TC-FIN02-06: Cicilan bulanan fleksibel Semester 1 dan tracking sisa tagihan", async () => {
-		const existing = await db.query.financeData.findFirst();
-		const studentId = existing?.studentId || 11;
-
 		// 1. Ambil data semester untuk student
 		const semRes = await app.handle(
 			new Request(
@@ -205,9 +208,6 @@ describe("FIN-02: 4 Termin Baku Biaya & Dokumen Kontrak vs Suhan", () => {
 	});
 
 	it("TC-FIN02-07: Skema Fleksibel Dana Talangan (1 Tahap vs 2 Tahap) dan Pembagian Per Termin (Segmen 12)", async () => {
-		const existing = await db.query.financeData.findFirst();
-		const studentId = existing?.studentId || 11;
-
 		await db
 			.update(financeData)
 			.set({ totalBiayaPendidikan: 25000000 })
@@ -310,9 +310,6 @@ describe("FIN-02: 4 Termin Baku Biaya & Dokumen Kontrak vs Suhan", () => {
 	});
 
 	it("TC-FIN02-08: Integrasi Real-Time Proyeksi Target & Realisasi Uang Masuk (Penambahan & Pengurangan Pembayaran)", async () => {
-		const existing = await db.query.financeData.findFirst();
-		const studentId = existing?.studentId || 11;
-
 		const semRes = await app.handle(
 			new Request(
 				`http://localhost:3001/students/${studentId}/finance/semesters`,
@@ -444,9 +441,6 @@ describe("FIN-02: 4 Termin Baku Biaya & Dokumen Kontrak vs Suhan", () => {
 	});
 
 	it("TC-FIN02-09: Validasi & Penanganan Error Input Pembagian Termin & Pagu Melebihi Total Biaya Pendidikan PMB", async () => {
-		const existing = await db.query.financeData.findFirst();
-		const studentId = existing?.studentId || 11;
-
 		// 1. Set Total Biaya Pendidikan via PMB (misal Rp 18.000.000)
 		const setPmbRes = await app.handle(
 			new Request(

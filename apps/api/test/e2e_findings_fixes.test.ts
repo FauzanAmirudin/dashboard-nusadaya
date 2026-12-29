@@ -12,7 +12,6 @@ import {
 	students,
 	users,
 } from "../src/db/schema";
-import { checkPembiasaanEligible } from "../src/lib/crm-pembiasaan";
 import { computeFinanceAccRequirements } from "../src/lib/finance-acc-requirements";
 import { JWT_SECRET } from "../src/middleware/auth";
 
@@ -39,18 +38,6 @@ describe("Aturan murni: syarat ACC Keuangan & pembiasaan", () => {
 		});
 		expect(withNa.required).toBe(4);
 		expect(withNa.ok).toBe(true);
-	});
-
-	it("T-16: pembiasaan 0/0 sesi atau < 80% ditolak", () => {
-		expect(
-			checkPembiasaanEligible([{ label: "Piket", total: 0, present: 0 }]).ok,
-		).toBe(false);
-		expect(
-			checkPembiasaanEligible([{ label: "ODS", total: 10, present: 7 }]).ok,
-		).toBe(false);
-		expect(
-			checkPembiasaanEligible([{ label: "ODS", total: 10, present: 8 }]).ok,
-		).toBe(true);
 	});
 });
 
@@ -141,34 +128,6 @@ describe("Perbaikan temuan uji E2E (endpoint)", () => {
 		expect(ok.status).toBe(200);
 	});
 
-	it("T-16: ACC pembiasaan ditolak saat 0/0 sesi", async () => {
-		const r = await call("PATCH", "/crm", { practiceAttendance: true });
-		expect(r.status).toBe(400);
-		expect(r.json.code).toBe("PEMBIASAAN_NOT_ELIGIBLE");
-		const row = await db.query.crmData.findFirst({
-			where: eq(crmData.studentId, studentId),
-		});
-		expect(row?.practiceAttendance).toBeFalsy();
-	});
-
-	it("T-16: ACC pembiasaan diterima bila semua >= 80%", async () => {
-		await db
-			.update(academicData)
-			.set({
-				attendancePiketTotal: 10,
-				attendancePiketPresent: 9,
-				attendanceBarisTotal: 10,
-				attendanceBarisPresent: 8,
-				attendanceOdsTotal: 5,
-				attendanceOdsPresent: 5,
-				attendancePramagangTotal: 4,
-				attendancePramagangPresent: 4,
-			})
-			.where(eq(academicData.studentId, studentId));
-		const r = await call("PATCH", "/crm", { practiceAttendance: true });
-		expect(r.status).toBe(200);
-	});
-
 	it("T-12: sesi ODS tanpa tanggal/industri tidak terhitung selesai", async () => {
 		const r = await call("PATCH", "/crm", {
 			odsDetails: [
@@ -182,6 +141,42 @@ describe("Perbaikan temuan uji E2E (endpoint)", () => {
 		});
 		expect(row?.isOds1Report).toBe(false);
 		expect(row?.isOds2Report).toBe(true);
+	});
+
+	it("Pra magang: ditolak bila ODS < 5, diterima bila >= 5, maksimal 1 bulan", async () => {
+		const ods = (n: number) =>
+			Array.from({ length: n }, () => ({
+				isDone: true,
+				date: "2026-09-19",
+				industry: "Hotel B",
+			}));
+		const tolak = await call("PATCH", "/crm", {
+			odsDetails: ods(4),
+			pramagangStartDate: "2027-01-10",
+		});
+		expect(tolak.status).toBe(400);
+		expect(tolak.json.code).toBe("PRAMAGANG_ODS_BELUM_CUKUP");
+		const terlaluLama = await call("PATCH", "/crm", {
+			odsDetails: ods(5),
+			pramagangStartDate: "2027-01-10",
+			pramagangEndDate: "2027-02-11",
+		});
+		expect(terlaluLama.status).toBe(400);
+		expect(terlaluLama.json.code).toBe("PRAMAGANG_DURASI");
+		const ok = await call("PATCH", "/crm", {
+			odsDetails: ods(5),
+			pramagangStartDate: "2027-01-10",
+			pramagangEndDate: "2027-02-10",
+		});
+		expect(ok.status).toBe(200);
+		// Data lama (tanggal tidak berubah) tetap bisa diedit walau ODS < 5
+		const lama = await call("PATCH", "/crm", {
+			odsDetails: ods(2),
+			pramagangStartDate: "2027-01-10",
+			pramagangEndDate: "2027-02-10",
+			pramagangIndustry: "Hotel Lama",
+		});
+		expect(lama.status).toBe(200);
 	});
 
 	it("T-02: ACC Keuangan ditolak dengan rincian pos belum lunas", async () => {

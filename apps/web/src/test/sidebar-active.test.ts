@@ -221,3 +221,21 @@ describe("Verifikasi State Active Sidebar Modul Akademik (No Double Active)", ()
 		expect(content).toContain('!pathname.startsWith("/dashboard/akademik/pa")');
 	});
 });
+
+describe("Sidebar Panel Finance: Rekening Pembayaran tidak membuat double active", () => {
+	const content = fs.readFileSync(
+		path.resolve(process.cwd(), "apps/web/src/components/layout/Sidebar.tsx"),
+		"utf-8",
+	);
+
+	it("Monitoring Mahasiswa mengecualikan /dashboard/finance/rekening", () => {
+		expect(content).toContain(
+			'!pathname.startsWith("/dashboard/finance/rekening")',
+		);
+	});
+
+	it("Menu Rekening Pembayaran terdaftar untuk finance dan superadmin", () => {
+		expect(content).toContain('href: "/dashboard/finance/rekening"');
+		expect(content).toContain('if (href === "/dashboard/finance/rekening")');
+	});
+});

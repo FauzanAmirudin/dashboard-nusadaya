@@ -1,12 +1,14 @@
 /**
  * Master gambar contoh pas foto: baca untuk semua, tulis hanya PMB/superadmin.
- * Menulis ke DB lokal lalu mengembalikan ke gambar bawaan.
+ * Gambar contoh asli disisihkan selama uji, lalu dikembalikan.
  */
 import { afterAll, describe, expect, it } from "bun:test";
 import { jwt } from "@elysiajs/jwt";
+import { eq } from "drizzle-orm";
 import { Elysia } from "elysia";
 import { app } from "../src";
 import { db } from "../src/db";
+import { pasFotoExamples } from "../src/db/schema";
 import { JWT_SECRET } from "../src/middleware/auth";
 
 async function tokenFor(role: string, id: number) {
@@ -27,6 +29,11 @@ const PNG = Uint8Array.from(
 const user = await db.query.users.findFirst();
 const uid = user?.id ?? 0;
 const KEY = "pas_foto_merah";
+// Disisihkan dari tabel agar rute hapus tidak ikut menghapus berkas aslinya
+const asli = await db
+	.delete(pasFotoExamples)
+	.where(eq(pasFotoExamples.typeKey, KEY))
+	.returning();
 
 const call = (token: string, method: string, path: string, body?: FormData) =>
 	app.handle(
@@ -44,6 +51,7 @@ const form = (file: File) => {
 
 afterAll(async () => {
 	await call(await tokenFor("pmb", uid), "DELETE", `/${KEY}`);
+	if (asli.length) await db.insert(pasFotoExamples).values(asli);
 });
 
 describe("master contoh pas foto", () => {

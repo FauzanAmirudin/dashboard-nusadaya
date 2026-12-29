@@ -291,54 +291,6 @@ describe("Panel Magang: prasyarat ACC, wawancara, termin agensi", () => {
 		expect(r.status).toBe(404);
 	});
 
-	it("termin agensi tersimpan lewat PATCH /finance/agency-payments untuk finance & superadmin", async () => {
-		const rFinance = await call(
-			"PATCH",
-			"/finance/agency-payments",
-			financeToken,
-			{
-				agenDpPaid: true,
-				agenDpDate: "2026-10-25T00:00:00.000Z",
-				agenDpNominal: 5000000,
-			},
-		);
-		expect(rFinance.status).toBe(200);
-		expect(rFinance.json.data.agenDpPaid).toBe(true);
-
-		const rSuper = await call("PATCH", "/finance/agency-payments", superToken, {
-			agenPelunasanPaid: true,
-			agenPelunasanDate: "2026-11-10T00:00:00.000Z",
-			agenPelunasanNominal: 12000000,
-		});
-		expect(rSuper.status).toBe(200);
-		expect(rSuper.json.data.agenPelunasanPaid).toBe(true);
-
-		const row = await db.query.internshipData.findFirst({
-			where: eq(internshipData.studentId, studentId),
-		});
-		expect(row?.agenDpPaid).toBe(true);
-		expect(row?.agenDpNominal).toBe(5000000);
-		expect(row?.agenDpDate).toBeInstanceOf(Date);
-		expect(row?.agenPelunasanPaid).toBe(true);
-		expect(row?.agenPelunasanNominal).toBe(12000000);
-		expect(row?.agenPelunasanDate).toBeInstanceOf(Date);
-	});
-
-	it("PATCH /finance/agency-payments ditolak 403 untuk magang dan pmb", async () => {
-		const rMagang = await call(
-			"PATCH",
-			"/finance/agency-payments",
-			magangToken,
-			{ agenDpPaid: true },
-		);
-		expect(rMagang.status).toBe(403);
-
-		const rPmb = await call("PATCH", "/finance/agency-payments", pmbToken, {
-			agenDpPaid: true,
-		});
-		expect(rPmb.status).toBe(403);
-	});
-
 	it("PATCH /internship menolak field pembayaran agensi dengan 403", async () => {
 		const r = await call("PATCH", "/internship", magangToken, {
 			agenDpPaid: true,

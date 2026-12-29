@@ -4,25 +4,35 @@ import { eq } from "drizzle-orm";
 import { Elysia } from "elysia";
 import { app } from "../src";
 import { db } from "../src/db";
-import { pmbData, students } from "../src/db/schema";
+import { financeData, pmbData, students } from "../src/db/schema";
 import { JWT_SECRET } from "../src/middleware/auth";
 
-describe("Fasilitas Rumah Juang dikelola CRM setelah DP lunas", () => {
+describe("Rumah Juang: penempatan CRM & keputusan per 3 bulan Finance", () => {
 	const tokens: Record<string, string> = {};
 	let activeId: number;
 	let waitingId: number;
 
-	const patch = (id: number, role: string, rumahJuang: boolean) =>
+	const call = (
+		id: number,
+		role: string,
+		path: string,
+		method: string,
+		body: unknown,
+	) =>
 		app.handle(
-			new Request(`http://localhost/students/${id}/pmb/rumah-juang`, {
-				method: "PATCH",
+			new Request(`http://localhost/students/${id}/rumah-juang/${path}`, {
+				method,
 				headers: {
 					Authorization: `Bearer ${tokens[role]}`,
 					"Content-Type": "application/json",
 				},
-				body: JSON.stringify({ rumahJuang }),
+				body: JSON.stringify(body),
 			}),
 		);
+	const patch = (id: number, role: string, tahap = "dicari") =>
+		call(id, role, "penempatan", "PATCH", { tahap, tempat: "Rumah A" });
+	const putusan = (id: number, role: string, keputusan: string) =>
+		call(id, role, "keputusan", "POST", { keputusan });
 
 	beforeAll(async () => {
 		await Bun.sleep(2000); // tunggu DDL startup dari import `app`
@@ -62,6 +72,7 @@ describe("Fasilitas Rumah Juang dikelola CRM setelah DP lunas", () => {
 		for (let attempt = 0; attempt < 5; attempt++) {
 			try {
 				for (const id of [activeId, waitingId]) {
+					await db.delete(financeData).where(eq(financeData.studentId, id));
 					await db.delete(pmbData).where(eq(pmbData.studentId, id));
 					await db.delete(students).where(eq(students.id, id));
 				}
@@ -72,23 +83,60 @@ describe("Fasilitas Rumah Juang dikelola CRM setelah DP lunas", () => {
 		}
 	});
 
-	it("PMB tidak boleh mengubah (403)", async () => {
-		expect((await patch(activeId, "pmb", true)).status).toBe(403);
-	});
-
-	it("Finance tidak boleh mengubah (403)", async () => {
-		expect((await patch(activeId, "finance", true)).status).toBe(403);
+	it("PMB dan Finance tidak boleh mengatur penempatan (403)", async () => {
+		expect((await patch(activeId, "pmb")).status).toBe(403);
+		expect((await patch(activeId, "finance")).status).toBe(403);
 	});
 
 	it("CRM ditolak untuk mahasiswa waiting list (400)", async () => {
-		expect((await patch(waitingId, "crm", true)).status).toBe(400);
+		expect((await patch(waitingId, "crm")).status).toBe(400);
 	});
 
-	it("CRM bisa mengaktifkan untuk mahasiswa aktif", async () => {
-		expect((await patch(activeId, "crm", true)).status).toBe(200);
+	it("CRM ditolak bila mahasiswa tidak memilih Rumah Juang (400)", async () => {
+		await db.insert(pmbData).values({ studentId: activeId, rumahJuang: false });
+		expect((await patch(activeId, "crm")).status).toBe(400);
+	});
+
+	it("CRM menyimpan penempatan untuk peserta", async () => {
+		await db
+			.update(pmbData)
+			.set({ rumahJuang: true })
+			.where(eq(pmbData.studentId, activeId));
+		expect((await patch(activeId, "crm", "dimasukkan")).status).toBe(200);
 		const row = await db.query.pmbData.findFirst({
 			where: eq(pmbData.studentId, activeId),
 		});
-		expect(row?.rumahJuang).toBe(true);
+		expect(row?.rumahJuangTahap).toBe("dimasukkan");
+		expect(row?.rumahJuangTempat).toBe("Rumah A");
+	});
+
+	it("Keputusan: hanya Finance, perlu lunas, lanjut = periode berikutnya, berhenti = nonaktif", async () => {
+		expect((await putusan(activeId, "crm", "lanjut")).status).toBe(403);
+		await db.insert(financeData).values({
+			studentId: activeId,
+			rumahJuangAktif: true,
+			rumahJuangStatus: false,
+		});
+		expect((await putusan(activeId, "finance", "lanjut")).status).toBe(400);
+		await db
+			.update(financeData)
+			.set({ rumahJuangStatus: true })
+			.where(eq(financeData.studentId, activeId));
+		expect((await putusan(activeId, "finance", "lanjut")).status).toBe(200);
+		let fin = await db.query.financeData.findFirst({
+			where: eq(financeData.studentId, activeId),
+		});
+		expect(fin?.rumahJuangPeriode).toBe(2);
+		expect(fin?.rumahJuangStatus).toBe(false);
+		await db
+			.update(financeData)
+			.set({ rumahJuangStatus: true })
+			.where(eq(financeData.studentId, activeId));
+		expect((await putusan(activeId, "finance", "berhenti")).status).toBe(200);
+		fin = await db.query.financeData.findFirst({
+			where: eq(financeData.studentId, activeId),
+		});
+		expect(fin?.rumahJuangAktif).toBe(false);
+		expect(fin?.rumahJuangKeputusan).toBe("berhenti");
 	});
 });

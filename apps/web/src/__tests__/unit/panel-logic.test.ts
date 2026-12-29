@@ -10,7 +10,7 @@ import {
 	canEditPa,
 	canGivePmbAcc,
 	canMakeFinalDecision,
-	checkPembiasaanEligible,
+	canTakePraMagang,
 	getAgencyPaymentReminders,
 	getAgencyPaymentTermsSummary,
 	getAkademikStatus,
@@ -24,6 +24,7 @@ import {
 	getPenempatanLabel,
 	hasLowGpa,
 	isTaiwanDestination,
+	praMagangMaxEnd,
 	updateCrmField,
 } from "../../utils/panel-logic";
 import { calculateOverallStatus } from "../../utils/status";
@@ -40,7 +41,7 @@ describe("Tahap 3 — Panel Business Logic", () => {
 	// ============================================================
 	describe("Panel CRM (CrmPanel)", () => {
 		describe("Task 3.1 — CRM Checklist Completion Count", () => {
-			it("should return completedCount = 12 when all 12 indicators are true", () => {
+			it("should return completedCount = 16 when all 16 indicators are true", () => {
 				const fullCrm = {
 					isMonitoringParent: true,
 					isMonitoringIndustry: true,
@@ -51,13 +52,14 @@ describe("Tahap 3 — Panel Business Logic", () => {
 					isOds3Report: true,
 					isOds4Report: true,
 					isOds5Report: true,
+					odsDetails: Array.from({ length: 10 }, () => ({ isDone: true })),
 					isPrammagangReport: true,
 					isMonthlyVideo: true,
 					isTriDharma: true,
 				};
 				const result = calculateCrmChecklist(fullCrm);
-				expect(result.completedCount).toBe(12);
-				expect(result.totalChecks).toBe(12);
+				expect(result.completedCount).toBe(16);
+				expect(result.totalChecks).toBe(16);
 				expect(result.isAllChecksDone).toBe(true);
 			});
 
@@ -93,7 +95,7 @@ describe("Tahap 3 — Panel Business Logic", () => {
 				expect(result.completedCount).toBe(1);
 			});
 
-			it("should correctly calculate partial completion of 5 items", () => {
+			it("should correctly calculate partial completion of 4 items (kehadiran tidak lagi dihitung)", () => {
 				const crm = {
 					isMonitoringParent: true,
 					isMonitoringIndustry: true,
@@ -102,7 +104,7 @@ describe("Tahap 3 — Panel Business Logic", () => {
 					isPrammagangReport: true,
 				};
 				const result = calculateCrmChecklist(crm);
-				expect(result.completedCount).toBe(5);
+				expect(result.completedCount).toBe(4);
 				expect(result.isAllChecksDone).toBe(false);
 			});
 		});
@@ -962,26 +964,7 @@ describe("Tahap 3 — Panel Business Logic", () => {
 		});
 	});
 
-	describe("Perbaikan uji E2E (T-02, T-04, T-11, T-16)", () => {
-		it("T-16: pembiasaan 0/0 sesi atau di bawah 80% tidak boleh disetujui", () => {
-			const zero = checkPembiasaanEligible([
-				{ label: "Piket", total: 0, rate: 0 },
-				{ label: "ODS", total: 5, rate: 100 },
-			]);
-			expect(zero.ok).toBe(false);
-			expect(zero.blockers[0]).toContain("Piket");
-
-			const low = checkPembiasaanEligible([
-				{ label: "Baris Pagi", total: 10, rate: 70 },
-			]);
-			expect(low.ok).toBe(false);
-			expect(low.blockers[0]).toContain("70%");
-
-			expect(
-				checkPembiasaanEligible([{ label: "ODS", total: 5, rate: 80 }]).ok,
-			).toBe(true);
-		});
-
+	describe("Perbaikan uji E2E (T-02, T-04, T-11)", () => {
 		it("T-02: pos 'Tidak berlaku' tidak dihitung sebagai syarat ACC", () => {
 			const fin = {
 				metodePembayaran: "mandiri",
@@ -1021,13 +1004,22 @@ describe("Tahap 3 — Panel Business Logic", () => {
 			expect(isTaiwanDestination("Indonesia")).toBe(false);
 		});
 
-		it("T-11: progres CRM satu sumber, 12 indikator", () => {
+		it("Pra magang: butuh ODS >= 5, maksimal 1 bulan", () => {
+			expect(canTakePraMagang(4)).toBe(false);
+			expect(canTakePraMagang(5)).toBe(true);
+			expect(praMagangMaxEnd("2026-12-15")).toBe("2027-01-15");
+			// format timestamp dari DB (spasi) dan data tidak valid tidak boleh crash
+			expect(praMagangMaxEnd("2026-10-20 00:00:00")).toBe("2026-11-20");
+			expect(praMagangMaxEnd("bukan tanggal")).toBe("");
+		});
+
+		it("T-11: progres CRM satu sumber, 16 indikator (ODS 1–10)", () => {
 			const r = calculateCrmChecklist({
 				isMonitoringParent: true,
 				odsDetails: JSON.stringify([{ isDone: true }]),
 			});
-			expect(r.totalChecks).toBe(12);
-			expect(r.items).toHaveLength(12);
+			expect(r.totalChecks).toBe(16);
+			expect(r.items).toHaveLength(16);
 			expect(r.completedCount).toBe(2);
 			expect(r.items.map((i) => i.name)).toContain("Video Konten Bulanan");
 		});

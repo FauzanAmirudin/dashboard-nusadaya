@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { jwt } from "@elysiajs/jwt";
 import { eq } from "drizzle-orm";
 import { Elysia } from "elysia";
@@ -8,23 +8,23 @@ import {
 	financeData,
 	financeSemesterInstallments,
 	financeSemesters,
-	students,
 } from "../src/db/schema";
 import { JWT_SECRET } from "../src/middleware/auth";
+import { buatMahasiswaUji, hapusMahasiswaUji } from "./mahasiswa-uji";
 
 describe("FIN-02 E2E Simulation & Cross-Module Verification", () => {
-	it("TC-FIN02-SIM-01: Partition setup, monthly installment, separate Kontrak vs Suhan, & 4-termin sync", async () => {
-		// 1. Find or pick student 11
-		const student = await db.query.students.findFirst({
-			where: eq(students.id, 11),
-		});
-		expect(student).toBeDefined();
+	let sid: number;
+	beforeAll(async () => {
+		sid = (await buatMahasiswaUji()).id;
+	});
+	afterAll(() => hapusMahasiswaUji(sid));
 
-		// Ensure clean test state for student 11
+	it("TC-FIN02-SIM-01: Partition setup, monthly installment, separate Kontrak vs Suhan, & 4-termin sync", async () => {
+		// Ensure clean test state for the test student
 		await db
 			.insert(financeData)
 			.values({
-				studentId: 11,
+				studentId: sid,
 				totalBiayaPendidikan: 20000000,
 				registrasiNominal: 2000000,
 				registrasiStatus: true,
@@ -60,13 +60,13 @@ describe("FIN-02 E2E Simulation & Cross-Module Verification", () => {
 
 		// 2. Simulate flexible installment on Semester 1 with installmentMonth
 		let sem1 = await db.query.financeSemesters.findFirst({
-			where: eq(financeSemesters.studentId, 11),
+			where: eq(financeSemesters.studentId, sid),
 		});
 		if (!sem1) {
 			const [inserted] = await db
 				.insert(financeSemesters)
 				.values({
-					studentId: 11,
+					studentId: sid,
 					semesterNumber: 1,
 					totalBilled: 8000000,
 					status: "BELUM_BAYAR",
@@ -102,10 +102,10 @@ describe("FIN-02 E2E Simulation & Cross-Module Verification", () => {
 				// Backward compatibility sync
 				mandiriInterviewStatus: true,
 			})
-			.where(eq(financeData.studentId, 11));
+			.where(eq(financeData.studentId, sid));
 
 		let fin = await db.query.financeData.findFirst({
-			where: eq(financeData.studentId, 11),
+			where: eq(financeData.studentId, sid),
 		});
 		expect(fin?.kontrakMagangStatus).toBe(true);
 		expect(fin?.suhanStatus).toBe(false);
@@ -119,10 +119,10 @@ describe("FIN-02 E2E Simulation & Cross-Module Verification", () => {
 				suhanPaidDate: new Date(),
 				suhanBuktiBayarUrl: "/files/test_suhan.pdf",
 			})
-			.where(eq(financeData.studentId, 11));
+			.where(eq(financeData.studentId, sid));
 
 		fin = await db.query.financeData.findFirst({
-			where: eq(financeData.studentId, 11),
+			where: eq(financeData.studentId, sid),
 		});
 		expect(fin?.kontrakMagangStatus).toBe(true);
 		expect(fin?.suhanStatus).toBe(true);
@@ -135,14 +135,14 @@ describe("FIN-02 E2E Simulation & Cross-Module Verification", () => {
 				mandiriKeberangkatanPaidDate: new Date(),
 				mandiriKeberangkatanBuktiBayarUrl: "/files/test_keberangkatan.pdf",
 			})
-			.where(eq(financeData.studentId, 11));
+			.where(eq(financeData.studentId, sid));
 
 		fin = await db.query.financeData.findFirst({
-			where: eq(financeData.studentId, 11),
+			where: eq(financeData.studentId, sid),
 		});
 		expect(fin?.mandiriKeberangkatanStatus).toBe(true);
 
-		// 5. Test GET /students/11/finance endpoint returns all updated fields
+		// 5. Test GET /students/:id/finance endpoint returns all updated fields
 		// Jalur /students wajib login (AKD-020)
 		const signer = new Elysia()
 			.use(jwt({ name: "jwt", secret: JWT_SECRET }))
@@ -153,7 +153,7 @@ describe("FIN-02 E2E Simulation & Cross-Module Verification", () => {
 			await signer.handle(new Request("http://localhost/sign"))
 		).text();
 		const getRes = await app.handle(
-			new Request("http://localhost:3001/students/11/finance", {
+			new Request(`http://localhost:3001/students/${sid}/finance`, {
 				method: "GET",
 				headers: { Authorization: `Bearer ${token}` },
 			}),

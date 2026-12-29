@@ -1,6 +1,6 @@
 /**
  * Orang tua di Profil mahasiswa tersambung ke data orang tua formulir PMB
- * (9 Des 2026). Menulis ke DB lokal (mahasiswa1), lalu mengembalikannya.
+ * (9 Des 2026). Menulis ke DB lokal (mahasiswa uji), lalu menghapusnya.
  */
 import { afterAll, describe, expect, it } from "bun:test";
 import { jwt } from "@elysiajs/jwt";
@@ -15,6 +15,7 @@ import {
 	students,
 } from "../src/db/schema";
 import { JWT_SECRET } from "../src/middleware/auth";
+import { buatMahasiswaUji, hapusMahasiswaUji } from "./mahasiswa-uji";
 
 async function tokenFor(role: string, id: number) {
 	const signer = new Elysia()
@@ -38,37 +39,12 @@ const call = (token: string, method: string, path: string, body?: unknown) =>
 	);
 
 const startedAt = new Date(Date.now() - 1000);
-const student = await db.query.students.findFirst({
-	where: eq(students.nim, "250001"),
-});
-const sid = student?.id ?? 0;
-const original = student
-	? {
-			parentName: student.parentName,
-			parentJob: student.parentJob,
-			parentIncome: student.parentIncome,
-			parentPhone: student.parentPhone,
-			updatedAt: student.updatedAt,
-		}
-	: null;
-// Data orang tua asli disisihkan selama uji, lalu dikembalikan (id sama).
-const stash = await db.query.studentParents.findMany({
-	where: eq(studentParents.studentId, sid),
-});
-if (stash.length) {
-	await db.delete(studentParents).where(eq(studentParents.studentId, sid));
-}
+const student = await buatMahasiswaUji();
+const sid = student.id;
 
 afterAll(async () => {
-	await db.delete(studentParents).where(eq(studentParents.studentId, sid));
-	if (stash.length) await db.insert(studentParents).values(stash);
-	if (original) {
-		await db.update(students).set(original).where(eq(students.id, sid));
-	}
-	await db
-		.delete(profileChangeRequests)
-		.where(eq(profileChangeRequests.studentId, sid));
 	await db.delete(notifications).where(gte(notifications.createdAt, startedAt));
+	await hapusMahasiswaUji(sid);
 });
 
 const parentRows = () =>
@@ -76,9 +52,9 @@ const parentRows = () =>
 		where: eq(studentParents.studentId, sid),
 	});
 
-describe.skipIf(!student?.studentUserId)("Orang tua Profil = data PMB", () => {
+describe("Orang tua Profil = data PMB", () => {
 	it("belum ada data: wajib pilih hubungan, nama menunggu ACC", async () => {
-		const mhs = await tokenFor("mahasiswa", student!.studentUserId!);
+		const mhs = await tokenFor("mahasiswa", student.studentUserId!);
 		const shown = await (
 			await call(mhs, "GET", "/mahasiswa/profil/orang-tua")
 		).json();
@@ -136,7 +112,7 @@ describe.skipIf(!student?.studentUserId)("Orang tua Profil = data PMB", () => {
 				phone: "081100000001",
 			},
 		]);
-		const mhs = await tokenFor("mahasiswa", student!.studentUserId!);
+		const mhs = await tokenFor("mahasiswa", student.studentUserId!);
 		const shown = await (
 			await call(mhs, "GET", "/mahasiswa/profil/orang-tua")
 		).json();
