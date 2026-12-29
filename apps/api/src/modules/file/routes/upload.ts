@@ -1,4 +1,5 @@
 import { Elysia, t } from "elysia";
+import { hasRole, STAFF_ROLES } from "../../../lib/permissions";
 import { fileService } from "../service/file.service";
 
 /**
@@ -24,6 +25,12 @@ export const uploadRoute = new Elysia().post(
 		if (!user) {
 			set.status = 401;
 			return { success: false, message: "Unauthorized" };
+		}
+
+		// Mahasiswa memakai jalur unggahnya sendiri (/mahasiswa/..., /students/:id/:panel/documents)
+		if (!hasRole(user, ...STAFF_ROLES)) {
+			set.status = 403;
+			return { success: false, message: "Forbidden" };
 		}
 
 		const file = body.file as File;

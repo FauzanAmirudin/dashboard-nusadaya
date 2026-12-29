@@ -34,7 +34,10 @@ import {
 	vocabLogs,
 	weeklyEvents,
 } from "../../db/schema";
+import { computeCrmChecklist } from "../../lib/crm-checklist";
+import { isTaiwanDestination } from "../../lib/magang-sync";
 import { requireRole } from "../../middleware/rbac";
+import { pilihPercobaanTerbaik } from "../../modules/academic/nilai-terbaik";
 
 function calculatePanelStatus(
 	completed: number,
@@ -78,20 +81,6 @@ export const statusRoutes = new Elysia().get(
 			.select()
 			.from(crmDocuments)
 			.where(eq(crmDocuments.studentId, id));
-		const odsList = Array.isArray(crm?.odsDetails)
-			? (crm.odsDetails as any[])
-			: [];
-		const hasOds1Report =
-			Boolean(crm?.isOds1Report) || Boolean(odsList[0]?.isDone);
-		const hasOds2Report =
-			Boolean(crm?.isOds2Report) || Boolean(odsList[1]?.isDone);
-		const hasOds3Report =
-			Boolean(crm?.isOds3Report) || Boolean(odsList[2]?.isDone);
-		const hasOds4Report =
-			Boolean(crm?.isOds4Report) || Boolean(odsList[3]?.isDone);
-		const hasOds5Report =
-			Boolean(crm?.isOds5Report) || Boolean(odsList[4]?.isDone);
-		const hasPrammagangReport = Boolean(crm?.isPrammagangReport);
 		const [finance] = await db
 			.select()
 			.from(financeData)
@@ -100,10 +89,13 @@ export const statusRoutes = new Elysia().get(
 			.select()
 			.from(academicData)
 			.where(eq(academicData.studentId, id));
-		const courses = await db
-			.select()
-			.from(courseGrades)
-			.where(eq(courseGrades.studentId, id));
+		// MK yang diulang dihitung sekali dengan nilai terbaik, sama dengan transkrip
+		const courses = pilihPercobaanTerbaik(
+			await db
+				.select()
+				.from(courseGrades)
+				.where(eq(courseGrades.studentId, id)),
+		);
 		const [pa] = await db.select().from(paData).where(eq(paData.studentId, id));
 		const [internship] = await db
 			.select()
@@ -159,19 +151,11 @@ export const statusRoutes = new Elysia().get(
 		totalCompleted += pmbCompleted;
 		totalIndicators += pmbItems.length;
 
-		// 2. CRM (10 Items Total)
-		const crmItems = [
-			{ prop: Boolean(crm?.isMonitoringParent), name: "Monitoring Orang Tua" },
-			{ prop: Boolean(crm?.isMonitoringIndustry), name: "Monitoring Industri" },
-			{ prop: Boolean(crm?.isVocabComplete), name: "Kendali Vocab/Bahasa" },
-			{ prop: Boolean(crm?.practiceAttendance), name: "Presensi Praktik ODS" },
-			{ prop: Boolean(hasOds1Report), name: "Laporan ODS 1" },
-			{ prop: Boolean(hasOds2Report), name: "Laporan ODS 2" },
-			{ prop: Boolean(hasOds3Report), name: "Laporan ODS 3" },
-			{ prop: Boolean(hasOds4Report), name: "Laporan ODS 4" },
-			{ prop: Boolean(hasOds5Report), name: "Laporan ODS 5" },
-			{ prop: Boolean(hasPrammagangReport), name: "Laporan Pra-Magang" },
-		];
+		// 2. CRM (12 indikator, sumber tunggal lib/crm-checklist)
+		const crmItems = computeCrmChecklist(crm).items.map((i) => ({
+			prop: i.done,
+			name: i.name,
+		}));
 		const crmCompleted = crmItems.filter((i) => i.prop).length;
 		crmItems
 			.filter((i) => !i.prop)
@@ -187,12 +171,12 @@ export const statusRoutes = new Elysia().get(
 			id: "crm",
 			name: "CRM",
 			completed: crmCompleted,
-			total: 10,
-			status: calculatePanelStatus(crmCompleted, 10, crm?.isAcc),
+			total: crmItems.length,
+			status: calculatePanelStatus(crmCompleted, crmItems.length, crm?.isAcc),
 			isAcc: Boolean(crm?.isAcc),
 		});
 		totalCompleted += crmCompleted;
-		totalIndicators += 10;
+		totalIndicators += crmItems.length;
 
 		// 3. Finance
 		const isTalangan = finance?.metodePembayaran === "dana_talangan";
@@ -226,7 +210,7 @@ export const statusRoutes = new Elysia().get(
 			.filter((i) => !i.prop)
 			.forEach((i) =>
 				incompleteIndicators.push({
-					panel: "Finance",
+					panel: "Keuangan",
 					name: i.name,
 					status: "BUTUH_PERHATIAN",
 					link: "finance",
@@ -312,7 +296,7 @@ export const statusRoutes = new Elysia().get(
 			if (attOk) dosenCompleted++;
 			else
 				incompleteIndicators.push({
-					panel: "Dosen",
+					panel: "Akademik",
 					name: `${c.courseName}: Kehadiran <75%`,
 					status: "PROSES",
 					link: "dosen",
@@ -320,7 +304,7 @@ export const statusRoutes = new Elysia().get(
 			if (gradeOk) dosenCompleted++;
 			else
 				incompleteIndicators.push({
-					panel: "Dosen",
+					panel: "Akademik",
 					name: `${c.courseName}: Belum ada nilai`,
 					status: "PROSES",
 					link: "dosen",
@@ -328,8 +312,8 @@ export const statusRoutes = new Elysia().get(
 			if (accOk) dosenCompleted++;
 			else
 				incompleteIndicators.push({
-					panel: "Dosen",
-					name: `${c.courseName}: Belum di-ACC`,
+					panel: "Akademik",
+					name: `${c.courseName}: Belum Disetujui`,
 					status: "PROSES",
 					link: "dosen",
 				});
@@ -363,7 +347,9 @@ export const statusRoutes = new Elysia().get(
 				name: "Letter of Acceptance (LoA)",
 			},
 			{ prop: internship?.contractReady, name: "Kontrak Magang" },
-			{ prop: internship?.suhanReady, name: "Suhan Taiwan" },
+			...(isTaiwanDestination(studentRecord.destinationCountry)
+				? [{ prop: internship?.suhanReady, name: "Suhan Taiwan" }]
+				: []),
 			{ prop: internship?.mcuReady, name: "Medical Check Up (MCU) Full" },
 			{ prop: internship?.visaReady, name: "Visa" },
 			{ prop: internship?.ticketReady, name: "Keberangkatan (Tiket)" },
@@ -388,7 +374,7 @@ export const statusRoutes = new Elysia().get(
 			.filter((i) => !i.prop)
 			.forEach((i) =>
 				incompleteIndicators.push({
-					panel: "Tim Magang",
+					panel: "Magang",
 					name: i.name,
 					status:
 						i.name === "Paspor" || i.name === "Visa"

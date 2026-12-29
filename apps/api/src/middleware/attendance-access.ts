@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { Elysia } from "elysia";
 import { db } from "../db";
 import { classSchedules, dutySchedules } from "../db/schema";
-import { getUserRoles } from "../lib/permissions";
+import { getUserRoles, hasRole } from "../lib/permissions";
 import {
 	findOwnStudent,
 	getActiveCourseIds,
@@ -107,6 +107,7 @@ async function checkSelfieParticipant(context: any, path: string) {
  * (attendance.ts, scheduling.ts, selfie-attendance.ts) tidak perlu diubah:
  * - /attendance/* (attendance.ts): wajib login; mahasiswa hanya jalur miliknya.
  *   Sebelumnya data absensi, selfie, dan GPS bisa dibaca tanpa token.
+ *   Menulis hanya untuk Akademik & dosen (ODS/pra-magang: CRM).
  * - /attendance/* selfie: kuliah & piket hanya untuk peserta/anggotanya.
  * - /scheduling/*: mahasiswa tidak membaca jadwal semua angkatan.
  */
@@ -132,6 +133,14 @@ export const studentDataGuard = new Elysia({ name: "student-data-guard" })
 
 		const user = requireLogin(context);
 		if (isStudentOnly(user)) {
+			throw new AccessError(403, "Forbidden: Insufficient privileges");
+		}
+		// Menulis presensi: Akademik & dosen; ODS/pra-magang diperiksa handlernya (CRM).
+		if (
+			!["GET", "HEAD"].includes(context.request.method) &&
+			!/\/(ods|pramagang)(\/|$)/.test(path) &&
+			!hasRole(user, "akademik", "dosen")
+		) {
 			throw new AccessError(403, "Forbidden: Insufficient privileges");
 		}
 	});

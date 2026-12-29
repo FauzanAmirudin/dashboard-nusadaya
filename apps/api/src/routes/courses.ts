@@ -685,7 +685,7 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 			set.status = 401;
 			return { success: false, message: "Unauthorized" };
 		}
-		if (!hasRole(user, "dosen", "akademik", "finance")) {
+		if (!hasRole(user, "dosen", "akademik")) {
 			set.status = 403;
 			return { success: false, message: "Forbidden" };
 		}
@@ -739,7 +739,7 @@ export const coursesRoutes = new Elysia({ prefix: "/courses" })
 			set.status = 401;
 			return { success: false, message: "Unauthorized" };
 		}
-		if (!hasRole(user, "dosen", "akademik", "finance")) {
+		if (!hasRole(user, "dosen", "akademik")) {
 			set.status = 403;
 			return { success: false, message: "Forbidden" };
 		}

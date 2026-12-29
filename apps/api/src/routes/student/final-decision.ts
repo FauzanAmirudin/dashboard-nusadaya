@@ -20,6 +20,7 @@ import {
 	internalNotes,
 	internshipData,
 	internshipDocuments,
+	overseasProgramChecklists,
 	paData,
 	paDocuments,
 	paInterviewLogs,
@@ -34,12 +35,14 @@ import {
 	vocabLogs,
 	weeklyEvents,
 } from "../../db/schema";
-import { hasRole } from "../../lib/permissions";
+import { divisiBelumAcc } from "../../lib/acc-divisi";
+import { hasRole, saringCatatanRahasia } from "../../lib/permissions";
 import { requireRole } from "../../middleware/rbac";
+import { pilihPercobaanTerbaik } from "../../modules/academic/nilai-terbaik";
 import { fileService } from "../../modules/file/service/file.service";
 
 export const finalDecisionRoutes = new Elysia()
-	.get("/:id/final-decision", async ({ params, set }) => {
+	.get("/:id/final-decision", async ({ params, set, user }: any) => {
 		const id = Number(params.id);
 		if (Number.isNaN(id)) {
 			set.status = 400;
@@ -58,11 +61,12 @@ export const finalDecisionRoutes = new Elysia()
 			internship,
 			courses,
 			academicDocs,
+			overseas,
 		] = await Promise.all([
 			db.query.finalDecision.findFirst({
 				where: eq(finalDecision.studentId, id),
 				with: {
-					decidedBy: true,
+					decidedBy: { columns: { id: true, fullName: true } },
 				},
 			}),
 			db.query.auditLogs.findMany({
@@ -72,7 +76,7 @@ export const finalDecisionRoutes = new Elysia()
 				),
 				orderBy: [desc(auditLogs.createdAt)],
 				with: {
-					user: true,
+					user: { columns: { id: true, fullName: true } },
 				},
 			}),
 			db.query.students.findFirst({
@@ -110,6 +114,9 @@ export const finalDecisionRoutes = new Elysia()
 			db.query.academicDocuments.findMany({
 				where: eq(academicDocuments.studentId, id),
 			}),
+			db.query.overseasProgramChecklists.findFirst({
+				where: eq(overseasProgramChecklists.studentId, id),
+			}),
 		]);
 
 		let dec = decision;
@@ -119,25 +126,36 @@ export const finalDecisionRoutes = new Elysia()
 			dec = await db.query.finalDecision.findFirst({
 				where: eq(finalDecision.studentId, id),
 				with: {
-					decidedBy: true,
+					decidedBy: { columns: { id: true, fullName: true } },
 				},
 			});
 		}
 
-		const dosenIsAcc = courses.length > 0 && courses.every((c) => c.isAcc);
+		const mk = pilihPercobaanTerbaik(courses);
+		const dosenIsAcc = mk.length > 0 && mk.every((c) => c.isAcc);
 		const dosenAccAt = dosenIsAcc
-			? new Date(
-					Math.max(...courses.map((c) => new Date(c.accAt || 0).getTime())),
-				)
+			? new Date(Math.max(...mk.map((c) => new Date(c.accAt || 0).getTime())))
 			: null;
 
 		return {
 			success: true,
 			data: {
-				decision: dec,
+				decision: saringCatatanRahasia(user, dec),
 				logs,
 				student,
-				academicData: academic,
+				academicData: {
+					...academic,
+					taiwanCohort: overseas?.programType === "taiwan",
+					taiwanPasFotoChecked: overseas?.pasFotoChecked ?? false,
+					taiwanCvChecked: overseas?.cvChecked ?? false,
+					taiwanKtmChecked: overseas?.ktmChecked ?? false,
+					taiwanKhsChecked: overseas?.khsChecked ?? false,
+					taiwanSl21Checked: overseas?.sl21Checked ?? false,
+					taiwanAktifChecked: overseas?.aktifChecked ?? false,
+					taiwanGapYearChecked: overseas?.gapYearChecked ?? false,
+					taiwanPddiktiChecked: overseas?.pddiktiChecked ?? false,
+					taiwanPribadiChecked: overseas?.pribadiChecked ?? false,
+				},
 				academicDocs: academicDocs.filter((d) =>
 					["taiwan_lol", "taiwan_loa", "taiwan_suhhan"].includes(d.documentKey),
 				),
@@ -176,22 +194,66 @@ export const finalDecisionRoutes = new Elysia()
 				return { success: false, message: "Forbidden" };
 			}
 
+			const { evaluatorDecision, evaluatorNotes } = body;
+			// Satu langkah: Layak Berangkat sekaligus persetujuan Direktur.
+			const isApproved = evaluatorDecision === "layak_berangkat";
+
+			if (!isApproved && !evaluatorNotes?.trim()) {
+				set.status = 400;
+				return {
+					success: false,
+					message: "Alasan wajib diisi untuk keputusan Belum Layak.",
+				};
+			}
+			if (isApproved) {
+				const belum = await divisiBelumAcc(id);
+				if (belum.length > 0) {
+					set.status = 400;
+					return {
+						success: false,
+						message: `Belum bisa ditetapkan Layak Berangkat. Divisi yang belum ACC: ${belum.join(", ")}.`,
+					};
+				}
+			}
+
 			const prevDecision = await db.query.finalDecision.findFirst({
 				where: eq(finalDecision.studentId, id),
 			});
 
+			const decisionChanged =
+				prevDecision?.evaluatorDecision !== evaluatorDecision;
+			const approvalChanged =
+				Boolean(prevDecision?.isApprovedByDirector) !== isApproved;
+
 			await db
 				.update(finalDecision)
 				.set({
-					evaluatorDecision: (body as any).evaluatorDecision,
-					evaluatorNotes: (body as any).evaluatorNotes,
-					decidedAt: new Date(),
-					decidedBy: user.id,
+					evaluatorDecision,
+					evaluatorNotes,
+					isApprovedByDirector: isApproved,
+					// SK lama tidak berlaku lagi bila mahasiswa menjadi Belum Layak.
+					...(isApproved ? {} : { skDocumentUrl: null }),
+					// Tanggal penetapan tercetak di SK: tidak bergeser bila hanya catatan yang diubah.
+					...(decisionChanged || approvalChanged
+						? { decidedAt: new Date(), decidedBy: user.id }
+						: {}),
 					updatedAt: new Date(),
 				})
 				.where(eq(finalDecision.studentId, id));
 
-			if (prevDecision?.evaluatorDecision !== (body as any).evaluatorDecision) {
+			if (approvalChanged) {
+				await db.insert(auditLogs).values({
+					entity: "student",
+					entityId: id,
+					userId: user.id,
+					action: isApproved
+						? "director_approval_granted"
+						: "director_approval_revoked",
+					details: { evaluatorDecision, evaluatorNotes },
+				});
+			}
+
+			if (decisionChanged) {
 				await db.insert(auditLogs).values({
 					userId: user.id,
 					action: "UPDATE_EVALUATOR_DECISION",
@@ -199,7 +261,7 @@ export const finalDecisionRoutes = new Elysia()
 					entityId: id,
 					details: {
 						from: prevDecision?.evaluatorDecision || "menunggu",
-						to: (body as any).evaluatorDecision,
+						to: evaluatorDecision,
 					},
 					createdAt: new Date(),
 				});
@@ -209,49 +271,11 @@ export const finalDecisionRoutes = new Elysia()
 		},
 		{
 			body: t.Object({
-				evaluatorDecision: t.String(),
+				evaluatorDecision: t.Union([
+					t.Literal("layak_berangkat"),
+					t.Literal("remedial"),
+				]),
 				evaluatorNotes: t.Optional(t.String()),
-			}),
-		},
-	)
-	.patch(
-		"/:id/final-decision/director-approval",
-		async (context) => {
-			const { params, body, set } = context;
-			const user = (context as any).user;
-			const id = Number(params.id);
-
-			// Hanya superadmin yang bisa melakukan director approval
-			if (user?.role !== "superadmin") {
-				set.status = 403;
-				return { success: false, message: "Forbidden" };
-			}
-
-			await db
-				.update(finalDecision)
-				.set({
-					isApprovedByDirector: (body as any).isApproved,
-					updatedAt: new Date(),
-				})
-				.where(eq(finalDecision.studentId, id));
-
-			// Catat di audit log
-			await db.insert(auditLogs).values({
-				userId: user.id,
-				action: (body as any).isApproved
-					? "DIRECTOR_APPROVED"
-					: "DIRECTOR_APPROVAL_REVOKED",
-				entity: "final_decision",
-				entityId: id,
-				details: null,
-				createdAt: new Date(),
-			});
-
-			return { success: true };
-		},
-		{
-			body: t.Object({
-				isApproved: t.Boolean(),
 			}),
 		},
 	)
@@ -302,7 +326,7 @@ export const finalDecisionRoutes = new Elysia()
 				file?.size,
 			);
 
-			if (user?.role !== "superadmin") {
+			if (!hasRole(user, "superadmin", "evaluator")) {
 				set.status = 403;
 				return { success: false, message: "Forbidden" };
 			}
@@ -371,7 +395,7 @@ export const finalDecisionRoutes = new Elysia()
 	.delete(
 		"/:id/final-decision/sk-document",
 		async ({ params, set, user }: any) => {
-			if (user?.role !== "superadmin") {
+			if (!hasRole(user, "superadmin", "evaluator")) {
 				set.status = 403;
 				return { success: false, message: "Forbidden" };
 			}

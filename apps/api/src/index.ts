@@ -1,3 +1,4 @@
+import { hostname, networkInterfaces } from "node:os";
 import { cookie } from "@elysiajs/cookie";
 import { cors } from "@elysiajs/cors";
 import { jwt as elysiaJwt } from "@elysiajs/jwt";
@@ -47,6 +48,8 @@ import { dashboardRoutes } from "./routes/dashboard";
 import { documentRejectRouter } from "./routes/document-reject";
 import { dosenRouter } from "./routes/dosen";
 import { financeRouter } from "./routes/finance";
+import { financeMasterRouter } from "./routes/finance-master";
+import { financeWaitingListBuktiRouter } from "./routes/finance-waiting-list-bukti";
 import { formRegisterRoutes } from "./routes/form-register";
 import { healthRoutes } from "./routes/health";
 import { krsReviewRouter } from "./routes/krs-review";
@@ -73,6 +76,28 @@ import { startExportWorker } from "./workers/export.worker";
 import { startFileWorker } from "./workers/file.worker";
 import { startPdfWorker } from "./workers/pdf.worker";
 import { startScheduledWorker } from "./workers/scheduled.worker";
+
+const devLanOrigins =
+	process.env.NODE_ENV !== "production"
+		? [
+				...Object.values(networkInterfaces())
+					.flat()
+					.filter((n): n is NonNullable<typeof n> =>
+						Boolean(n && n.family === "IPv4" && !n.internal),
+					)
+					.map((n) => `http://${n.address}:3000`),
+				`http://${hostname().toLowerCase()}:3000`,
+			]
+		: [];
+
+const configuredOrigins = process.env.ALLOWED_ORIGINS
+	? Array.from(
+			new Set([
+				...process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()),
+				...devLanOrigins,
+			]),
+		)
+	: null;
 
 const app = new Elysia()
 	.use(
@@ -104,11 +129,15 @@ const app = new Elysia()
 			request.url.includes("/preview");
 
 		if (isFileOrViewer) {
-			const allowedOrigins = process.env.ALLOWED_ORIGINS
-				? process.env.ALLOWED_ORIGINS.split(",")
-						.map((s) => s.trim())
-						.join(" ")
-				: "http://localhost:3000 http://127.0.0.1:3000 http://localhost:3001 http://127.0.0.1:3001";
+			const allowedOrigins = configuredOrigins
+				? configuredOrigins.join(" ")
+				: [
+						"http://localhost:3000",
+						"http://127.0.0.1:3000",
+						"http://localhost:3001",
+						"http://127.0.0.1:3001",
+						...devLanOrigins,
+					].join(" ");
 			set.headers["Content-Security-Policy"] =
 				`frame-ancestors 'self' ${allowedOrigins}`;
 		} else {
@@ -118,9 +147,7 @@ const app = new Elysia()
 	// CORS Configuration
 	.use(
 		cors({
-			origin: process.env.ALLOWED_ORIGINS
-				? process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim())
-				: true,
+			origin: configuredOrigins ?? true,
 			credentials: true,
 		}),
 	)
@@ -334,6 +361,8 @@ const app = new Elysia()
 	.use(akademikPaRouter)
 	.use(magangRouter)
 	.use(financeRouter)
+	.use(financeMasterRouter)
+	.use(financeWaitingListBuktiRouter)
 	.use(settingsRoutes)
 	.use(pasFotoContohRoutes)
 	.use(vocationalRouter)

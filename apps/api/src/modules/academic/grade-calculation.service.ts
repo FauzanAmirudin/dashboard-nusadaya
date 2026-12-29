@@ -1,4 +1,14 @@
-import { and, asc, eq, gte, inArray, lte, notInArray } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gte,
+	inArray,
+	isNotNull,
+	lte,
+	notInArray,
+} from "drizzle-orm";
 import { db } from "../../db";
 import {
 	academicData,
@@ -19,6 +29,8 @@ import {
 } from "../../db/schema";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
 import { semesterCode } from "../../lib/cohort";
+import { type AuthUser, hasRole } from "../../lib/permissions";
+import { hitungIpk, pilihNilaiTerbaik } from "./nilai-terbaik";
 import {
 	type ExamCourseInput,
 	type SemesterOneExams,
@@ -306,9 +318,6 @@ export class GradeCalculationService {
 		);
 
 		const gradesResult: GradeItem[] = [];
-		let totalQualityPoints = 0;
-		let totalSksTaken = 0;
-		let totalSksPassed = 0;
 		let countUtsUnderStandard = 0;
 		let countUasUnderStandard = 0;
 		let totalTheoryAvgSum = 0;
@@ -535,10 +544,6 @@ export class GradeCalculationService {
 			const sks = course.sks || 2;
 			const qualityScore = isEvaluated ? sks * (gradePoint / 100) : 0;
 
-			totalSksTaken += sks;
-			if (isPassed) totalSksPassed += sks;
-			totalQualityPoints += qualityScore;
-
 			examInputs.push({ semester: course.semester, utsScore, uasScore });
 			if (utsScore !== null) {
 				totalUtsEvaluated++;
@@ -708,11 +713,29 @@ export class GradeCalculationService {
 				);
 		}
 
-		// Hitung Indeks Prestasi Kumulatif (IPK) — seluruh semester
-		const calculatedGpa =
-			totalSksTaken > 0
-				? Math.round((totalQualityPoints / totalSksTaken) * 100)
-				: 0;
+		// IPK seluruh semester dari nilai tersimpan (semua percobaan), sama dengan
+		// transkrip: MK yang diulang dihitung sekali dengan nilai terbaik.
+		const savedGrades = await db.query.courseGrades.findMany({
+			where: eq(courseGrades.studentId, studentId),
+			orderBy: [asc(courseGrades.semester), asc(courseGrades.attempt)],
+		});
+		const {
+			ipk: calculatedGpa,
+			sksLulus: totalSksPassed,
+			mutu: totalQualityPoints,
+		} = hitungIpk(
+			savedGrades.map((g) => ({
+				code: g.courseCode,
+				grade: g.status === "PROSES" ? "-" : g.grade,
+				gradePoint: g.gradePoint,
+				sks: g.sks || 2,
+				isPassed: !NEEDS_REMEDIAL.includes(g.grade ?? "-"),
+			})),
+		);
+		const totalSksTaken = pilihNilaiTerbaik(gradesResult).reduce(
+			(a, g) => a + g.sks,
+			0,
+		);
 
 		// AKD-130: IPS per semester, terpisah dari IPK
 		const ipsOf = (items: GradeItem[]) => {
@@ -820,8 +843,26 @@ export class GradeCalculationService {
 			}
 		}
 
+		// Status terbit per semester (academic_data.khsPublished hanya satu per mahasiswa)
+		const publishedKhs = await db.query.academicKhsTranscripts.findFirst({
+			where: and(
+				eq(academicKhsTranscripts.studentId, studentId),
+				eq(academicKhsTranscripts.type, "khs"),
+				eq(academicKhsTranscripts.semester, targetSemester),
+				isNotNull(academicKhsTranscripts.publishedAt),
+			),
+			orderBy: [desc(academicKhsTranscripts.publishedAt)],
+			columns: { publishedAt: true },
+		});
+		// Nilai yang sudah dikunci (periode ditutup) = KHS semester itu resmi terbit
+		const nilaiSemester = savedGrades.filter(
+			(g) => (g.semester ?? 1) === targetSemester,
+		);
+		const nilaiTerkunci =
+			nilaiSemester.length > 0 && nilaiSemester.every((g) => g.isLocked);
+
 		const year = new Date().getFullYear();
-		const docNumber = `KHS/NUSADAYA/${year}/A${student.cohort}/${student.nim || student.id}`;
+		const docNumber = `KHS/NUSADAYA/${year}/A${student.cohort}/${student.nim || student.id}/S${targetSemester}`;
 
 		return {
 			studentId: student.id,
@@ -850,8 +891,10 @@ export class GradeCalculationService {
 			evaluatedUasCount: totalUasEvaluated,
 			semesterOneExams,
 			assignmentsCompleted,
-			khsPublished: currentAcademic?.khsPublished ?? false,
-			khsPublishedAt: currentAcademic?.khsPublishedAt,
+			khsPublished: Boolean(publishedKhs) || nilaiTerkunci,
+			khsPublishedAt:
+				publishedKhs?.publishedAt ??
+				(nilaiTerkunci ? (nilaiSemester[0].lockedAt ?? null) : null),
 			syncedToMagang: currentAcademic?.syncedToMagang ?? false,
 			syncedToMagangAt: currentAcademic?.syncedToMagangAt,
 			pddiktiReported: currentAcademic?.pddiktiReported ?? false,
@@ -875,14 +918,14 @@ export class GradeCalculationService {
 		// Ambil seluruh course_grades mahasiswa ini dari seluruh semester yang pernah ditempuh
 		const allGrades = await db.query.courseGrades.findMany({
 			where: eq(courseGrades.studentId, studentId),
-			orderBy: [asc(courseGrades.semester), asc(courseGrades.courseCode)],
+			orderBy: [
+				asc(courseGrades.semester),
+				asc(courseGrades.courseCode),
+				asc(courseGrades.attempt),
+			],
 		});
 
-		let totalQualityPoints = 0;
-		let totalSksTaken = 0;
-		let totalSksPassed = 0;
-
-		const transcriptItems = allGrades.map((g, idx) => {
+		const semuaNilai = allGrades.map((g) => {
 			const sks = g.sks || 2;
 			const isEvaluated = g.grade !== "-" && g.status !== "PROSES";
 			const finalScore = g.finalScore ?? 0;
@@ -897,14 +940,7 @@ export class GradeCalculationService {
 				isEvaluated && grade !== "-" && !NEEDS_REMEDIAL.includes(grade);
 			const qualityScore = isEvaluated ? sks * (gradePoint / 100) : 0;
 
-			if (isEvaluated) {
-				totalSksTaken += sks;
-				if (isPassed) totalSksPassed += sks;
-				totalQualityPoints += qualityScore;
-			}
-
 			return {
-				no: idx + 1,
 				courseId: g.courseId,
 				code: g.courseCode,
 				name: g.courseName,
@@ -918,10 +954,17 @@ export class GradeCalculationService {
 			};
 		});
 
-		const calculatedGpa =
-			totalSksTaken > 0
-				? Math.round((totalQualityPoints / totalSksTaken) * 100)
-				: 0;
+		// MK yang diulang tampil dan dihitung sekali: nilai terbaik, lalu terbaru
+		const transcriptItems = pilihNilaiTerbaik(semuaNilai).map((g, idx) => ({
+			no: idx + 1,
+			...g,
+		}));
+		const {
+			ipk: calculatedGpa,
+			sksDinilai: totalSksTaken,
+			sksLulus: totalSksPassed,
+			mutu: totalQualityPoints,
+		} = hitungIpk(transcriptItems);
 		const gpaNum = calculatedGpa / 100;
 
 		let predikat = "MEMUASKAN";
@@ -1000,25 +1043,30 @@ export class GradeCalculationService {
 		semester: number = 1,
 		publishedBy?: number,
 	) {
+		// Hanya Akademik/Superadmin yang boleh menerbitkan KHS
+		const penerbit = publishedBy
+			? await db.query.users.findFirst({
+					where: eq(users.id, publishedBy),
+					columns: { id: true, username: true, role: true, roles: true },
+				})
+			: undefined;
+		if (!penerbit || !hasRole(penerbit as AuthUser, "akademik")) {
+			throw new Error("Hanya Bagian Akademik yang boleh menerbitkan KHS");
+		}
+		const validPublisherId = penerbit.id;
+
 		// Hitung ulang nilai agar snapshot terbaru
 		const summary = await GradeCalculationService.calculateStudentGrades(
 			studentId,
 			semester,
 		);
+		const nilaiSemester = summary.grades.filter(
+			(g) => (g.semester ?? semester) === semester,
+		);
 
-		// Format penomoran dokumen: KHS/NUSADAYA/{Tahun}/{Angkatan}/{NIM}
+		// Format penomoran dokumen: KHS/NUSADAYA/{Tahun}/{Angkatan}/{NIM}/S{Semester}
 		const year = new Date().getFullYear();
-		const docNumber = `KHS/NUSADAYA/${year}/A${summary.cohort}/${summary.nim || summary.studentId}`;
-
-		// Validasi apakah user ID ada di tabel users
-		let validPublisherId: number | null = null;
-		if (publishedBy) {
-			const u = await db.query.users.findFirst({
-				where: eq(users.id, publishedBy),
-				columns: { id: true },
-			});
-			if (u) validPublisherId = u.id;
-		}
+		const docNumber = `KHS/NUSADAYA/${year}/A${summary.cohort}/${summary.nim || summary.studentId}/S${semester}`;
 
 		// Buat snapshot di academic_khs_transcripts
 		const [khsRecord] = await db
@@ -1029,10 +1077,10 @@ export class GradeCalculationService {
 				semester,
 				academicYear: `${year}/${year + 1}`,
 				documentNumber: docNumber,
-				totalSks: summary.totalSksTaken,
+				totalSks: nilaiSemester.reduce((a, g) => a + g.sks, 0),
 				gpa: summary.gpa,
-				ips: summary.gpa,
-				gradesSnapshot: summary.grades,
+				ips: summary.ips,
+				gradesSnapshot: nilaiSemester,
 				status: "published",
 				publishedBy: validPublisherId,
 				publishedAt: new Date(),
@@ -1056,7 +1104,12 @@ export class GradeCalculationService {
 				isPublished: true,
 				publishedAt: new Date(),
 			})
-			.where(eq(courseGrades.studentId, studentId));
+			.where(
+				and(
+					eq(courseGrades.studentId, studentId),
+					eq(courseGrades.semester, semester),
+				),
+			);
 
 		// Catat audit log
 		await db.insert(auditLogs).values({

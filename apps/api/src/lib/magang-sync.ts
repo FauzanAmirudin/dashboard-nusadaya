@@ -70,7 +70,19 @@ export function getInternshipChecks(
 	const completed = all.filter(Boolean).length;
 	const total = all.length;
 
-	return { completed, total, isAllCompleted: completed === total };
+	return {
+		completed,
+		total,
+		isAllCompleted: completed === total,
+		praPaspor: {
+			completed: praPasporChecks.filter(Boolean).length,
+			total: praPasporChecks.length,
+		},
+		dokumen: {
+			completed: dokumenChecks.filter(Boolean).length,
+			total: dokumenChecks.length,
+		},
+	};
 }
 
 export async function invalidateMagangCaches(studentId: number) {

@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { runAkademikAlurBaruSteps } from "./migrate_akademik_alur_baru";
+import { runKolomPanelSteps } from "./migrate_kolom_panel";
 import * as schema from "./schema";
 
 const connectionString =
@@ -20,6 +21,8 @@ export const client = postgres(connectionString, {
 export const db = drizzle(client, { schema });
 
 export async function ensureDatabaseSchema() {
+	// Di luar try: tetap jalan walau langkah lain gagal, agar profil tidak galat 500
+	await runKolomPanelSteps(client);
 	try {
 		await client`
 			ALTER TABLE users 
@@ -960,7 +963,29 @@ export async function ensureDatabaseSchema() {
 			  ADD COLUMN IF NOT EXISTS agen_dp_nominal INTEGER,
 			  ADD COLUMN IF NOT EXISTS agen_pelunasan_paid BOOLEAN DEFAULT false,
 			  ADD COLUMN IF NOT EXISTS agen_pelunasan_date TIMESTAMP,
-			  ADD COLUMN IF NOT EXISTS agen_pelunasan_nominal INTEGER;
+			  ADD COLUMN IF NOT EXISTS agen_pelunasan_nominal INTEGER,
+			  ADD COLUMN IF NOT EXISTS agen_total_nominal INTEGER;
+
+			-- FINANCE: Pembayaran ke agensi mitra (satu baris per pembayaran, bukti wajib)
+			CREATE TABLE IF NOT EXISTS agency_payments (
+			  id SERIAL PRIMARY KEY,
+			  student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+			  nominal INTEGER NOT NULL,
+			  paid_date DATE NOT NULL,
+			  created_by INTEGER REFERENCES users(id),
+			  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+			);
+			CREATE INDEX IF NOT EXISTS idx_agency_payments_student_id ON agency_payments(student_id);
+			DO $$
+			BEGIN
+			  IF NOT EXISTS (SELECT 1 FROM app_migrations WHERE name = 'agency_payments_cascade_v1') THEN
+			    ALTER TABLE agency_payments DROP CONSTRAINT IF EXISTS agency_payments_student_id_fkey;
+			    ALTER TABLE agency_payments
+			      ADD CONSTRAINT agency_payments_student_id_fkey
+			      FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE;
+			    INSERT INTO app_migrations (name) VALUES ('agency_payments_cascade_v1');
+			  END IF;
+			END $$;
 
 			-- FINANCE: Salin bukti pembayaran agensi lama dari internship_documents ke finance_documents (idempotent)
 			DO $$

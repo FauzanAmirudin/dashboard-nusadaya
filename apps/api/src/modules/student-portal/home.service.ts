@@ -1,8 +1,11 @@
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "../../db";
 import {
 	academicData,
 	courseGrades,
+	courseMeetingAttendances,
+	courseMeetings,
+	courses,
 	financeCustomFields,
 	financeSemesterInstallments,
 	financeSemesters,
@@ -56,6 +59,7 @@ export async function getOwnAttendanceSummary(studentId: number) {
 		where: eq(courseGrades.studentId, studentId),
 		columns: {
 			id: true,
+			courseId: true,
 			courseCode: true,
 			courseName: true,
 			semester: true,
@@ -65,12 +69,51 @@ export async function getOwnAttendanceSummary(studentId: number) {
 		},
 		orderBy: [desc(courseGrades.semester), courseGrades.courseName],
 	});
-	return rows.map((r) => ({
-		...r,
-		isLow:
-			(r.totalMeetings ?? 0) > 0 &&
-			(r.attendanceRate ?? 0) < MIN_ATTENDANCE_RATE,
-	}));
+	// Kelas yang masih berjalan: dihitung dari pertemuan yang sudah diisi, bukan 16.
+	// Nilai akhir & syarat ACC tetap memakai jumlah pertemuan penuh.
+	const terisi = await db
+		.select({
+			courseId: courseMeetings.courseId,
+			total: count(),
+			hadir:
+				sql<number>`count(*) filter (where ${courseMeetingAttendances.status} = 'hadir')`.mapWith(
+					Number,
+				),
+		})
+		.from(courseMeetingAttendances)
+		.innerJoin(
+			courseMeetings,
+			eq(courseMeetings.id, courseMeetingAttendances.meetingId),
+		)
+		.innerJoin(courses, eq(courses.id, courseMeetings.courseId))
+		.where(
+			and(
+				eq(courseMeetingAttendances.studentId, studentId),
+				isNotNull(courseMeetingAttendances.status),
+				ne(courses.status, "ditutup"),
+			),
+		)
+		.groupBy(courseMeetings.courseId);
+	const terisiBy = new Map(terisi.map((t) => [t.courseId, t]));
+	return rows.map(({ courseId, ...r }) => {
+		const t = terisiBy.get(courseId ?? 0);
+		const row = t
+			? {
+					...r,
+					attendancePresent: t.hadir,
+					totalMeetings: t.total,
+					attendanceRate: Math.round((t.hadir / t.total) * 100),
+				}
+			: r;
+		return {
+			...row,
+			berjalan: Boolean(t),
+			// Belum ada pertemuan yang diisi bukan berarti kehadirannya rendah.
+			isLow:
+				(t !== undefined || (r.attendancePresent ?? 0) > 0) &&
+				(row.attendanceRate ?? 0) < MIN_ATTENDANCE_RATE,
+		};
+	});
 }
 
 async function krsTodos(studentId: number): Promise<TodoItem[]> {

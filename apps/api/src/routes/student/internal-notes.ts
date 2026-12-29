@@ -72,7 +72,7 @@ export const internalNotesRoutes = new Elysia()
 						)
 					: eq(internalNotes.studentId, id),
 			with: {
-				author: true,
+				author: { columns: { id: true, fullName: true, role: true } },
 			},
 			orderBy: [desc(internalNotes.createdAt)],
 		});

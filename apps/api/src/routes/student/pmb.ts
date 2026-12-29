@@ -145,68 +145,6 @@ export const pmbRoutes = new Elysia()
 			}),
 		},
 	)
-	.patch(
-		"/:id/pmb/rumah-juang",
-		async (context) => {
-			const { params, body, set } = context;
-			const user = (context as any).user;
-			// Fasilitas Rumah Juang dikelola CRM (bukan PMB/Finance/Akademik)
-			if (!hasRole(user, "crm")) {
-				set.status = 403;
-				return {
-					success: false,
-					message: "Fasilitas Rumah Juang hanya dapat diubah oleh tim CRM.",
-				};
-			}
-			const id = parseInt(params.id, 10);
-
-			// Hanya untuk mahasiswa yang sudah aktif (DP diverifikasi lunas oleh Finance)
-			const student = await db.query.students.findFirst({
-				where: eq(students.id, id),
-				columns: { studentStatus: true },
-			});
-			if (!student) {
-				set.status = 404;
-				return { success: false, message: "Mahasiswa tidak ditemukan" };
-			}
-			if (student.studentStatus === "menunggu_pembayaran") {
-				set.status = 400;
-				return {
-					success: false,
-					message:
-						"Fasilitas Rumah Juang tersedia setelah pembayaran awal diverifikasi Finance.",
-				};
-			}
-
-			const existingPmb = await db.query.pmbData.findFirst({
-				where: eq(pmbData.studentId, id),
-			});
-
-			if (!existingPmb) {
-				await db.insert(pmbData).values({
-					studentId: id,
-					rumahJuang: body.rumahJuang,
-				});
-			} else {
-				await db
-					.update(pmbData)
-					.set({ rumahJuang: body.rumahJuang, updatedAt: new Date() })
-					.where(eq(pmbData.studentId, id));
-			}
-
-			await invalidatePmbCache(id);
-
-			return {
-				success: true,
-				message: "Status fasilitas Rumah Juang berhasil diperbarui",
-			};
-		},
-		{
-			body: t.Object({
-				rumahJuang: t.Boolean(),
-			}),
-		},
-	)
 	// Syarat ACC PMB per tab (dipakai badge tab & ringkasan di Panel PMB)
 	.get("/:id/pmb/acc-requirements", async ({ params }) => {
 		const id = parseInt(params.id, 10);

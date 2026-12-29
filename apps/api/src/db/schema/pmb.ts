@@ -73,6 +73,10 @@ export const pmbData = pgTable(
 
 		// Finance Integration
 		rumahJuang: boolean("rumah_juang").default(false),
+		// Penempatan Rumah Juang oleh CRM (tidak diinfokan saat pendataan)
+		rumahJuangTahap: text("rumah_juang_tahap"), // didata | dicari | dimasukkan | dipantau
+		rumahJuangTempat: text("rumah_juang_tempat"),
+		rumahJuangCatatan: text("rumah_juang_catatan"),
 
 		updatedAt: timestamp("updated_at").defaultNow().notNull(),
 	},

@@ -327,6 +327,7 @@ export const internshipRoutes = new Elysia()
 				"agenPelunasanPaid",
 				"agenPelunasanDate",
 				"agenPelunasanNominal",
+				"agenTotalNominal",
 			];
 			if (agencyPaymentFields.some((field) => Object.hasOwn(updates, field))) {
 				set.status = 403;
@@ -445,13 +446,11 @@ export const internshipRoutes = new Elysia()
 					.where(eq(internshipData.studentId, id));
 			}
 
-			// Sinkronkan negara tujuan dan peminatan ke profil tabel students secara real-time
+			// Negara tujuan disinkron ke profil students. Peminatan TIDAK: students.subProgram
+			// (PMB) satu-satunya sumber; agenPeminatan hanya departemen penempatan (HK/FBS/...).
 			const studentUpdates: Record<string, unknown> = {};
 			if (cleanUpdates.agenNegaraTujuan) {
 				studentUpdates.destinationCountry = cleanUpdates.agenNegaraTujuan;
-			}
-			if (cleanUpdates.agenPeminatan) {
-				studentUpdates.subProgram = cleanUpdates.agenPeminatan;
 			}
 			if (Object.keys(studentUpdates).length > 0) {
 				studentUpdates.updatedAt = new Date();
@@ -506,13 +505,10 @@ export const internshipRoutes = new Elysia()
 				})
 				.where(eq(internshipData.studentId, id));
 
-			// Sinkronkan negara tujuan dan peminatan ke profil tabel students secara real-time
+			// Negara tujuan disinkron ke profil students; peminatan tidak (lihat PATCH di atas)
 			const scheduleStudentUpdates: Record<string, unknown> = {};
 			if (input.agenNegaraTujuan) {
 				scheduleStudentUpdates.destinationCountry = input.agenNegaraTujuan;
-			}
-			if (input.agenPeminatan) {
-				scheduleStudentUpdates.subProgram = input.agenPeminatan;
 			}
 			if (Object.keys(scheduleStudentUpdates).length > 0) {
 				scheduleStudentUpdates.updatedAt = new Date();

@@ -39,6 +39,7 @@ import {
 import { beforeAccRevoke } from "../../lib/acc-revoke";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
 import { hasRole } from "../../lib/permissions";
+import { syncStudentDerived } from "../../lib/student-sync";
 import { requireRole } from "../../middleware/rbac";
 
 async function syncVocabWithCrm(studentId: number) {
@@ -72,6 +73,8 @@ async function syncVocabWithCrm(studentId: number) {
 						updatedAt: new Date(),
 					})
 					.where(eq(crmData.studentId, studentId));
+				// Vocab berubah -> status CRM dihitung ulang (ACC dicabut bila turun)
+				await syncStudentDerived(studentId, ["crm"]);
 			}
 		} else {
 			await db.insert(crmData).values({
@@ -99,7 +102,7 @@ export const paRoutes = new Elysia()
 			db.query.paData.findFirst({
 				where: eq(paData.studentId, id),
 				with: {
-					accBy: true,
+					accBy: { columns: { id: true, fullName: true } },
 				},
 			}),
 			db.query.vocabLogs.findMany({
@@ -156,7 +159,7 @@ export const paRoutes = new Elysia()
 			await db.insert(paData).values({ studentId: id });
 			resolvedPa = await db.query.paData.findFirst({
 				where: eq(paData.studentId, id),
-				with: { accBy: true },
+				with: { accBy: { columns: { id: true, fullName: true } } },
 			});
 		}
 

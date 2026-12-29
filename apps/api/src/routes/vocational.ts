@@ -6,9 +6,11 @@ import {
 	vocationalLeftovers,
 	vocationalMonthlyBudgets,
 } from "../db/schema";
-import { hasRole } from "../lib/permissions";
+import { hasRole, STAFF_ROLES } from "../lib/permissions";
+import { requireRole } from "../middleware/rbac";
 
 export const vocationalRouter = new Elysia({ prefix: "/vocational" })
+	.use(requireRole(STAFF_ROLES))
 	// --- Budget Requests (Mingguan) ---
 	.get("/budget-requests", async (context) => {
 		const { set } = context;

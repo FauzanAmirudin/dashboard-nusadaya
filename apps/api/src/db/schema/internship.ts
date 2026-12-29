@@ -146,6 +146,8 @@ export const internshipData = pgTable(
 		agenPelunasanPaid: boolean("agen_pelunasan_paid").default(false),
 		agenPelunasanDate: timestamp("agen_pelunasan_date"),
 		agenPelunasanNominal: integer("agen_pelunasan_nominal"),
+		// Total biaya agensi. Termin DP/pelunasan di atas kini diturunkan dari tabel agency_payments.
+		agenTotalNominal: integer("agen_total_nominal"),
 
 		// Dana Talangan - Tahap 1
 		danaTahap1Amount: integer("dana_tahap1_amount").default(0),

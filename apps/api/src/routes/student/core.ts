@@ -60,7 +60,11 @@ import {
 } from "../../lib/cohort";
 import { normalizeEmergencyContacts } from "../../lib/emergency-contacts";
 import { autoIssueStudentNim } from "../../lib/nim-helper";
-import { getValidUserId, hasRole } from "../../lib/permissions";
+import {
+	getValidUserId,
+	hasRole,
+	saringCatatanRahasia,
+} from "../../lib/permissions";
 import { checkWaitingStatusChange } from "../../lib/student-activation";
 import { requireRole } from "../../middleware/rbac";
 import { fileService } from "../../modules/file/service/file.service";
@@ -389,6 +393,7 @@ export async function createStudentPipeline(body: any, userId: number) {
 			referralContactPhone: body.referralContactPhone || null,
 			recommendedBy: body.recommendedBy || null,
 			recommenderName: body.recommenderName || null,
+			rumahJuang: Boolean(body.rumahJuang),
 		}),
 		db.insert(pmbPaymentPlan).values({
 			studentId,
@@ -478,7 +483,7 @@ export async function createStudentPipeline(body: any, userId: number) {
 export const coreRoutes = new Elysia()
 	.get(
 		"/",
-		async ({ query }) => {
+		async ({ query, user }: any) => {
 			const isArchived = query?.archived === "true";
 			const page = Math.max(1, Number(query?.page) || 1);
 			const limit =
@@ -909,6 +914,7 @@ export const coreRoutes = new Elysia()
 			);
 			const dataWithAcc = responsePayload.data.map((r: any) => ({
 				...r,
+				decision: saringCatatanRahasia(user, r.decision),
 				accRequirements: accMap.get(r.student.id) ?? null,
 			}));
 
@@ -1040,6 +1046,7 @@ export const coreRoutes = new Elysia()
 				roReferral: t.Optional(t.String()),
 				mitraSponsor: t.Optional(t.String()),
 				koordinator: t.Optional(t.String()),
+				rumahJuang: t.Optional(t.Boolean()),
 				referralCategory: t.Optional(t.String()),
 				referralInstitutionName: t.Optional(t.String()),
 				referralContactName: t.Optional(t.String()),
@@ -1352,6 +1359,7 @@ export const coreRoutes = new Elysia()
 				roReferral: t.Optional(t.String()),
 				mitraSponsor: t.Optional(t.String()),
 				koordinator: t.Optional(t.String()),
+				rumahJuang: t.Optional(t.Boolean()),
 				referralCategory: t.Optional(t.String()),
 				referralInstitutionName: t.Optional(t.String()),
 				referralContactName: t.Optional(t.String()),
@@ -1770,7 +1778,7 @@ export const coreRoutes = new Elysia()
 
 		return { success: true, data: cohortList };
 	})
-	.get("/:id", async ({ params, set }) => {
+	.get("/:id", async ({ params, set, user }: any) => {
 		const id = parseInt(params.id, 10);
 		if (Number.isNaN(id)) {
 			set.status = 400;
@@ -1876,7 +1884,10 @@ export const coreRoutes = new Elysia()
 
 		return {
 			success: true,
-			data: responseData,
+			data: {
+				...responseData,
+				decision: saringCatatanRahasia(user, responseData.decision),
+			},
 		};
 	})
 	.get("/:id/health", async ({ params, set, user }: any) => {

@@ -10,6 +10,7 @@ const COURSE_ID_PATH = /^\/courses\/(\d+)(?:\/|$)/;
 /**
  * Penjaga router /courses (AKD-022):
  * - wajib login dan bukan akun mahasiswa;
+ * - menulis hanya untuk dosen & akademik;
  * - dosen (tanpa peran akademik/superadmin) hanya boleh membuka kelas yang
  *   diampunya sendiri (dosen utama atau dosen pendamping).
  */
@@ -30,6 +31,14 @@ export const courseAccessGuard = new Elysia({
 	}
 	const roles = getUserRoles(user);
 	if (roles.length > 0 && roles.every((r) => r === "mahasiswa")) {
+		throw new AccessError(403, "Forbidden: Insufficient privileges");
+	}
+
+	// Divisi lain hanya membaca.
+	if (
+		!["GET", "HEAD"].includes(request.method) &&
+		!hasRole(user, "dosen", "akademik")
+	) {
 		throw new AccessError(403, "Forbidden: Insufficient privileges");
 	}
 

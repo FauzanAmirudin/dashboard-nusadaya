@@ -34,6 +34,7 @@ import {
 	vocabLogs,
 	weeklyEvents,
 } from "../../db/schema";
+import { ODS_TOTAL } from "../../lib/crm-checklist";
 import {
 	isPanelLockedByAcc,
 	magangDocFieldMap,
@@ -65,6 +66,8 @@ import { invalidateFinanceCaches } from "./finance";
 import { invalidatePmbCache } from "./pmb";
 
 const AGENCY_PAYMENT_DOC_KEYS = ["agen_dp", "agen_pelunasan"];
+const isAgencyDocKey = (key: string) =>
+	AGENCY_PAYMENT_DOC_KEYS.includes(key) || key.startsWith("agen_bayar_");
 
 export const documentsRoutes = new Elysia()
 	.get("/:id/:panel/documents", async (context) => {
@@ -123,7 +126,7 @@ export const documentsRoutes = new Elysia()
 			}
 
 			if (
-				AGENCY_PAYMENT_DOC_KEYS.includes(documentKey) &&
+				isAgencyDocKey(documentKey) &&
 				!hasRole(user, "finance", "superadmin")
 			) {
 				set.status = 403;
@@ -275,6 +278,11 @@ export const documentsRoutes = new Elysia()
 						"ods_3_report",
 						"ods_4_report",
 						"ods_5_report",
+						"ods_6_report",
+						"ods_7_report",
+						"ods_8_report",
+						"ods_9_report",
+						"ods_10_report",
 						"ods_report",
 						"ods_1",
 						"ods_2",
@@ -497,6 +505,11 @@ export const documentsRoutes = new Elysia()
 					ods_4: 3,
 					ods_5_report: 4,
 					ods_5: 4,
+					ods_6_report: 5,
+					ods_7_report: 6,
+					ods_8_report: 7,
+					ods_9_report: 8,
+					ods_10_report: 9,
 				};
 
 				// Unggah laporan ODS TIDAK lagi langsung menandai sesi selesai:
@@ -524,7 +537,7 @@ export const documentsRoutes = new Elysia()
 						odsList = [];
 					}
 				}
-				while (odsList.length < 5) {
+				while (odsList.length < ODS_TOTAL) {
 					odsList.push({ date: "", industry: "", isDone: false });
 				}
 
@@ -536,7 +549,8 @@ export const documentsRoutes = new Elysia()
 						Boolean(row.date) && String(row.industry ?? "").trim() !== "";
 					odsList[idx] = { ...row, hasReport: true, isDone };
 					crmUpdate.odsDetails = odsList;
-					crmUpdate[`isOds${idx + 1}Report`] = isDone;
+					// Kolom flag hanya ada untuk ODS 1–5
+					if (idx < 5) crmUpdate[`isOds${idx + 1}Report`] = isDone;
 				}
 
 				if (currentCrm) {
@@ -702,7 +716,7 @@ export const documentsRoutes = new Elysia()
 
 		if (
 			targetDoc &&
-			AGENCY_PAYMENT_DOC_KEYS.includes(targetDoc.documentKey) &&
+			isAgencyDocKey(targetDoc.documentKey) &&
 			!hasRole(user, "finance", "superadmin")
 		) {
 			set.status = 403;
@@ -757,13 +771,18 @@ export const documentsRoutes = new Elysia()
 				// Map documentKey ke field checklist
 				const odsKeyMap: Record<
 					string,
-					{ flagField: string; odsIndex: number }
+					{ flagField?: string; odsIndex: number }
 				> = {
 					ods_1_report: { flagField: "isOds1Report", odsIndex: 0 },
 					ods_2_report: { flagField: "isOds2Report", odsIndex: 1 },
 					ods_3_report: { flagField: "isOds3Report", odsIndex: 2 },
 					ods_4_report: { flagField: "isOds4Report", odsIndex: 3 },
 					ods_5_report: { flagField: "isOds5Report", odsIndex: 4 },
+					ods_6_report: { odsIndex: 5 },
+					ods_7_report: { odsIndex: 6 },
+					ods_8_report: { odsIndex: 7 },
+					ods_9_report: { odsIndex: 8 },
+					ods_10_report: { odsIndex: 9 },
 				};
 				if (docKey === "pramagang_report") {
 					if (crmRow?.isPrammagangReport) {
@@ -786,7 +805,7 @@ export const documentsRoutes = new Elysia()
 						} catch {}
 					}
 					const isChecked =
-						Boolean((crmRow as any)?.[flagField]) ||
+						Boolean(flagField && (crmRow as any)?.[flagField]) ||
 						Boolean(odsList[odsIndex]?.isDone);
 					if (isChecked) {
 						set.status = 403;

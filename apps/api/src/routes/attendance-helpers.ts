@@ -25,6 +25,7 @@ import {
 import { cacheInvalidatePattern } from "../lib/cache";
 import { hasRole } from "../lib/permissions";
 import { GradeCalculationService } from "../modules/academic/grade-calculation.service";
+import { pilihPercobaanTerbaik } from "../modules/academic/nilai-terbaik";
 // Helper to get current WIB date (YYYY-MM-DD) and time (HH:mm)
 /** Status KRS yang berarti mahasiswa resmi mengambil semester tersebut. */
 export const APPROVED_KRS_STATUSES = ["disetujui_pa", "final"] as const;
@@ -116,9 +117,12 @@ export async function syncAttendanceAggregate(studentId: number) {
 	}
 
 	// Agregasi dari tabel courseGrades untuk perkuliahan (karena dosen/akademik menginput absensi per mata kuliah)
-	const studentCourses = await db.query.courseGrades.findMany({
-		where: eq(courseGrades.studentId, studentId),
-	});
+	// MK yang diulang dihitung sekali, sama dengan aturan nilai di transkrip
+	const studentCourses = pilihPercobaanTerbaik(
+		await db.query.courseGrades.findMany({
+			where: eq(courseGrades.studentId, studentId),
+		}),
+	);
 	let courseTotalMeetings = 0;
 	let coursePresentMeetings = 0;
 	for (const cg of studentCourses) {

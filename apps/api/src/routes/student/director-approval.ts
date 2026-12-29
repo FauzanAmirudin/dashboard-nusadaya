@@ -1,12 +1,14 @@
 import { eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { db } from "../../db";
-import { auditLogs, finalDecision, students } from "../../db/schema";
+import { auditLogs, finalDecision } from "../../db/schema";
+import { divisiBelumAcc } from "../../lib/acc-divisi";
+import { hasRole } from "../../lib/permissions";
 
 export const directorApprovalRoutes = new Elysia().patch(
 	"/:id/final-decision/director-approval",
 	async ({ params, body, set, user }: any) => {
-		if (user?.role !== "superadmin") {
+		if (!hasRole(user, "superadmin", "evaluator")) {
 			set.status = 403;
 			return { success: false, message: "Forbidden" };
 		}
@@ -25,11 +27,7 @@ export const directorApprovalRoutes = new Elysia().patch(
 			});
 		}
 
-		const student = await db.query.students.findFirst({
-			where: eq(students.id, studentId),
-		});
-
-		// Validate if eligible (needs to be layak_berangkat AND overallStatus AMAN)
+		// Validate if eligible (needs to be layak_berangkat AND 5 divisi ACC)
 		if (body.isApproved) {
 			if (row?.evaluatorDecision !== "layak_berangkat") {
 				set.status = 400;
@@ -38,12 +36,12 @@ export const directorApprovalRoutes = new Elysia().patch(
 					message: "Mahasiswa belum dinyatakan layak berangkat oleh Evaluator",
 				};
 			}
-			if (student?.overallStatus !== "AMAN") {
+			const belum = await divisiBelumAcc(studentId);
+			if (belum.length > 0) {
 				set.status = 400;
 				return {
 					success: false,
-					message:
-						"Masih ada persyaratan divisi yang belum disetujui (TIDAK AMAN/PERLU PERHATIAN).",
+					message: `Belum bisa disetujui. Divisi yang belum ACC: ${belum.join(", ")}.`,
 				};
 			}
 		}
