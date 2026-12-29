@@ -61,11 +61,7 @@ const STAFF_ONLY_PREFIXES = [
 const STAFF_ONLY_STUDENT_READS = [/^\/students\/\d+\/crm(?:\/logs)?$/];
 
 /** Bacaan presensi yang dipakai portal mahasiswa (sisanya rekap staf) */
-const STUDENT_ATTENDANCE_READS = [
-	"/attendance/baris-pagi/today",
-	"/attendance/baris-pagi/my-records",
-	"/attendance/checkpoint-config/active",
-];
+const STUDENT_ATTENDANCE_READS = ["/attendance/checkpoint-config/active"];
 
 const hasPrefix = (path: string, prefix: string) =>
 	path === prefix || path.startsWith(`${prefix}/`);

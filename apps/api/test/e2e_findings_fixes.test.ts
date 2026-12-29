@@ -157,8 +157,6 @@ describe("Perbaikan temuan uji E2E (endpoint)", () => {
 			.set({
 				attendancePiketTotal: 10,
 				attendancePiketPresent: 9,
-				attendanceBarisTotal: 10,
-				attendanceBarisPresent: 8,
 				attendanceOdsTotal: 5,
 				attendanceOdsPresent: 5,
 				attendancePramagangTotal: 4,

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { createHash } from "node:crypto";
 import { jwt } from "@elysiajs/jwt";
 import { and, eq, inArray } from "drizzle-orm";
 import { Elysia } from "elysia";
@@ -16,6 +17,7 @@ import { redis } from "../src/lib/redis";
 import { createSession, invalidateSession } from "../src/lib/session";
 import { JWT_SECRET } from "../src/middleware/auth";
 import { issueSessionAndToken } from "../src/modules/auth/service/auth.service";
+import { GENERIC_RESET_MESSAGE } from "../src/modules/auth/service/password-reset.service";
 
 describe("Segmen 25 Poin 2 — Enkripsi Kata Sandi, Policy & Reset Password", () => {
 	let superToken = "";
@@ -267,44 +269,54 @@ describe("Segmen 25 Poin 2 — Enkripsi Kata Sandi, Policy & Reset Password", ()
 		expect(meJson.user.mustChangePassword).toBe(false);
 		expect(meJson.user.passwordChangedAt).toBeTruthy();
 
-		// 5. Forgot Password -> Reset Password via OTP
+		// 5. Lupa sandi lewat tautan email (M5): respons selalu sama, token tidak dikirim di respons
 		const unknownForgot = await app.handle(
 			new Request("http://localhost:3001/auth/forgot-password", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ email: "tidakada_sama_sekali@nusadaya.test" }),
+				body: JSON.stringify({
+					identifier: "tidakada_sama_sekali@nusadaya.test",
+				}),
 			}),
 		);
 		expect(unknownForgot.status).toBe(200);
 		const unknownJson = (await unknownForgot.json()) as any;
-		expect(unknownJson.tempToken).toBeUndefined();
+		expect(unknownJson.message).toBe(GENERIC_RESET_MESSAGE);
 
 		const validForgot = await app.handle(
 			new Request("http://localhost:3001/auth/forgot-password", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ email: createdEmail }),
+				body: JSON.stringify({ identifier: createdEmail }),
 			}),
 		);
 		expect(validForgot.status).toBe(200);
 		const forgotJson = (await validForgot.json()) as any;
-		expect(forgotJson.tempToken).toBeTruthy();
-		expect(forgotJson.otpCode).toBeTruthy();
+		expect(forgotJson.message).toBe(GENERIC_RESET_MESSAGE);
+		expect(forgotJson.token).toBeUndefined();
+
+		// Token tautan ditanam langsung (email tidak dikirim di lingkungan test)
+		const resetToken = "c".repeat(64);
+		const resetKey = `pwreset:token:${createHash("sha256").update(resetToken).digest("hex")}`;
+		await redis.set(resetKey, String(createdUserId), "EX", 120);
+		const postReset = (newPassword: string) =>
+			app.handle(
+				new Request("http://localhost:3001/auth/reset-password", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ token: resetToken, newPassword }),
+				}),
+			);
+
+		// Kebijakan sandi berlaku di alur tautan; sandi yang ditolak tidak membakar token
+		const weakReset = await postReset("password123");
+		expect(weakReset.status).toBe(400);
+		expect(await redis.exists(resetKey)).toBe(1);
 
 		const thirdStrong = "NusadayaReset99!";
-		const resetRes = await app.handle(
-			new Request("http://localhost:3001/auth/reset-password", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					tempToken: forgotJson.tempToken,
-					otp: forgotJson.otpCode,
-					newPassword: thirdStrong,
-					confirmNewPassword: thirdStrong,
-				}),
-			}),
-		);
+		const resetRes = await postReset(thirdStrong);
 		expect(resetRes.status).toBe(200);
+		expect(await redis.exists(resetKey)).toBe(0);
 
 		// Setelah reset-password, s1 juga langsung tercabut
 		const s1AfterReset = await app.handle(

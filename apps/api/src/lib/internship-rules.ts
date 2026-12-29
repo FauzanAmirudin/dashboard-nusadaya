@@ -191,6 +191,14 @@ export function getInternshipItems(
 		dok("asesmenReady", "Asesmen & Pengarahan", i.asesmenReady ?? i.pdtReady),
 		dok("dokumentasiReady", "Dokumentasi Keberangkatan", i.dokumentasiReady),
 		dok("agenReady", "Mitra Penempatan", i.agenReady),
+		// Perlindungan keberangkatan (keputusan M1: model gabungan)
+		dok("asuransiBtnBpjsReady", "Asuransi BTN BPJS TK", i.asuransiBtnBpjsReady),
+		dok(
+			"asuransiPenempatanReady",
+			"Asuransi Penempatan",
+			i.asuransiPenempatanReady,
+		),
+		dok("ahliWarisReady", "Verifikasi Ahli Waris Keluarga", i.ahliWarisReady),
 	];
 }
 
@@ -217,7 +225,7 @@ export function getInternshipChecks(
 	};
 }
 
-/** Termin pembayaran kampus ke agensi: diisi Magang, diverifikasi Finance */
+/** Termin pembayaran kampus ke agensi: dicatat Finance (catatan itu sekaligus verifikasinya) */
 export const AGENCY_TERMS = {
 	dp: {
 		label: "DP ke agensi",
@@ -236,33 +244,6 @@ export const AGENCY_TERMS = {
 		verifiedBy: "agenPelunasanVerifiedBy",
 	},
 } as const;
-export type AgencyTerm = keyof typeof AGENCY_TERMS;
-
-/**
- * Isian termin yang berubah membatalkan verifikasi Finance pada termin itu.
- * Mengembalikan kolom yang perlu dikosongkan.
- */
-export function agencyVerificationResets(
-	before: InternshipRow,
-	updates: Record<string, unknown>,
-): Record<string, null> {
-	const resets: Record<string, null> = {};
-	const norm = (v: unknown) =>
-		v instanceof Date ? v.toISOString().slice(0, 10) : (v ?? null);
-	for (const term of Object.values(AGENCY_TERMS)) {
-		const row = before as Record<string, unknown>;
-		if (!row[term.verifiedAt]) continue;
-		const changed = [term.paid, term.date, term.nominal].some(
-			(key) => key in updates && norm(updates[key]) !== norm(row[key]),
-		);
-		if (changed) {
-			resets[term.verifiedAt] = null;
-			resets[term.verifiedBy] = null;
-		}
-	}
-	return resets;
-}
-
 export type InternshipStatus = "ACC" | "AMAN" | "PROSES" | "BUTUH_PERHATIAN";
 
 export function internshipStatusFor(
@@ -281,7 +262,8 @@ export function internshipStatusFor(
 export const SENSITIVE_INTERNSHIP_FIELDS = [
 	"passportNo",
 	"visaNo",
-	"asuransiPolisNo",
+	"asuransiBtnBpjsNo",
+	"asuransiPenempatanNo",
 	"ahliWarisNama",
 	"ahliWarisHubungan",
 	"ahliWarisNik",
@@ -290,6 +272,7 @@ export const SENSITIVE_INTERNSHIP_FIELDS = [
 	"ahliWarisBank",
 	"ahliWarisRekening",
 	"ahliWarisAtasNama",
+	"ahliWarisNotes",
 ] as const;
 
 export function canManageInternship(user: unknown): boolean {

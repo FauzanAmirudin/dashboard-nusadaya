@@ -53,11 +53,14 @@ function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
 }
 
 function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
+	// Selang-seling & hover seragam (globals.css) hanya bila baris tidak punya warna latar sendiri
+	const striped = !/(^|\s)bg-/.test(className ?? "");
 	return (
 		<tr
 			data-slot="table-row"
+			data-striped={striped || undefined}
 			className={cn(
-				"border-b transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted",
+				"border-b transition-colors hover:bg-slate-100 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted",
 				className,
 			)}
 			{...props}

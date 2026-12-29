@@ -6,6 +6,10 @@ import { PMB_REQUIRED_DOC_FIELDS } from "./pmb-acc-requirements";
 /** documentKey (nama berkas) -> kolom checklist di pmb_data */
 export const PMB_DOC_FIELD_MAP: Record<string, string> = {
 	pas_foto: "pasFoto",
+	pas_foto_merah: "pasFotoMerah",
+	pas_foto_putih: "pasFotoPutih",
+	pas_foto_badan: "pasFotoBadan",
+	pas_foto_senyum: "pasFotoSenyum",
 	ktp: "docKtp",
 	kk: "docKk",
 	cv: "docCv",
@@ -32,7 +36,7 @@ export const PMB_CHECKLIST_FIELDS = [
 /** Isian profil yang ikut tercatat di riwayat tetapi tidak memengaruhi status */
 const PMB_PROFILE_FLAGS = ["isGapYear"];
 
-export type ChecklistSource = "manual" | "upload" | "delete";
+export type ChecklistSource = "manual" | "upload" | "delete" | "reject";
 
 /**
  * Status panel dari 13 berkas wajib. ACC dipertahankan selama semua berkas

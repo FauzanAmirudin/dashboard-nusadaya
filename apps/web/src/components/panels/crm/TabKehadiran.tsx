@@ -23,7 +23,6 @@ import {
 	RefreshCw,
 	Search,
 	ShieldAlert,
-	ShieldCheck,
 	Sparkles,
 	UserCheck,
 	XCircle,
@@ -122,14 +121,6 @@ export function TabKehadiran({
 		summary?.piketRate ??
 		(piketTotal > 0 ? Math.round((piketPresent / piketTotal) * 100) : 0);
 
-	const barisTotal = summary?.barisTotal ?? academic?.attendanceBarisTotal ?? 0;
-	const barisPresent =
-		summary?.barisPresent ?? academic?.attendanceBarisPresent ?? 0;
-	const barisLate = summary?.barisLate ?? academic?.attendanceBarisLate ?? 0;
-	const barisRate =
-		summary?.barisRate ??
-		(barisTotal > 0 ? Math.round((barisPresent / barisTotal) * 100) : 100);
-
 	const odsTotal = summary?.odsTotal ?? academic?.attendanceOdsTotal ?? 0;
 	const odsPresent = summary?.odsPresent ?? academic?.attendanceOdsPresent ?? 0;
 	const odsRate =
@@ -162,7 +153,6 @@ export function TabKehadiran({
 	// Syarat persetujuan: tiap pembiasaan punya sesi tercatat & kehadiran >= 80%
 	const pembiasaan = checkPembiasaanEligible([
 		{ label: "Piket", total: piketTotal, rate: piketRate },
-		{ label: "Baris Pagi", total: barisTotal, rate: barisRate },
 		{ label: "ODS", total: odsTotal, rate: odsRate },
 		{ label: "Pra-Magang", total: pramagangTotal, rate: pramagangRate },
 	]);
@@ -291,8 +281,8 @@ export function TabKehadiran({
 							</Badge>
 						</div>
 						<p className="text-xs text-slate-500 mt-0.5">
-							Sinkronisasi realtime perkuliahan dosen, piket kampus, baris pagi
-							(06.22), ODS, dan pra-magang.
+							Sinkronisasi realtime perkuliahan dosen, piket kampus, ODS, dan
+							pra-magang.
 						</p>
 					</div>
 				</div>
@@ -382,7 +372,7 @@ export function TabKehadiran({
 					</div>
 				</Card>
 
-				{/* Bento 2: Program Khusus & Pembiasaan (4 Pilar) */}
+				{/* Bento 2: Program Khusus & Pembiasaan (3 Pilar) */}
 				<Card className="rounded-2xl border border-slate-200/90 shadow-2xs hover:shadow-sm transition-all overflow-hidden flex flex-col justify-between">
 					<div className="p-5 space-y-3.5">
 						<div className="flex items-center justify-between">
@@ -394,12 +384,11 @@ export function TabKehadiran({
 								variant="secondary"
 								className="bg-indigo-50 text-indigo-700 text-[11px] font-bold px-2 py-0.5 rounded-full border border-indigo-200/60"
 							>
-								4 Pilar Lapangan
+								3 Pilar Lapangan
 							</Badge>
 						</div>
 
-						{/* 2x2 Micro Grid */}
-						<div className="grid grid-cols-2 gap-2.5">
+						<div className="grid grid-cols-3 gap-2.5">
 							<div className="p-2.5 bg-slate-50/80 rounded-xl border border-slate-100">
 								<div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
 									<CalendarDays className="w-3.5 h-3.5 text-blue-600" />
@@ -411,26 +400,6 @@ export function TabKehadiran({
 									</span>
 									<span className="text-[10px] font-bold text-blue-600">
 										{piketRate}%
-									</span>
-								</div>
-							</div>
-
-							<div className="p-2.5 bg-slate-50/80 rounded-xl border border-slate-100">
-								<div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
-									<ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-									<span>Baris Pagi (06.22)</span>
-								</div>
-								<div className="mt-1 flex items-baseline justify-between">
-									<span className="text-sm font-bold text-slate-800">
-										{barisPresent} Tepat
-									</span>
-									<span
-										className={cn(
-											"text-[10px] font-bold",
-											barisLate > 0 ? "text-amber-600" : "text-emerald-600",
-										)}
-									>
-										{barisLate > 0 ? `${barisLate} Telat` : "Disiplin"}
 									</span>
 								</div>
 							</div>
@@ -676,7 +645,7 @@ export function TabKehadiran({
 									className="rounded-lg text-xs font-semibold py-1.5 px-3 data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-2xs cursor-pointer flex items-center gap-1.5"
 								>
 									<Layers className="w-3.5 h-3.5" />
-									<span>Rincian Pembiasaan (4 Pilar)</span>
+									<span>Rincian Pembiasaan (3 Pilar)</span>
 								</TabsTrigger>
 							</TabsList>
 						</Tabs>
@@ -865,7 +834,7 @@ export function TabKehadiran({
 					</div>
 				)}
 
-				{/* Detail Tab 2: Rincian Pembiasaan (Piket, Baris Pagi, ODS, Pra-magang) */}
+				{/* Detail Tab 2: Rincian Pembiasaan (Piket, ODS, Pra-magang) */}
 				{activeDetailTab === "programs" && (
 					<div className="p-5 space-y-4">
 						<div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -902,50 +871,12 @@ export function TabKehadiran({
 								</div>
 							</div>
 
-							{/* Baris Pagi Detail */}
-							<div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
-								<div className="flex items-center justify-between">
-									<h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-										<ShieldCheck className="w-4 h-4 text-emerald-600" />
-										2. Apel Baris Pagi (06.22)
-									</h4>
-									<Badge
-										variant="outline"
-										className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px]"
-									>
-										Disiplin Waktu
-									</Badge>
-								</div>
-								<p className="text-xs text-slate-600">
-									Tepat waktu:{" "}
-									<span className="font-bold text-emerald-700">
-										{barisPresent} kali
-									</span>{" "}
-									(≤ 06.22 WITA), Terlambat:{" "}
-									<span className="font-bold text-amber-700">
-										{barisLate} kali
-									</span>{" "}
-									(&gt; 06.22 WITA).
-								</p>
-								<div className="flex justify-between items-center text-[11px] text-slate-500 pt-1 border-t border-slate-200/60">
-									<span>Tingkat Kepatuhan: {barisRate}%</span>
-									<span
-										className={cn(
-											"font-semibold text-xs",
-											barisLate === 0 ? "text-emerald-600" : "text-amber-600",
-										)}
-									>
-										{barisLate === 0 ? "Sempurna" : "Ada Keterlambatan"}
-									</span>
-								</div>
-							</div>
-
 							{/* ODS Detail */}
 							<div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
 								<div className="flex items-center justify-between">
 									<h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
 										<Briefcase className="w-4 h-4 text-amber-600" />
-										3. Praktik One Day Service (ODS)
+										2. Praktik One Day Service (ODS)
 									</h4>
 									<Badge
 										variant="outline"
@@ -974,7 +905,7 @@ export function TabKehadiran({
 								<div className="flex items-center justify-between">
 									<h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
 										<Compass className="w-4 h-4 text-purple-600" />
-										4. Pra-Magang Industri
+										3. Pra-Magang Industri
 									</h4>
 									<Badge
 										variant="outline"

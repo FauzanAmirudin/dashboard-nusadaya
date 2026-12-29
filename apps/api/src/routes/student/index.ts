@@ -2,6 +2,7 @@ import { Elysia } from "elysia";
 import { cacheInvalidatePattern } from "../../lib/cache";
 import { reconcileInternshipAcc } from "../../lib/magang-prerequisites";
 import { notifyFromStudentUrl } from "../../lib/realtime";
+import { studentAccessGuard } from "../../middleware/student-access";
 import { academicRoutes } from "./academic";
 import { coreRoutes } from "./core";
 import { crmRoutes } from "./crm";
@@ -16,6 +17,7 @@ import { pmbRoutes } from "./pmb";
 import { statusRoutes } from "./status";
 
 export const studentsRouter = new Elysia({ prefix: "/students" })
+	.use(studentAccessGuard)
 	// Prasyarat Magang (ACC PMB/CRM/Akademik, pembayaran) bisa gugur di panel
 	// mana pun: ACC Magang dievaluasi ulang sebelum respons dikirim
 	.onAfterHandle(async (context) => {

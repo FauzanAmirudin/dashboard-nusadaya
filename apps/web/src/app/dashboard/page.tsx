@@ -140,6 +140,17 @@ import { getUserRoles, useAuthStore } from "@/store";
 
 const PIE_COLORS = ["#10b981", "#f59e0b", "#ef4444"];
 
+const ROLE_HOME: [string, string][] = [
+	["dosen", "/dashboard/mata-kuliah"],
+	["pmb", "/dashboard/pmb"],
+	["crm", "/dashboard/crm"],
+	["akademik", "/dashboard/akademik"],
+	["pa", "/dashboard/pa"],
+	["magang", "/dashboard/magang"],
+	["finance", "/dashboard/finance"],
+	["evaluator", "/dashboard/evaluator"],
+];
+
 export default function DashboardPage() {
 	const router = useRouter();
 	const { user, isAuthenticated, hasHydrated } = useAuthStore();
@@ -161,6 +172,15 @@ export default function DashboardPage() {
 				userRoles.includes("director") ||
 				userRoles.includes("direktur")),
 	);
+
+	// Non-superadmin tidak punya menu "Dashboard"; arahkan ke halaman utama
+	// di menunya. Urutan sama dengan prioritas role di bawah.
+	const roleHome =
+		user && !isExecutive
+			? ROLE_HOME.find(
+					([role]) => user.role === role || userRoles.includes(role),
+				)?.[1]
+			: undefined;
 
 	const isFilterActive =
 		searchQuery.trim() !== "" ||
@@ -235,7 +255,8 @@ export default function DashboardPage() {
 			router.push("/login");
 			return;
 		}
-	}, [isAuthenticated, hasHydrated, router]);
+		if (roleHome) router.replace(roleHome);
+	}, [isAuthenticated, hasHydrated, router, roleHome]);
 
 	// Helper for checking module ACCs & 4-category status
 	const getStudentAccDetails = (s: StudentListItem) => {
@@ -303,6 +324,14 @@ export default function DashboardPage() {
 
 	if (!isAuthenticated || !user) {
 		return null;
+	}
+
+	if (roleHome) {
+		return (
+			<p className="p-12 text-center text-sm text-slate-500" role="status">
+				Memuat…
+			</p>
+		);
 	}
 
 	// 1. Superadmin & Directors view the Master Executive Dashboard

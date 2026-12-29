@@ -184,6 +184,9 @@ const KEBERANGKATAN = {
 	asesmenReady: true,
 	dokumentasiReady: true,
 	agenReady: true,
+	asuransiBtnBpjsReady: true,
+	asuransiPenempatanReady: true,
+	ahliWarisReady: true,
 };
 const magang = (id: number) =>
 	db.query.internshipData.findFirst({
@@ -252,65 +255,61 @@ describe("K3: wawancara menunggu prasyarat Magang", () => {
 	});
 });
 
-describe("K4: termin agensi diisi Magang, diverifikasi Finance", () => {
-	const verify = (id: number, term: string, as: string, method = "POST") =>
-		call(method, `/students/${id}/internship/agency-payment/${term}/verify`, {
-			as,
-		});
+describe("M6: termin agensi dicatat Finance, catatan = verifikasi", () => {
+	const finance = (id: number, body: unknown, as = "finance") =>
+		call("PATCH", `/students/${id}/finance/agency-payments`, { as, body });
 
-	it("hanya Finance, hanya bila sudah lunas dengan nominal", async () => {
+	it("hanya Finance/superadmin; Magang ditolak 403; route verifikasi lama hilang", async () => {
 		const id = await makeStudent("agensi");
-		await patch(id, { agenDpPaid: true });
-		expect((await verify(id, "dp", "finance")).status).toBe(400);
-		await patch(id, { agenDpNominal: 5_000_000, agenDpDate: "2026-11-01" });
+		expect((await patch(id, { agenDpPaid: true })).status).toBe(403);
 		for (const as of ["magang", "dosen", "pmb"]) {
-			expect((await verify(id, "dp", as)).status).toBe(403);
+			expect((await finance(id, { agenDpPaid: true }, as)).status).toBe(403);
 		}
-		expect((await verify(id, "lainnya", "finance")).status).toBe(404);
-		expect((await verify(id, "dp", "finance")).status).toBe(200);
-		expect((await verify(id, "dp", "finance")).status).toBe(200);
+		const verify = await call(
+			"POST",
+			`/students/${id}/internship/agency-payment/dp/verify`,
+			{ as: "finance" },
+		);
+		expect(verify.status).toBe(404);
+
+		// Lunas tanpa nominal belum terverifikasi
+		expect((await finance(id, { agenDpPaid: true })).status).toBe(200);
+		expect((await magang(id))?.agenDpVerifiedAt).toBeNull();
+
+		await finance(id, { agenDpNominal: 5_000_000, agenDpDate: "2026-11-01" });
 		const row = await magang(id);
 		expect(row?.agenDpVerifiedBy).toBe(userIds.finance);
-		expect(await auditsFor(id, "AGENCY_PAYMENT_VERIFIED")).toHaveLength(1);
-
-		// Magang tidak bisa memalsukan verifikasi
-		expect((await patch(id, { agenDpVerifiedAt: "2026-11-02" })).status).toBe(
-			400,
-		);
+		expect(row?.agenDpVerifiedAt).not.toBeNull();
+		// Setiap simpanan Finance yang mengubah termin tercatat di audit trail
+		expect(await auditsFor(id, "AGENCY_PAYMENT_RECORDED")).toHaveLength(2);
 	});
 
-	it("isian termin berubah → verifikasi batal; perubahan lain tidak", async () => {
+	it("termin yang tidak berubah mempertahankan verifikasi; yang diubah distempel ulang", async () => {
 		const id = await makeStudent("ubah");
-		await patch(id, {
+		await finance(id, {
 			agenDpPaid: true,
 			agenDpNominal: 5_000_000,
 			agenDpDate: "2026-11-01",
-			agenPelunasanPaid: true,
-			agenPelunasanNominal: 7_000_000,
 		});
-		await verify(id, "dp", "finance");
-		await verify(id, "pelunasan", "finance");
-		// Isian sama persis dan kolom lain tidak membatalkan
-		await patch(id, { agenDpDate: "2026-11-01", notes: "catatan" });
-		let row = await magang(id);
-		expect([
-			Boolean(row?.agenDpVerifiedAt),
-			Boolean(row?.agenPelunasanVerifiedAt),
-		]).toEqual([true, true]);
-
-		await patch(id, { agenDpNominal: 6_000_000 });
-		row = await magang(id);
-		expect(row?.agenDpVerifiedAt).toBeNull();
-		expect(row?.agenDpVerifiedBy).toBeNull();
-		expect(row?.agenPelunasanVerifiedAt).not.toBeNull();
-
-		expect((await verify(id, "pelunasan", "finance", "DELETE")).status).toBe(
-			200,
+		await finance(
+			id,
+			{ agenPelunasanPaid: true, agenPelunasanNominal: 7_000_000 },
+			"superadmin",
 		);
-		expect((await magang(id))?.agenPelunasanVerifiedAt).toBeNull();
-		expect(
-			await auditsFor(id, "AGENCY_PAYMENT_VERIFICATION_CANCELLED"),
-		).toHaveLength(1);
+		let row = await magang(id);
+		expect([row?.agenDpVerifiedBy, row?.agenPelunasanVerifiedBy]).toEqual([
+			userIds.finance,
+			userIds.superadmin,
+		]);
+
+		await finance(id, { agenDpNominal: 6_000_000 }, "superadmin");
+		row = await magang(id);
+		expect(row?.agenDpVerifiedBy).toBe(userIds.superadmin);
+
+		await finance(id, { agenPelunasanPaid: false });
+		row = await magang(id);
+		expect(row?.agenPelunasanVerifiedAt).toBeNull();
+		expect(row?.agenPelunasanVerifiedBy).toBeNull();
 	});
 });
 
@@ -416,7 +415,12 @@ describe("Asesmen keberangkatan: nilai dan catatan", () => {
 describe("Tahap 3: backup magang.json", () => {
 	it("backup per mahasiswa berisi isian, wawancara, asesmen, dan catatannya", async () => {
 		await meetPrerequisites(sid);
-		await patch(sid, { passportNo: "Z2222222", agenDpNominal: 4_000_000 });
+		await patch(sid, { passportNo: "Z2222222" });
+		// Termin agensi dicatat Finance (M6)
+		await call("PATCH", `/students/${sid}/finance/agency-payments`, {
+			as: "finance",
+			body: { agenDpNominal: 4_000_000 },
+		});
 		await call("POST", `/students/${sid}/internship/interviews`, {
 			as: "magang",
 			body: { result: "lulus", partnerName: "Hotel Arsip" },

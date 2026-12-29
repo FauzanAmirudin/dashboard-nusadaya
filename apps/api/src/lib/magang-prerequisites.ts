@@ -8,6 +8,7 @@ import {
 	pmbData,
 	students,
 } from "../db/schema";
+import { notifyStudent } from "../modules/notifications/notify.service";
 import { recordGraduationStatusAudit } from "./audit.service";
 import { getInternshipChecks, internshipStatusFor } from "./internship-rules";
 import { notifyChange } from "./realtime";
@@ -178,6 +179,12 @@ export async function reconcileInternshipAcc(
 		afterData: { isAcc: false, status: revoked.status, missing: reasons },
 		summary: `ACC Magang dicabut otomatis: syarat tidak terpenuhi lagi (${reasons.join(", ")})`,
 		request: context.request,
+	});
+	// M3: pencabutan otomatis tetap berjalan, mahasiswa diberi tahu alasannya
+	await notifyStudent(studentId, {
+		title: "ACC Magang dicabut otomatis",
+		body: `Syarat keberangkatan belum terpenuhi lagi: ${reasons.join(", ")}.`,
+		link: "/mahasiswa/panel/magang",
 	});
 	notifyChange("internship", studentId);
 	return true;

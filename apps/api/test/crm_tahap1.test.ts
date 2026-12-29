@@ -159,12 +159,17 @@ beforeAll(async () => {
 			roles: [role],
 		});
 		if (role === "mahasiswa") (tokens as any).mahasiswaId = user.id;
+		if (role === "pa") (tokens as any).paId = user.id;
 	}
 	sid = await makeStudent("a");
 	other = await makeStudent("b");
 	await db
 		.update(students)
-		.set({ studentUserId: Number((tokens as any).mahasiswaId) })
+		// PA murni hanya boleh membuka mahasiswa bimbingannya (AKD-021)
+		.set({
+			studentUserId: Number((tokens as any).mahasiswaId),
+			paId: Number((tokens as any).paId),
+		})
 		.where(eq(students.id, sid));
 });
 

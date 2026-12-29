@@ -2,6 +2,7 @@
 
 import { Printer } from "lucide-react";
 import type { ReactNode } from "react";
+import { KopSurat } from "@/components/common/KopSurat";
 import { Button } from "@/components/ui/button";
 import { parseEmergencyContacts } from "@/lib/emergency-contacts";
 
@@ -38,7 +39,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function Rows({ rows }: { rows: Array<[string, unknown]> }) {
 	return (
-		<table className="w-full text-[11px] leading-snug">
+		<table className="table-zebra w-full text-[11px] leading-snug">
 			<tbody>
 				{rows.map(([label, value]) => (
 					<tr key={label} className="align-top">
@@ -129,20 +130,13 @@ export function RegistrationFormDocument({ data }: { data: Data }) {
 				</Button>
 			</div>
 
-			<article className="printable-area mx-auto max-w-[210mm] bg-white p-[14mm] shadow-sm print:max-w-none print:p-0 print:shadow-none">
-				{/* Kop */}
-				<div className="flex items-center gap-3 border-b-2 border-slate-800 pb-3">
-					{/* eslint-disable-next-line @next/next/no-img-element */}
-					<img src="/icon.svg" alt="" className="h-10 w-10 object-contain" />
-					<div>
-						<p className="text-base font-bold leading-tight text-slate-900">
-							OneData <span className="font-light">Nusadaya</span>
-						</p>
-						<p className="text-[11px] text-slate-600">
-							Formulir Pendaftaran Mahasiswa Baru
-						</p>
-					</div>
-					<div className="ml-auto text-right text-[10px] text-slate-500">
+			<article className="font-dokumen printable-area mx-auto max-w-[210mm] bg-white p-[14mm] shadow-sm print:max-w-none print:p-0 print:shadow-none">
+				<KopSurat />
+				<div className="mt-2 flex items-end justify-between text-[11px] text-slate-600">
+					<p className="font-bold text-slate-900">
+						Formulir Pendaftaran Mahasiswa Baru
+					</p>
+					<div className="text-right text-[10px] text-slate-500">
 						<p>Tanggal isi: {fmtDate(data.submittedAt || new Date())}</p>
 						{data.id && <p>No. Formulir: #{data.id}</p>}
 					</div>
@@ -225,7 +219,7 @@ export function RegistrationFormDocument({ data }: { data: Data }) {
 				</Section>
 
 				<Section title="D. Orang Tua / Wali">
-					<table className="w-full border-collapse text-[11px] leading-snug">
+					<table className="table-zebra w-full border-collapse text-[11px] leading-snug">
 						<thead>
 							<tr className="bg-slate-100 text-left">
 								<th className="border border-slate-300 px-1.5 py-1 w-[22%]" />
@@ -271,7 +265,7 @@ export function RegistrationFormDocument({ data }: { data: Data }) {
 				</Section>
 
 				<Section title="E. Kontak Darurat">
-					<table className="w-full border-collapse text-[11px]">
+					<table className="table-zebra w-full border-collapse text-[11px]">
 						<thead>
 							<tr className="bg-slate-100 text-left">
 								<th className="w-6 border border-slate-300 px-1.5 py-1 text-center">
@@ -336,7 +330,7 @@ export function RegistrationFormDocument({ data }: { data: Data }) {
 						]}
 					/>
 					{friends.length > 0 && (
-						<table className="mt-2 w-full border-collapse text-[11px]">
+						<table className="table-zebra mt-2 w-full border-collapse text-[11px]">
 							<thead>
 								<tr className="bg-slate-100 text-left">
 									<th className="w-6 border border-slate-300 px-1.5 py-1">#</th>

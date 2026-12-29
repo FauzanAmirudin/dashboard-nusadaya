@@ -29,13 +29,15 @@ import {
 } from "../../../middleware/auth";
 import {
 	issueFileAccessToken,
-	processForgotPassword,
 	processLogin,
-	processResendForgotPasswordOtp,
 	processResendOtp,
-	processResetPassword,
 	processVerifyOtp,
 } from "../service/auth.service";
+import {
+	PasswordResetError,
+	requestPasswordReset,
+	resetPasswordWithToken,
+} from "../service/password-reset.service";
 
 export const authRoutes = new Elysia({ prefix: "/auth" })
 	.use(cookie())
@@ -99,44 +101,55 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
 		},
 	)
 
-	// 3b. POST /forgot-password
+	// 3b. POST /forgot-password — kirim tautan reset ke email (respons selalu sama)
 	.post(
 		"/forgot-password",
 		async ({ body, request, set }) => {
-			return processForgotPassword({ body, request, set });
+			try {
+				const result = await requestPasswordReset({
+					identifier: body.identifier,
+					ip: getClientIp(request),
+					userAgent: request.headers.get("user-agent") || undefined,
+				});
+				return { success: true, message: result.message };
+			} catch (err) {
+				if (err instanceof PasswordResetError) {
+					set.status = err.status;
+					return { success: false, message: err.message };
+				}
+				throw err;
+			}
 		},
 		{
 			body: t.Object({
-				email: t.String({ minLength: 3 }),
+				identifier: t.String({ minLength: 1, maxLength: 254 }),
 			}),
 		},
 	)
 
-	// 3c. POST /forgot-password/resend
-	.post(
-		"/forgot-password/resend",
-		async ({ body, request, set }) => {
-			return processResendForgotPasswordOtp({ body, request, set });
-		},
-		{
-			body: t.Object({
-				tempToken: t.String({ minLength: 10 }),
-			}),
-		},
-	)
-
-	// 3d. POST /reset-password
+	// 3c. POST /reset-password — pakai token dari email untuk kata sandi baru
 	.post(
 		"/reset-password",
 		async ({ body, request, set }) => {
-			return processResetPassword({ body, request, set });
+			try {
+				const result = await resetPasswordWithToken({
+					token: body.token,
+					newPassword: body.newPassword,
+					ip: getClientIp(request),
+				});
+				return { success: true, message: result.message };
+			} catch (err) {
+				if (err instanceof PasswordResetError) {
+					set.status = err.status;
+					return { success: false, message: err.message };
+				}
+				throw err;
+			}
 		},
 		{
 			body: t.Object({
-				tempToken: t.String({ minLength: 10 }),
-				otp: t.String({ minLength: 6, maxLength: 6 }),
-				newPassword: t.String({ minLength: 8 }),
-				confirmNewPassword: t.Optional(t.String()),
+				token: t.String({ minLength: 64, maxLength: 64 }),
+				newPassword: t.String({ minLength: 1, maxLength: 200 }),
 			}),
 		},
 	)

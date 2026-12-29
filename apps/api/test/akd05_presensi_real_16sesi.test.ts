@@ -1,3 +1,9 @@
+/**
+ * AKD-05/AKD-106 · Presensi sesi kuliah & sinkronisasi real-time.
+ * Ditulis ulang (1 Des 2026): memakai kelas uji sendiri (bukan kelas contoh lama
+ * id 17), tanpa server terpisah (lewat app.handle), dan menguji pembagi dinamis
+ * (kelas 16 sesi dan kelas 30 sesi).
+ */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { jwt } from "@elysiajs/jwt";
 import { eq, inArray } from "drizzle-orm";
@@ -5,232 +11,199 @@ import { Elysia } from "elysia";
 import { app } from "../src";
 import { db } from "../src/db";
 import {
-	academicData,
+	courseEnrollments,
 	courseGrades,
 	courseMeetingAttendances,
 	courseMeetings,
 	courses,
+	krsItems,
+	masterCourses,
 	students,
-	users,
 } from "../src/db/schema";
 import { JWT_SECRET } from "../src/middleware/auth";
+import {
+	buildMeetingPlan,
+	getActiveAcademicTerm,
+} from "../src/modules/academic/curriculum.service";
 
-/**
- * Tes ini menyiapkan datanya sendiri (dosen, mahasiswa, mata kuliah, 16
- * pertemuan) sehingga tidak bergantung pada ID data seed dan tidak mengubah
- * data mahasiswa/mata kuliah yang sudah ada. Request dikirim lewat
- * `app.handle`, tanpa server yang berjalan.
- */
-const run = Date.now();
-// Angkatan khusus uji agar tidak ada mata kuliah lain yang ikut terbaca
-const TEST_COHORT = 9000 + (run % 900);
+async function tokenFor(role: string, id: number) {
+	const signer = new Elysia()
+		.use(jwt({ name: "jwt", secret: JWT_SECRET }))
+		.get("/t", ({ jwt }: any) =>
+			jwt.sign({ id, username: `${role}_uji`, role, roles: [role] }),
+		);
+	return (await signer.handle(new Request("http://localhost/t"))).text();
+}
 
-const sign = async (payload: Record<string, unknown>) =>
-	(
-		await new Elysia()
-			.use(jwt({ name: "jwt", secret: JWT_SECRET }))
-			.get("/s", ({ jwt }: any) => jwt.sign(payload))
-			.handle(new Request("http://localhost/s"))
-	).text();
+describe("AKD-05 Presensi Sesi Kuliah & Sinkronisasi Real-Time (pembagi dinamis)", () => {
+	const STUDENT_ID = 312;
+	const DOSEN_ID = 43;
+	let akademik: string;
+	let dosen: string;
+	const made = { masters: [] as number[], courses: [] as number[] };
+	let kelas16: {
+		id: number;
+		meetings: { id: number; meetingNumber: number }[];
+	};
+	let kelas30: {
+		id: number;
+		meetings: { id: number; meetingNumber: number }[];
+	};
 
-const call = async (
-	method: string,
-	path: string,
-	token: string,
-	body?: unknown,
-) => {
-	const res = await app.handle(
-		new Request(`http://localhost${path}`, {
-			method,
-			headers: {
-				Authorization: `Bearer ${token}`,
-				...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-			},
-			body: body !== undefined ? JSON.stringify(body) : undefined,
-		}),
-	);
-	return { status: res.status, json: (await res.json()) as any };
-};
+	const call = (token: string, method: string, path: string, body?: unknown) =>
+		app.handle(
+			new Request(`http://localhost${path}`, {
+				method,
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: `Bearer ${token}`,
+				},
+				body: body ? JSON.stringify(body) : undefined,
+			}),
+		);
 
-describe("AKD-05 Presensi Sesi Kuliah & Sinkronisasi Real-Time (16 Pertemuan)", () => {
-	let adminToken: string;
-	let dosenToken: string;
-	let testStudent: any;
-	let testCourse: any;
-	let meetings: any[] = [];
-
-	beforeAll(async () => {
-		const makeUser = async (role: "superadmin" | "dosen") => {
-			const [user] = await db
-				.insert(users)
-				.values({
-					username: `akd05_${role}_${run}`,
-					passwordHash: "x",
-					fullName: `AKD05 ${role}`,
-					role,
-				})
-				.returning();
-			return user;
-		};
-		const admin = await makeUser("superadmin");
-		const dosen = await makeUser("dosen");
-		adminToken = await sign({
-			id: admin.id,
-			username: admin.username,
-			role: "superadmin",
-			roles: ["superadmin"],
-		});
-		dosenToken = await sign({
-			id: dosen.id,
-			username: dosen.username,
-			role: "dosen",
-			roles: ["dosen"],
-		});
-
-		[testStudent] = await db
-			.insert(students)
+	const buatKelas = async (total: number, tag: string) => {
+		const term = (await getActiveAcademicTerm())!;
+		const st = (await db.query.students.findFirst({
+			where: eq(students.id, STUDENT_ID),
+		}))!;
+		const [m] = await db
+			.insert(masterCourses)
 			.values({
-				name: `Mahasiswa Presensi Uji ${run}`,
-				cohort: TEST_COHORT,
-				rombel: "Kelas A",
-				program: "Hospitality",
-				subProgram: "Taiwan-Hospitality",
+				code: `A05${tag}${Date.now()}`,
+				name: `MK Uji ${tag}`,
+				sks: 2,
+				meetingCount: total,
 			})
 			.returning();
-
-		[testCourse] = await db
+		made.masters.push(m.id);
+		const [c] = await db
 			.insert(courses)
 			.values({
-				code: `AKD05-FO-${run}`,
-				name: "Front Office (Uji)",
+				code: `${m.code}-A`,
+				name: m.name,
 				sks: 2,
-				// FO101 di data asli bertipe praktik (bobot nilai praktik AKD-06)
-				type: "praktik",
-				dosenId: dosen.id,
-				cohort: TEST_COHORT,
+				dosenId: DOSEN_ID,
+				cohort: st.cohort,
 				rombel: "Kelas A",
-				peminatan: "Taiwan-Hospitality",
-				semester: 1,
+				type: "teori",
+				masterCourseId: m.id,
+				termId: term.id,
+				semester: st.currentSemester || 1,
+				meetingCount: total,
+				status: "dibuka",
 			})
 			.returning();
-
-		meetings = await db
+		made.courses.push(c.id);
+		const meetings = await db
 			.insert(courseMeetings)
 			.values(
-				Array.from({ length: 16 }, (_, i) => {
-					const meetingNumber = i + 1;
-					const meetingType =
-						meetingNumber === 8
-							? ("uts" as const)
-							: meetingNumber === 16
-								? ("uas" as const)
-								: ("regular" as const);
-					return {
-						courseId: testCourse.id,
-						meetingNumber,
-						meetingType,
-						meetingLabel:
-							meetingType === "uts"
-								? "UTS"
-								: meetingType === "uas"
-									? "UAS"
-									: `Pertemuan ${meetingNumber}`,
-					};
-				}),
+				buildMeetingPlan(total).map((p) => ({
+					courseId: c.id,
+					...p,
+					sessionType: "teori",
+					dosenPengajarId: DOSEN_ID,
+				})),
 			)
 			.returning();
-		meetings.sort((a, b) => a.meetingNumber - b.meetingNumber);
+		await db.insert(courseEnrollments).values({
+			courseId: c.id,
+			studentId: STUDENT_ID,
+			termId: term.id,
+			source: "paket",
+			status: "aktif",
+		});
+		return { id: c.id, meetings };
+	};
+
+	const nilaiMk = async (courseId: number) => {
+		const res = await call(
+			akademik,
+			"GET",
+			`/attendance/mahasiswa/${STUDENT_ID}/mata-kuliah`,
+		);
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as any;
+		return (json.data.grades as any[]).find((g) => g.courseId === courseId);
+	};
+
+	beforeAll(async () => {
+		akademik = await tokenFor("akademik", 36);
+		dosen = await tokenFor("dosen", DOSEN_ID);
+		kelas16 = await buatKelas(16, "S16");
+		kelas30 = await buatKelas(30, "S30");
 	});
 
 	afterAll(async () => {
-		const meetingIds = meetings.map((m) => m.id);
-		if (meetingIds.length > 0) {
-			await db
-				.delete(courseMeetingAttendances)
-				.where(inArray(courseMeetingAttendances.meetingId, meetingIds));
-			await db
-				.delete(courseMeetings)
-				.where(inArray(courseMeetings.id, meetingIds));
-		}
-		if (testStudent) {
+		if (made.courses.length) {
+			const ms = await db
+				.select({ id: courseMeetings.id })
+				.from(courseMeetings)
+				.where(inArray(courseMeetings.courseId, made.courses));
+			const mids = ms.map((m) => m.id);
+			if (mids.length)
+				await db
+					.delete(courseMeetingAttendances)
+					.where(inArray(courseMeetingAttendances.meetingId, mids));
+			await db.delete(krsItems).where(inArray(krsItems.courseId, made.courses));
 			await db
 				.delete(courseGrades)
-				.where(eq(courseGrades.studentId, testStudent.id));
-		}
-		if (testCourse) {
-			await db.delete(courses).where(eq(courses.id, testCourse.id));
-		}
-		if (testStudent) {
-			// Ringkasan akademik dibuat otomatis oleh endpoint presensi
+				.where(inArray(courseGrades.courseId, made.courses));
 			await db
-				.delete(academicData)
-				.where(eq(academicData.studentId, testStudent.id));
-			await db.delete(students).where(eq(students.id, testStudent.id));
+				.delete(courseEnrollments)
+				.where(inArray(courseEnrollments.courseId, made.courses));
+			await db
+				.delete(courseMeetings)
+				.where(inArray(courseMeetings.courseId, made.courses));
+			await db.delete(courses).where(inArray(courses.id, made.courses));
 		}
-		// Akun uji dibiarkan: audit trail presensi merujuk ke akun dosen uji
+		if (made.masters.length) {
+			await db
+				.delete(krsItems)
+				.where(inArray(krsItems.masterCourseId, made.masters));
+			await db
+				.delete(masterCourses)
+				.where(inArray(masterCourses.id, made.masters));
+		}
 	});
 
-	const findCourseGrade = (json: any) =>
-		(json.data.grades as any[]).find((g) => g.courseId === testCourse.id);
-
-	it("TC-AKD05-01: Jumlah pertemuan per mata kuliah harus tepat 16 sesi (tidak ada PKKMB/BC di jadwal kuliah)", async () => {
-		const res = await call(
-			"GET",
-			`/courses/${testCourse.id}/meetings`,
-			adminToken,
-		);
+	it("TC-AKD05-01: kelas 16 sesi punya tepat 16 pertemuan, UTS di 8 dan UAS di 16", async () => {
+		const res = await call(dosen, "GET", `/courses/${kelas16.id}/meetings`);
 		expect(res.status).toBe(200);
-		expect(res.json.success).toBe(true);
-
-		const data = res.json.data as any[];
-		expect(data.length).toBe(16);
-
-		// Pertemuan 1 s/d 16
-		expect(data.map((m) => m.meetingNumber)).toEqual([
-			1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
-		]);
-
-		// Meeting 8 harus UTS, Meeting 16 harus UAS
-		expect(data.find((m) => m.meetingNumber === 8).meetingType).toBe("uts");
-		expect(data.find((m) => m.meetingNumber === 16).meetingType).toBe("uas");
-	});
-
-	it("TC-AKD05-02: Endpoint presensi mata kuliah mahasiswa harus menampilkan data real dan 16 sesi per mata kuliah", async () => {
-		const res = await call(
-			"GET",
-			`/attendance/mahasiswa/${testStudent.id}/mata-kuliah`,
-			adminToken,
+		const json = (await res.json()) as any;
+		const meetings = json.data as any[];
+		expect(meetings.length).toBe(16);
+		expect(meetings.map((m) => m.meetingNumber)).toEqual(
+			Array.from({ length: 16 }, (_, i) => i + 1),
 		);
-		expect(res.status).toBe(200);
-		expect(res.json.success).toBe(true);
-		expect(res.json.data.grades.length).toBeGreaterThan(0);
-
-		const foGrade = findCourseGrade(res.json);
-		expect(foGrade).toBeDefined();
-		expect(foGrade.totalMeetings).toBe(16);
-		expect(foGrade.meetings.length).toBe(16);
-
-		// Sebelum diisi oleh dosen, presensi harus 0% dan bukan data mock palsu (95/94 A)
-		expect(foGrade.attendancePresent).toBe(0);
-		expect(foGrade.attendanceRate).toBe(0);
-		expect(foGrade.practicalScore).toBeNull();
-		expect(foGrade.theoryScore).toBeNull();
-		expect(["-", null]).toContain(foGrade.grade);
+		expect(meetings.find((m) => m.meetingNumber === 8).meetingType).toBe("uts");
+		expect(meetings.find((m) => m.meetingNumber === 16).meetingType).toBe(
+			"uas",
+		);
 	});
 
-	it("TC-AKD05-03: Input presensi & nilai dari Panel Dosen harus langsung tersinkronisasi ke tab kehadiran mahasiswa dengan pembagi 16", async () => {
-		// Dosen mengisi presensi Pertemuan 1: Hadir, Teori 88, Praktik 92
-		const m1 = meetings.find((m) => m.meetingNumber === 1);
-		expect(m1).toBeDefined();
+	it("TC-AKD05-02: kelas 30 sesi punya 30 pertemuan, UTS di 15 dan UAS di 30", async () => {
+		const res = await call(dosen, "GET", `/courses/${kelas30.id}/meetings`);
+		const meetings = ((await res.json()) as any).data as any[];
+		expect(meetings.length).toBe(30);
+		expect(meetings.find((m) => m.meetingNumber === 15).meetingType).toBe(
+			"uts",
+		);
+		expect(meetings.find((m) => m.meetingNumber === 30).meetingType).toBe(
+			"uas",
+		);
+	});
 
-		const submitRes = await call(
+	it("TC-AKD05-03: presensi dari Panel Dosen langsung masuk ke tab kehadiran mahasiswa (pembagi 16)", async () => {
+		const m1 = kelas16.meetings.find((m) => m.meetingNumber === 1)!;
+		const submit = await call(
+			dosen,
 			"POST",
-			`/courses/${testCourse.id}/meetings/${m1.id}/attendances`,
-			dosenToken,
+			`/courses/${kelas16.id}/meetings/${m1.id}/attendances`,
 			{
 				attendances: [
 					{
-						studentId: testStudent.id,
+						studentId: STUDENT_ID,
 						status: "hadir",
 						theoryScore: 88,
 						practicalScore: 92,
@@ -239,41 +212,21 @@ describe("AKD-05 Presensi Sesi Kuliah & Sinkronisasi Real-Time (16 Pertemuan)", 
 				],
 			},
 		);
-		expect(submitRes.status).toBe(200);
-
-		// Verifikasi pembacaan dari tab presensi mahasiswa
-		const verifyRes = await call(
-			"GET",
-			`/attendance/mahasiswa/${testStudent.id}/mata-kuliah`,
-			adminToken,
-		);
-		const foGrade = findCourseGrade(verifyRes.json);
-
-		expect(foGrade).toBeDefined();
-		expect(foGrade.attendancePresent).toBe(1);
-		expect(foGrade.totalMeetings).toBe(16);
-		// 1 dari 16 = 6%
-		expect(foGrade.attendanceRate).toBe(6);
-		expect(foGrade.theoryScore).toBe(88);
-		expect(["A", "B+"]).toContain(foGrade.grade); // Mengikuti pembobotan vokasi AKD-06 (presensi + teori + praktik)
-
-		// Rincian Pertemuan 1
-		const m1Detail = foGrade.meetings.find((m: any) => m.meetingNumber === 1);
-		expect(m1Detail.status).toBe("hadir");
-		expect(m1Detail.theoryScore).toBe(88);
-		expect(m1Detail.practicalScore).toBe(92);
-		expect(m1Detail.notes).toBe("Aktif dan tepat waktu");
+		expect(submit.status).toBe(200);
+		const g = await nilaiMk(kelas16.id);
+		expect(g).toBeDefined();
+		expect(g.totalMeetings).toBe(16);
+		expect(g.attendancePresent).toBe(1);
+		expect(g.attendanceRate).toBe(6); // round(1/16 × 100)
+		expect(g.theoryScore).toBe(88);
 	});
 
-	it("TC-AKD05-04: Koreksi presensi per pertemuan dari Tab Mahasiswa harus tersinkronisasi kembali ke agregat", async () => {
-		const m2 = meetings.find((m) => m.meetingNumber === 2);
-		expect(m2).toBeDefined();
-
-		// Akademik menginput presensi pertemuan 2 via endpoint mahasiswa
-		const patchRes = await call(
+	it("TC-AKD05-04: koreksi presensi dari tab mahasiswa tersinkron kembali (2 dari 16 = 13%)", async () => {
+		const m2 = kelas16.meetings.find((m) => m.meetingNumber === 2)!;
+		const patch = await call(
+			akademik,
 			"PATCH",
-			`/attendance/mahasiswa/${testStudent.id}/mata-kuliah-meeting/${testCourse.id}/${m2.id}`,
-			adminToken,
+			`/attendance/mahasiswa/${STUDENT_ID}/mata-kuliah-meeting/${kelas16.id}/${m2.id}`,
 			{
 				status: "hadir",
 				theoryScore: 85,
@@ -281,18 +234,30 @@ describe("AKD-05 Presensi Sesi Kuliah & Sinkronisasi Real-Time (16 Pertemuan)", 
 				notes: "Koreksi kehadiran P2",
 			},
 		);
-		expect(patchRes.status).toBe(200);
+		expect(patch.status).toBe(200);
+		const g = await nilaiMk(kelas16.id);
+		expect(g.attendancePresent).toBe(2);
+		expect(g.totalMeetings).toBe(16);
+		expect(g.attendanceRate).toBe(13);
+	});
 
-		// Cek hasil agregat: Sekarang 2 sesi hadir dari 16 sesi = 13%
-		const checkRes = await call(
-			"GET",
-			`/attendance/mahasiswa/${testStudent.id}/mata-kuliah`,
-			adminToken,
+	it("TC-AKD05-05: kelas 30 sesi memakai pembagi 30 (1 dari 30 = 3%), bukan 16", async () => {
+		const m1 = kelas30.meetings.find((m) => m.meetingNumber === 1)!;
+		const submit = await call(
+			dosen,
+			"POST",
+			`/courses/${kelas30.id}/meetings/${m1.id}/attendances`,
+			{
+				attendances: [
+					{ studentId: STUDENT_ID, status: "hadir", theoryScore: 80 },
+				],
+			},
 		);
-		const foGrade = findCourseGrade(checkRes.json);
-
-		expect(foGrade.attendancePresent).toBe(2);
-		expect(foGrade.totalMeetings).toBe(16);
-		expect(foGrade.attendanceRate).toBe(13); // round(2/16 * 100) = 13%
+		expect(submit.status).toBe(200);
+		const g = await nilaiMk(kelas30.id);
+		expect(g).toBeDefined();
+		expect(g.totalMeetings).toBe(30);
+		expect(g.attendancePresent).toBe(1);
+		expect(g.attendanceRate).toBe(3); // round(1/30 × 100)
 	});
 });

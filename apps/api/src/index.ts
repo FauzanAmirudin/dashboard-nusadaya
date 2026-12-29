@@ -9,6 +9,12 @@ import { validateOtpConfigOnStartup } from "./config/otp.config";
 import { db, ensureDatabaseSchema } from "./db";
 import { hasRole } from "./lib/permissions";
 import { isRedisReady } from "./lib/redis";
+import { AccessError, toAccessErrorResponse } from "./middleware/access-error";
+import { studentDataGuard } from "./middleware/attendance-access";
+import { crmDocumentDeleteGuard } from "./middleware/crm-document-delete-guard";
+import { notificationObserver } from "./middleware/notification-observer";
+import { profileChangeGuard } from "./middleware/profile-change-guard";
+import { requireRole } from "./middleware/rbac";
 import { authRoutes } from "./modules/auth";
 
 // Validasi fail-closed environment variables saat startup produksi (T3.2, T4.1)
@@ -34,18 +40,27 @@ import { auditRoutes } from "./routes/audit";
 import { coursesRoutes } from "./routes/courses";
 import { curriculumRouter } from "./routes/curriculum";
 import { dashboardRoutes } from "./routes/dashboard";
+import { documentRejectRouter } from "./routes/document-reject";
 import { dosenRouter } from "./routes/dosen";
 import { financeRouter } from "./routes/finance";
 import { formRegisterRoutes } from "./routes/form-register";
 import { healthRoutes } from "./routes/health";
+import { krsReviewRouter } from "./routes/krs-review";
+import { kuliahDosenCheckRoutes } from "./routes/kuliah-dosen-check";
+import { kuliahStatusAttendanceRoutes } from "./routes/kuliah-status-attendance";
 import { mahasiswaRouter } from "./routes/mahasiswa";
+import { mahasiswaPortalRouter } from "./routes/mahasiswa-portal";
 import { paRouter } from "./routes/pa";
+import { pasFotoContohRoutes } from "./routes/pas-foto-contoh";
+import { piketStatusAttendanceRoutes } from "./routes/piket-status-attendance";
+import { profileRequestsRouter } from "./routes/profile-requests";
 import { realtimeRoutes } from "./routes/realtime";
 import { regionsRoutes } from "./routes/regions";
 import { schedulingRoutes } from "./routes/scheduling";
 import { selfieAttendanceRoutes } from "./routes/selfie-attendance";
 import { settingsRoutes } from "./routes/settings";
 import { studentsRouter } from "./routes/student";
+import { studentStatusRouter } from "./routes/student-status";
 import { usersRoutes } from "./routes/users";
 import { vocationalRouter } from "./routes/vocational";
 // Workers
@@ -113,6 +128,11 @@ const app = new Elysia()
 		resolveAuthContext({ jwt, cookieAuth: auth, request, query }),
 	)
 	.onError(({ code, error, set }) => {
+		// Penolakan akses dari guard: bukan error server, jangan dicatat sebagai error
+		if (error instanceof AccessError) {
+			set.status = error.status;
+			return toAccessErrorResponse(error);
+		}
 		console.error(`[API Error] ${code}:`, error);
 		if ((code as string) === "NOT_FOUND") {
 			set.status = 404;
@@ -162,32 +182,49 @@ const app = new Elysia()
 	// Pemberitahuan perubahan data (Server-Sent Events)
 	.use(realtimeRoutes)
 
-	.get("/users", async ({ query, user, sessionStatus, set }: any) => {
-		if (!user) {
-			set.status = 401;
-			return buildUnauthorizedResponse(sessionStatus, "Unauthorized");
-		}
-		const { role } = query;
-		const result = await db.query.users.findMany({
-			columns: { id: true, fullName: true, role: true, roles: true },
-		});
-		if (role) {
-			const filtered = result.filter((u) => {
-				if (u.role === role) return true;
-				if (u.roles && Array.isArray(u.roles) && u.roles.includes(role))
-					return true;
-				return false;
-			});
-			return { success: true, data: filtered };
-		}
-		return { success: true, data: result };
-	})
+	// Daftar pengguna (pilihan dosen/PA di form staf) — wajib login sebagai staf (AKD-018)
+	.use(
+		new Elysia()
+			.use(
+				requireRole([
+					"superadmin",
+					"pmb",
+					"crm",
+					"finance",
+					"akademik",
+					"dosen",
+					"pa",
+					"magang",
+					"evaluator",
+				]),
+			)
+			.get("/users", async ({ query }: any) => {
+				const { role } = query;
+				const result = await db.query.users.findMany({
+					columns: { id: true, fullName: true, role: true, roles: true },
+				});
+				if (role) {
+					const filtered = result.filter((u) => {
+						if (u.role === role) return true;
+						if (u.roles && Array.isArray(u.roles) && u.roles.includes(role))
+							return true;
+						return false;
+					});
+					return { success: true, data: filtered };
+				}
+				return { success: true, data: result };
+			}),
+	)
 
 	// Semua router di bawah ini wajib login (kecuali daftar publik di accessGuard)
 	.onBeforeHandle(accessGuard)
 
 	// Module Routers (existing)
+	// P3: notifikasi untuk keputusan di berkas route besar (setelah respons sukses)
+	.use(notificationObserver)
 	.use(dashboardRoutes)
+	// Mahasiswa boleh menghapus laporan CRM miliknya selama belum diverifikasi
+	.use(crmDocumentDeleteGuard)
 	.use(studentsRouter)
 	.use(academicGradesRouter)
 	.use(formRegisterRoutes)
@@ -196,16 +233,29 @@ const app = new Elysia()
 	.use(akademikPaRouter)
 	.use(financeRouter)
 	.use(settingsRoutes)
+	.use(pasFotoContohRoutes)
 	.use(vocationalRouter)
+	// P4: tanggal lahir & nama orang tua lewat ACC Akademik
+	.use(profileChangeGuard)
 	.use(mahasiswaRouter)
+	.use(mahasiswaPortalRouter)
+	.use(profileRequestsRouter)
+	.use(documentRejectRouter)
 	.use(academicCalendarRoutes)
+	// Penjaga Panel Mahasiswa (Fase 0): mahasiswa hanya data & kelasnya sendiri
+	.use(studentDataGuard)
 	.use(schedulingRoutes)
 	.use(attendanceRoutes)
 	.use(selfieAttendanceRoutes)
+	.use(kuliahStatusAttendanceRoutes)
+	.use(piketStatusAttendanceRoutes)
+	.use(kuliahDosenCheckRoutes)
 	.use(usersRoutes)
 	.use(auditRoutes)
 	.use(coursesRoutes)
 	.use(curriculumRouter)
+	.use(krsReviewRouter)
+	.use(studentStatusRouter)
 	.use(regionsRoutes)
 
 	// Module Routers (storage system baru)

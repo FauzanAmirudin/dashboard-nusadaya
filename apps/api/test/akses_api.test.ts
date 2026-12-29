@@ -164,7 +164,6 @@ describe("Akses API: tanpa login", () => {
 			"/scheduling/class-schedules/999999",
 			"/academic-calendars/999999",
 			"/attendance/sessions/999999",
-			"/attendance/baris-pagi/sessions/999999",
 		]) {
 			expect([path, (await call("DELETE", path)).status]).toEqual([path, 401]);
 		}
@@ -215,12 +214,8 @@ describe("Akses API: akun mahasiswa", () => {
 	});
 
 	it("endpoint portal tetap bisa dipakai", async () => {
-		for (const path of [
-			"/mahasiswa/me",
-			"/attendance/baris-pagi/today",
-			"/attendance/baris-pagi/my-records",
-			"/scheduling/class-schedules",
-		]) {
+		// Jadwal mahasiswa lewat /mahasiswa/jadwal (disaring server); /scheduling/* khusus staf
+		for (const path of ["/mahasiswa/me", "/mahasiswa/jadwal"]) {
 			const res = await call("GET", path, { as: "mahasiswa" });
 			expect([path, [401, 403].includes(res.status)]).toEqual([path, false]);
 		}

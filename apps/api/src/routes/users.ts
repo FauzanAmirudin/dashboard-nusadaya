@@ -1,8 +1,8 @@
-import { and, eq, inArray, not } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { OTP_CONFIG } from "../config/otp.config";
 import { db } from "../db";
-import { auditLogs, users } from "../db/schema";
+import { auditLogs, students, users } from "../db/schema";
 import { getClientIp } from "../lib/client-ip";
 import { sendPasswordChangedAlert } from "../lib/email";
 import { normalizeEmail } from "../lib/normalize";
@@ -18,6 +18,15 @@ import {
 	listUserSessions,
 } from "../lib/session";
 import { buildUnauthorizedResponse } from "../middleware/auth";
+
+/** Peran staf yang boleh dikelola akademik (selain superadmin). */
+const AKADEMIK_STAFF_ROLES = ["pa", "dosen"];
+/**
+ * Akun mahasiswa dibuat lewat alur PMB dan tersambung ke data mahasiswa,
+ * jadi di sini hanya boleh dilihat & diubah (username, email, WA, password).
+ * Nama, peran, tambah, dan hapus ditolak.
+ */
+const STUDENT_ROLE = "mahasiswa";
 
 export const usersRoutes = new Elysia({ prefix: "/manage-users" })
 	.derive((context) => {
@@ -38,11 +47,8 @@ export const usersRoutes = new Elysia({ prefix: "/manage-users" })
 		let whereClause;
 		const isSuperadmin = hasRole(user, "superadmin");
 		if (!isSuperadmin && hasRole(user, "akademik")) {
-			// Akademik can only see PA and Dosen
-			whereClause = inArray(users.role, ["pa", "dosen"]);
-		} else {
-			// Superadmin can see everyone except mahasiswa
-			whereClause = not(eq(users.role, "mahasiswa"));
+			// Akademik melihat PA, Dosen, dan Mahasiswa
+			whereClause = inArray(users.role, ["pa", "dosen", "mahasiswa"]);
 		}
 
 		const data = await db.query.users.findMany({
@@ -63,18 +69,36 @@ export const usersRoutes = new Elysia({ prefix: "/manage-users" })
 			orderBy: (users, { desc }) => [desc(users.createdAt)],
 		});
 
-		if (isSuperadmin && data.length > 0) {
-			const counts = await getActiveSessionCounts(data.map((u) => u.id));
+		// NIM untuk akun mahasiswa (dari tabel students)
+		// shortcut: semua akun dimuat sekaligus tanpa paginasi, upgrade bila mahasiswa > ±500
+		const studentUserIds = data
+			.filter((u) => u.role === STUDENT_ROLE)
+			.map((u) => u.id);
+		const nimRows =
+			studentUserIds.length > 0
+				? await db
+						.select({ userId: students.studentUserId, nim: students.nim })
+						.from(students)
+						.where(inArray(students.studentUserId, studentUserIds))
+				: [];
+		const nimByUser = new Map(nimRows.map((r) => [r.userId, r.nim]));
+
+		const withNim = data.map((u) =>
+			u.role === STUDENT_ROLE ? { ...u, nim: nimByUser.get(u.id) ?? null } : u,
+		);
+
+		if (isSuperadmin && withNim.length > 0) {
+			const counts = await getActiveSessionCounts(withNim.map((u) => u.id));
 			return {
 				success: true,
-				data: data.map((u) => ({
+				data: withNim.map((u) => ({
 					...u,
 					activeSessionCount: counts[u.id] || 0,
 				})),
 			};
 		}
 
-		return { success: true, data };
+		return { success: true, data: withNim };
 	})
 	.post(
 		"/",
@@ -88,9 +112,20 @@ export const usersRoutes = new Elysia({ prefix: "/manage-users" })
 			const isSuperadmin = hasRole(user, "superadmin");
 
 			if (
+				input.role === STUDENT_ROLE ||
+				(Array.isArray(input.roles) && input.roles.includes(STUDENT_ROLE))
+			) {
+				set.status = 403;
+				return {
+					success: false,
+					message: "Akun mahasiswa dibuat otomatis lewat pendaftaran PMB.",
+				};
+			}
+
+			if (
 				!isSuperadmin &&
 				hasRole(user, "akademik") &&
-				!["pa", "dosen"].includes(input.role)
+				!AKADEMIK_STAFF_ROLES.includes(input.role)
 			) {
 				set.status = 403;
 				return {
@@ -210,25 +245,52 @@ export const usersRoutes = new Elysia({ prefix: "/manage-users" })
 				return { success: false, message: "User not found" };
 			}
 
+			const isStudentAccount = targetUser.role === STUDENT_ROLE;
+
 			if (
 				!isSuperadmin &&
 				hasRole(user, "akademik") &&
-				!["pa", "dosen"].includes(targetUser.role)
+				!isStudentAccount &&
+				!AKADEMIK_STAFF_ROLES.includes(targetUser.role)
 			) {
 				set.status = 403;
 				return {
 					success: false,
-					message: "Akademik hanya dapat mengubah data role PA atau Dosen",
+					message:
+						"Akademik hanya dapat mengubah akun PA, Dosen, atau Mahasiswa",
 				};
 			}
 
 			const input = body as any;
 
-			if (
+			if (isStudentAccount) {
+				const roleChanged =
+					(input.role !== undefined && input.role !== STUDENT_ROLE) ||
+					(Array.isArray(input.roles) &&
+						input.roles.some((r: string) => r !== STUDENT_ROLE));
+				if (roleChanged) {
+					set.status = 403;
+					return {
+						success: false,
+						message: "Peran akun mahasiswa tidak dapat diubah.",
+					};
+				}
+				if (
+					input.fullName !== undefined &&
+					input.fullName !== targetUser.fullName
+				) {
+					set.status = 400;
+					return {
+						success: false,
+						message:
+							"Nama mahasiswa mengikuti data akademik dan tidak dapat diubah di sini.",
+					};
+				}
+			} else if (
 				!isSuperadmin &&
 				hasRole(user, "akademik") &&
 				input.role &&
-				!["pa", "dosen"].includes(input.role)
+				!AKADEMIK_STAFF_ROLES.includes(input.role)
 			) {
 				set.status = 403;
 				return {
@@ -618,10 +680,19 @@ export const usersRoutes = new Elysia({ prefix: "/manage-users" })
 			return { success: false, message: "User not found" };
 		}
 
+		if (targetUser.role === STUDENT_ROLE) {
+			set.status = 403;
+			return {
+				success: false,
+				message:
+					"Akun mahasiswa tidak dapat dihapus karena tersambung ke data mahasiswa.",
+			};
+		}
+
 		if (
 			!isSuperadmin &&
 			hasRole(user, "akademik") &&
-			!["pa", "dosen"].includes(targetUser.role)
+			!AKADEMIK_STAFF_ROLES.includes(targetUser.role)
 		) {
 			set.status = 403;
 			return {

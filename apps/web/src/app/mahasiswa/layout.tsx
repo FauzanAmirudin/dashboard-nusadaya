@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { MahasiswaHeader } from "@/components/mahasiswa/MahasiswaHeader";
+import { MahasiswaBottomNav } from "@/components/mahasiswa/MahasiswaNav";
 import { useAuthStore } from "@/store";
 
 export default function MahasiswaLayout({
@@ -20,6 +21,8 @@ export default function MahasiswaLayout({
 
 		if (!isAuthenticated) {
 			router.push("/login");
+		} else if (user?.mustChangePassword) {
+			router.replace("/ganti-sandi");
 		} else if (user?.role !== "mahasiswa") {
 			router.push("/dashboard");
 		}
@@ -29,6 +32,7 @@ export default function MahasiswaLayout({
 		!mounted ||
 		!hasHydrated ||
 		!isAuthenticated ||
+		user?.mustChangePassword ||
 		user?.role !== "mahasiswa"
 	) {
 		return (
@@ -41,7 +45,13 @@ export default function MahasiswaLayout({
 	return (
 		<div className="min-h-screen bg-[#F8FAFF]">
 			<MahasiswaHeader />
-			<main className="container mx-auto px-4 py-8 max-w-5xl">{children}</main>
+			<main
+				data-portal-mhs
+				className="mx-auto w-full max-w-5xl px-4 pt-6 pb-32 sm:px-6 sm:py-8 print:p-0"
+			>
+				{children}
+			</main>
+			<MahasiswaBottomNav />
 		</div>
 	);
 }

@@ -25,6 +25,8 @@ export const masterCourses = pgTable(
 		name: text("name").notNull(),
 		sks: integer("sks").notNull().default(2),
 		type: courseTypeEnum("type").notNull().default("teori"),
+		// Jumlah pertemuan per semester, termasuk UTS & UAS (AKD-044)
+		meetingCount: integer("meeting_count").notNull().default(16),
 		description: text("description"),
 		isActive: boolean("is_active").default(true).notNull(),
 		createdBy: integer("created_by").references(() => users.id),
@@ -51,6 +53,10 @@ export const academicTerms = pgTable(
 		endDate: date("end_date").notNull(),
 		krsStartDate: date("krs_start_date"),
 		krsEndDate: date("krs_end_date"),
+		// Tiga masa KRS (AKD-040): isi = krsStart..krsEnd (bawaan 7 hari),
+		// pemeriksaan PA s.d. krsReviewEndDate, perbaikan s.d. krsRevisionEndDate (bawaan 3 hari)
+		krsReviewEndDate: date("krs_review_end_date"),
+		krsRevisionEndDate: date("krs_revision_end_date"),
 		gradeLockDate: date("grade_lock_date"),
 		status: text("status").default("draft").notNull(), // "draft" | "krs" | "berjalan" | "penilaian" | "ditutup"
 		isActive: boolean("is_active").default(false).notNull(),
@@ -111,6 +117,26 @@ export const curriculumPackages = pgTable(
 	],
 );
 
+// Mode pengisian KRS per kurikulum & semester (AKD-043):
+// "paket" = mata kuliah terisi otomatis, "per_mk" = mahasiswa mencentang sendiri
+// dengan batas SKS (curricula.maxSksPerSemester) dan cek jadwal bentrok.
+export const curriculumSemesterSettings = pgTable(
+	"curriculum_semester_settings",
+	{
+		id: serial("id").primaryKey(),
+		curriculumId: integer("curriculum_id")
+			.notNull()
+			.references(() => curricula.id, { onDelete: "cascade" }),
+		semester: integer("semester").notNull(),
+		krsMode: text("krs_mode").default("paket").notNull(),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+		updatedAt: timestamp("updated_at").defaultNow().notNull(),
+	},
+	(t) => [
+		unique("uq_curriculum_semester_setting").on(t.curriculumId, t.semester),
+	],
+);
+
 // ==========================================
 // 4. REGISTRASI SEMESTER MAHASISWA
 // ==========================================
@@ -126,7 +152,12 @@ export const studentSemesterRegistrations = pgTable(
 			.references(() => academicTerms.id),
 		semester: integer("semester").notNull(), // 1 - 6
 		status: text("status").default("aktif").notNull(), // "aktif" | "cuti" | "lulus" | "keluar"
-		krsStatus: text("krs_status").default("draft").notNull(), // "draft" | "disetujui" | "terkunci"
+		// AKD-060: "draf" | "diajukan" | "ditolak" | "disetujui_pa" | "final"
+		krsStatus: text("krs_status").default("draf").notNull(),
+		krsRejectionNote: text("krs_rejection_note"),
+		krsSubmittedAt: timestamp("krs_submitted_at"),
+		krsReviewedBy: integer("krs_reviewed_by").references(() => users.id),
+		krsReviewedAt: timestamp("krs_reviewed_at"),
 		ips: integer("ips").default(0), // scaled by 100
 		ipk: integer("ipk").default(0), // scaled by 100
 		sksTaken: integer("sks_taken").default(0).notNull(),

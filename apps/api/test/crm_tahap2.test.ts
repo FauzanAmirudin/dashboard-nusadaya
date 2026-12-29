@@ -155,6 +155,7 @@ const capture = async (action: () => Promise<unknown>) => {
 };
 
 let sid: number;
+let paUserId = 0;
 
 beforeAll(async () => {
 	for (const role of ["superadmin", "pmb", "crm", "pa", "mahasiswa"]) {
@@ -174,9 +175,14 @@ beforeAll(async () => {
 			roles: [role],
 		});
 		if (role === "mahasiswa") studentUserId = user.id;
+		if (role === "pa") paUserId = user.id;
 	}
 	sid = await makeStudent("a");
-	await db.update(students).set({ studentUserId }).where(eq(students.id, sid));
+	// PA murni hanya boleh membuka mahasiswa bimbingannya (AKD-021)
+	await db
+		.update(students)
+		.set({ studentUserId, paId: paUserId })
+		.where(eq(students.id, sid));
 });
 
 afterAll(async () => {

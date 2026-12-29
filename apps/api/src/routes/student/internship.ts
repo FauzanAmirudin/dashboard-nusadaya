@@ -12,6 +12,7 @@ import {
 	students,
 	users,
 } from "../../db/schema";
+import { beforeAccRevoke } from "../../lib/acc-revoke";
 import {
 	computeObjectDiff,
 	recordAuditEvent,
@@ -20,8 +21,6 @@ import {
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
 import {
 	AGENCY_TERMS,
-	type AgencyTerm,
-	agencyVerificationResets,
 	canManageInternship,
 	getInternshipChecks,
 	internshipStatusFor,
@@ -30,8 +29,40 @@ import {
 	redactInternshipFor,
 } from "../../lib/internship-rules";
 import { getMagangPrerequisites } from "../../lib/magang-prerequisites";
+import {
+	isTaiwanDestination,
+	upsertInternshipFlags,
+} from "../../lib/magang-sync";
+import { PAS_FOTO_TYPES } from "../../lib/pas-foto";
+
+export { isTaiwanDestination };
 
 import { hasRole } from "../../lib/permissions";
+
+async function syncPassedInterviewToInternship(studentId: number) {
+	const [passed] = await db
+		.select()
+		.from(internshipInterviews)
+		.where(
+			and(
+				eq(internshipInterviews.studentId, studentId),
+				eq(internshipInterviews.result, "lulus"),
+			),
+		)
+		.orderBy(
+			desc(internshipInterviews.interviewDate),
+			desc(internshipInterviews.id),
+		)
+		.limit(1);
+
+	if (!passed) return;
+
+	await upsertInternshipFlags(studentId, {
+		interviewReady: true,
+		interviewResult: "Lulus",
+		...(passed.interviewDate ? { interviewDate: passed.interviewDate } : {}),
+	});
+}
 
 const interviewBody = t.Object({
 	interviewDate: t.Optional(
@@ -145,86 +176,6 @@ async function auditInterview(
 	});
 }
 
-/** Finance memverifikasi (atau membatalkan verifikasi) satu termin agensi */
-async function setAgencyVerification(context: any, verify: boolean) {
-	const { params, set, request } = context;
-	const user = context.user;
-	if (!hasRole(user, "finance", "superadmin")) {
-		set.status = 403;
-		return {
-			success: false,
-			message: "Hanya Finance yang dapat memverifikasi pembayaran agensi.",
-		};
-	}
-	const term = AGENCY_TERMS[params.term as AgencyTerm];
-	if (!term) {
-		set.status = 404;
-		return { success: false, message: "Termin tidak dikenal" };
-	}
-	const id = Number(params.id);
-	const result = await db.transaction(async (tx) => {
-		const row = await lockInternshipRow(tx, id);
-		if (!row) return { code: 404 as const };
-		const data = row as Record<string, unknown>;
-		if (verify && !(data[term.paid] && Number(data[term.nominal]) > 0)) {
-			return { code: 400 as const };
-		}
-		if (Boolean(data[term.verifiedAt]) === verify) {
-			return { code: 200 as const, changed: false };
-		}
-		await tx
-			.update(internshipData)
-			.set({
-				[term.verifiedAt]: verify ? new Date() : null,
-				[term.verifiedBy]: verify ? user.id : null,
-				updatedAt: new Date(),
-			})
-			.where(eq(internshipData.studentId, id));
-		return {
-			code: 200 as const,
-			changed: true,
-			nominal: data[term.nominal],
-			date: data[term.date],
-		};
-	});
-	if (result.code === 404) {
-		set.status = 404;
-		return { success: false, message: "Data magang mahasiswa tidak ditemukan" };
-	}
-	if (result.code === 400) {
-		set.status = 400;
-		return {
-			success: false,
-			message: `${term.label} belum ditandai lunas dengan nominal oleh tim Magang.`,
-		};
-	}
-	if (result.changed) {
-		await recordAuditEvent({
-			user,
-			request,
-			studentId: id,
-			category: "student",
-			panel: "finance",
-			action: verify
-				? "AGENCY_PAYMENT_VERIFIED"
-				: "AGENCY_PAYMENT_VERIFICATION_CANCELLED",
-			entity: "internship_data",
-			entityId: id,
-			targetLabel: `Verifikasi ${term.label}`,
-			beforeData: { verified: !verify },
-			afterData: {
-				verified: verify,
-				nominal: result.nominal ?? null,
-				date: result.date ?? null,
-			},
-			summary: verify
-				? `Memverifikasi ${term.label}`
-				: `Membatalkan verifikasi ${term.label}`,
-		});
-	}
-	return { success: true };
-}
-
 export const internshipRoutes = new Elysia()
 	.get("/:id/internship", async (context) => {
 		const { params } = context;
@@ -298,6 +249,9 @@ export const internshipRoutes = new Elysia()
 				null,
 				row,
 			);
+			if (row?.result === "lulus") {
+				await syncPassedInterviewToInternship(studentId);
+			}
 			await invalidateInternshipCaches(studentId);
 			return { success: true, data: row };
 		},
@@ -353,6 +307,9 @@ export const internshipRoutes = new Elysia()
 				before ?? null,
 				row,
 			);
+			if (row.result === "lulus") {
+				await syncPassedInterviewToInternship(studentId);
+			}
 			await invalidateInternshipCaches(studentId);
 			return { success: true, data: row };
 		},
@@ -418,7 +375,8 @@ export const internshipRoutes = new Elysia()
 		const checks = {
 			pasFoto:
 				hasValidDoc(pmbDocs, "pas_foto") ||
-				hasValidDoc(internshipDocs, "pas_foto"),
+				hasValidDoc(internshipDocs, "pas_foto") ||
+				PAS_FOTO_TYPES.every((p) => hasValidDoc(pmbDocs, p.key)),
 			ktm: hasValidDoc(pmbDocs, "ktm") || hasValidDoc(internshipDocs, "ktm"),
 			ktp: hasValidDoc(pmbDocs, "ktp") || hasValidDoc(internshipDocs, "ktp"),
 			kk: hasValidDoc(pmbDocs, "kk") || hasValidDoc(internshipDocs, "kk"),
@@ -495,6 +453,24 @@ export const internshipRoutes = new Elysia()
 				set.status = 403;
 				return { success: false, message: "Forbidden" };
 			}
+			// Pembayaran kampus ke agensi dicatat Finance (PATCH /finance/agency-payments)
+			const agencyKeys = Object.values(AGENCY_TERMS).flatMap((term) => [
+				term.paid,
+				term.date,
+				term.nominal,
+			]);
+			if (
+				body &&
+				typeof body === "object" &&
+				agencyKeys.some((key) => Object.hasOwn(body, key))
+			) {
+				set.status = 403;
+				return {
+					success: false,
+					message:
+						"Pembayaran ke agensi mitra hanya dapat dicatat oleh Finance.",
+				};
+			}
 			// Hanya kolom isian: ACC, status, dan pemilik baris diatur server
 			const parsed = parseInternshipPatch(body);
 			if ("error" in parsed) {
@@ -534,11 +510,9 @@ export const internshipRoutes = new Elysia()
 					.onConflictDoNothing({ target: internshipData.studentId });
 				const before = await lockInternshipRow(tx, id);
 
-				// Termin agensi yang diubah perlu diverifikasi ulang oleh Finance
-				const resets = agencyVerificationResets(before, updates);
 				await tx
 					.update(internshipData)
-					.set({ ...updates, ...resets, updatedAt: new Date() })
+					.set({ ...updates, updatedAt: new Date() })
 					.where(eq(internshipData.studentId, id));
 				const after = await lockInternshipRow(tx, id);
 
@@ -630,13 +604,6 @@ export const internshipRoutes = new Elysia()
 			body: t.Record(t.String(), t.Any()),
 		},
 	)
-	// Verifikasi Finance atas termin pembayaran kampus ke agensi (keputusan K4)
-	.post("/:id/internship/agency-payment/:term/verify", (context) =>
-		setAgencyVerification(context, true),
-	)
-	.delete("/:id/internship/agency-payment/:term/verify", (context) =>
-		setAgencyVerification(context, false),
-	)
 	.post("/:id/internship/acc", async (context) => {
 		const { params, set } = context;
 		const user = (context as any).user;
@@ -725,6 +692,17 @@ export const internshipRoutes = new Elysia()
 		if (!canManageInternship(user)) {
 			set.status = 403;
 			return { success: false, message: "Forbidden" };
+		}
+
+		const revoked = await beforeAccRevoke({
+			studentId: id,
+			panel: "magang",
+			user,
+			reason: ((context as any).query?.alasan ?? "") as string,
+		});
+		if (revoked) {
+			set.status = revoked.status;
+			return { success: false, message: revoked.message };
 		}
 
 		const result = await db.transaction(async (tx) => {

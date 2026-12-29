@@ -1,5 +1,6 @@
 import {
 	boolean,
+	date,
 	index,
 	integer,
 	jsonb,
@@ -164,4 +165,69 @@ export const paStudentNotes = pgTable(
 		updatedAt: timestamp("updated_at").defaultNow().notNull(),
 	},
 	(t) => [index("idx_pa_student_notes_student_id").on(t.studentId)],
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// STATUS MAHASISWA DI LUAR JALUR NORMAL (AKD-180–197)
+// Prototipe alur akademik Bab 17–18: cuti, aktif kembali, mengundurkan diri, DO.
+// type:   "cuti" | "aktif_kembali" | "mengundurkan_diri" | "dropout"
+// status: "menunggu_pa" | "menunggu_akademik" | "menunggu_direksi" |
+//         "disetujui" | "ditolak"
+// ─────────────────────────────────────────────────────────────────────────────
+export const studentStatusRequests = pgTable(
+	"student_status_requests",
+	{
+		id: serial("id").primaryKey(),
+		studentId: integer("student_id")
+			.notNull()
+			.references(() => students.id, { onDelete: "cascade" }),
+		type: text("type").notNull(),
+		status: text("status").notNull(),
+		reason: text("reason").notNull(),
+		semesters: integer("semesters"),
+		parentConsent: text("parent_consent"),
+		evidence: text("evidence"),
+		termId: integer("term_id"),
+		paRecommendation: text("pa_recommendation"),
+		paNote: text("pa_note"),
+		paBy: integer("pa_by").references(() => users.id),
+		paAt: timestamp("pa_at"),
+		akademikNote: text("akademik_note"),
+		akademikBy: integer("akademik_by").references(() => users.id),
+		akademikAt: timestamp("akademik_at"),
+		fee: integer("fee"),
+		clearanceFinance: boolean("clearance_finance").default(false).notNull(),
+		clearanceItems: boolean("clearance_items").default(false).notNull(),
+		decisionNote: text("decision_note"),
+		decidedBy: integer("decided_by").references(() => users.id),
+		decidedAt: timestamp("decided_at"),
+		pddiktiReported: boolean("pddikti_reported").default(false).notNull(),
+		createdBy: integer("created_by").references(() => users.id),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+		updatedAt: timestamp("updated_at").defaultNow().notNull(),
+	},
+	(t) => [
+		index("idx_status_requests_student").on(t.studentId),
+		index("idx_status_requests_status").on(t.status),
+	],
+);
+
+// Surat peringatan sebelum DO (AKD-191)
+export const studentWarnings = pgTable(
+	"student_warnings",
+	{
+		id: serial("id").primaryKey(),
+		studentId: integer("student_id")
+			.notNull()
+			.references(() => students.id, { onDelete: "cascade" }),
+		letterNumber: text("letter_number").notNull(),
+		level: integer("level").default(1).notNull(),
+		issuedAt: date("issued_at").notNull(),
+		reason: text("reason").notNull(),
+		evidence: text("evidence"),
+		considerationNote: text("consideration_note"),
+		createdBy: integer("created_by").references(() => users.id),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+	},
+	(t) => [index("idx_student_warnings_student").on(t.studentId)],
 );

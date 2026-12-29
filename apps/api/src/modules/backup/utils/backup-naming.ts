@@ -112,7 +112,9 @@ export const DOCUMENT_KEY_LABELS: Record<string, string> = {
 	surat_pernyataan_keberangkatan: "Surat_Pernyataan_Keberangkatan",
 	dokumentasi_keberangkatan: "Dokumentasi_Keberangkatan",
 	mitra_agen: "Dokumen_Mitra_Penempatan",
-	surat_ahli_waris: "Surat_Pernyataan_Ahli_Waris",
+	surat_keterangan_ahli_waris: "Surat_Keterangan_Ahli_Waris",
+	asuransi_btn_bpjs: "Asuransi_BTN_BPJS_TK",
+	asuransi_penempatan: "Asuransi_Penempatan",
 	dokumen_tambahan_mitra: "Dokumen_Tambahan_Mitra",
 	agen_dp: "Bukti_DP_Agensi",
 	agen_pelunasan: "Bukti_Pelunasan_Agensi",
@@ -141,7 +143,9 @@ const MAGANG_PRA_PASPOR_KEYS = new Set([
 ]);
 
 const MAGANG_PENEMPATAN_KEYS = new Set([
-	"surat_ahli_waris",
+	"surat_keterangan_ahli_waris",
+	"asuransi_btn_bpjs",
+	"asuransi_penempatan",
 	"dokumen_tambahan_mitra",
 	"mitra_agen",
 ]);
@@ -317,9 +321,6 @@ export function resolvePanelAndTabSubdir(
 
 	// 7. Kehadiran / Selfie Absen
 	if (p === "kehadiran" || c === "selfie_absen") {
-		if (k.startsWith("baris_pagi")) {
-			return join("07_Kehadiran_Selfie", "Baris_Pagi");
-		}
 		if (k.startsWith("kuliah")) return join("07_Kehadiran_Selfie", "Kuliah");
 		if (k.startsWith("piket")) return join("07_Kehadiran_Selfie", "Piket");
 		if (k.startsWith("ods")) return join("07_Kehadiran_Selfie", "ODS");
@@ -340,7 +341,7 @@ function formatCompactTimestamp(dateInput?: Date | string | null): string {
 
 /**
  * Bangun nama file yang jelas, deskriptif, dan anti-tabrakan (unik).
- * Contoh: `Surat_Pernyataan_Ahli_Waris__scan_ahli_waris__20261124-091500_A1B2C3.pdf`
+ * Contoh: `Surat_Keterangan_Ahli_Waris__scan_ahli_waris__20261124-091500_A1B2C3.pdf`
  */
 export function buildClearBackupFilename(params: {
 	id: string;

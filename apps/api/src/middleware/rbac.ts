@@ -1,10 +1,12 @@
 import { Elysia } from "elysia";
 import { hasRole } from "../lib/permissions";
+import { AccessError } from "./access-error";
 import { authSetup, buildUnauthorizedResponse } from "./auth";
 
+// Catatan: hook diberi `as: "scoped"` agar berlaku untuk route milik router
+// yang memanggil `.use(requireRole(...))`. Tanpa itu, di Elysia 1.4 hook hanya
+// berlaku di dalam plugin ini sendiri sehingga guard tidak pernah berjalan.
 export const requireRole = (allowedRoles: string[]) => {
-	// "scoped": berlaku untuk router yang memakai plugin ini. Tanpa itu hook
-	// hanya berlaku di dalam plugin sendiri dan tidak memblokir apa pun.
 	return new Elysia()
 		.use(authSetup)
 		.onBeforeHandle({ as: "scoped" }, (context: any) => {
@@ -13,14 +15,45 @@ export const requireRole = (allowedRoles: string[]) => {
 				context.set.status = 401;
 				return buildUnauthorizedResponse(context.sessionStatus, "Unauthorized");
 			}
+			// Akun dengan sandi awal wajib mengganti sandi dulu sebelum memakai menu lain (AKD-017)
+			if (user.mustChangePassword) {
+				throw new AccessError(
+					403,
+					"Silakan ganti kata sandi awal Anda terlebih dahulu.",
+					"PASSWORD_CHANGE_REQUIRED",
+				);
+			}
 			if (!hasRole(user, ...allowedRoles)) {
-				context.set.status = 403;
-				return {
-					success: false,
-					code: "FORBIDDEN",
-					error: "Forbidden: Insufficient privileges",
-					message: "Forbidden: Insufficient privileges",
-				};
+				throw new AccessError(403, "Forbidden: Insufficient privileges");
+			}
+		});
+};
+
+/**
+ * Semua pengguna yang login boleh membaca (GET), tetapi menulis
+ * (POST/PUT/PATCH/DELETE) hanya untuk peran tertentu. Dipakai untuk
+ * jadwal, pengumuman, dan kalender akademik (AKD-019).
+ */
+export const requireRoleForWrites = (writeRoles: string[]) => {
+	return new Elysia()
+		.use(authSetup)
+		.onBeforeHandle({ as: "scoped" }, (context: any) => {
+			const user = context.user;
+			if (!user) {
+				context.set.status = 401;
+				return buildUnauthorizedResponse(context.sessionStatus, "Unauthorized");
+			}
+			if (user.mustChangePassword) {
+				throw new AccessError(
+					403,
+					"Silakan ganti kata sandi awal Anda terlebih dahulu.",
+					"PASSWORD_CHANGE_REQUIRED",
+				);
+			}
+			const method = String(context.request?.method || "GET").toUpperCase();
+			if (method === "GET" || method === "HEAD") return;
+			if (!hasRole(user, ...writeRoles)) {
+				throw new AccessError(403, "Forbidden: Insufficient privileges");
 			}
 		});
 };

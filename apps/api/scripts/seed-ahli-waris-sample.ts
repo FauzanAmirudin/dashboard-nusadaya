@@ -51,8 +51,9 @@ async function updateStudent(studentId: number) {
 			ahliWarisRekening: "8830192841",
 			ahliWarisAtasNama: "Bambang Pratama",
 			ahliWarisReady: true,
-			asuransiHongTaReady: true,
-			asuransiPolisNo: "HT-TW-2026-88192",
+			asuransiPenempatanReady: true,
+			asuransiPenempatanProvider: "Hong Ta",
+			asuransiPenempatanNo: "HT-TW-2026-88192",
 			updatedAt: new Date(),
 		})
 		.where(eq(internshipData.studentId, studentId));

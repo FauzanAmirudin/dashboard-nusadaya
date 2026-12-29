@@ -20,7 +20,7 @@ import {
 // biome-ignore format: daftar kolom lebih mudah dibaca sebaris
 const PRA_PASPOR = ["praPasporPasFoto", "praPasporKtm", "praPasporKtp", "praPasporKk", "praPasporAktaKelahiran", "praPasporSuratIzinOrtu", "praPasporSl21", "praPasporSkma", "praPasporRekomendasiDisdik", "praPasporKhs", "praPasporKrs", "praPasporTranskrip", "praPasporIjazah"];
 // biome-ignore format: daftar kolom lebih mudah dibaca sebaris
-const KEBERANGKATAN = ["passportReady", "interviewReady", "mouReady", "loaConfirmed", "contractReady", "suhanReady", "mcuReady", "visaReady", "ticketReady", "asesmenReady", "dokumentasiReady", "agenReady"];
+const KEBERANGKATAN = ["passportReady", "interviewReady", "mouReady", "loaConfirmed", "contractReady", "suhanReady", "mcuReady", "visaReady", "ticketReady", "asesmenReady", "dokumentasiReady", "agenReady", "asuransiBtnBpjsReady", "asuransiPenempatanReady", "ahliWarisReady"];
 const allTrue = (keys: string[]) =>
 	Object.fromEntries(keys.map((key) => [key, true]));
 
@@ -211,27 +211,34 @@ try {
 		(p: { id: string }) => p.id === "magang",
 	);
 	check(
-		"status akhir memakai syarat ACC yang sama (Taiwan: 25 butir)",
-		magangPanel?.total === 25 && magangPanel?.completed === 25,
+		"status akhir memakai syarat ACC yang sama (Taiwan: 28 butir)",
+		magangPanel?.total === 28 && magangPanel?.completed === 28,
 		magangPanel,
 	);
 
-	console.log("\n6. Termin agensi: Magang mengisi, Finance memverifikasi");
-	await magang.request("PATCH", `/students/${sid}/internship`, {
+	console.log("\n6. Termin agensi: dicatat Finance (catatan = verifikasi)");
+	const blocked = await magang.request("PATCH", `/students/${sid}/internship`, {
 		agenDpPaid: true,
-		agenDpNominal: 5000000,
-		agenDpDate: "2026-11-01",
 	});
+	check(
+		"Magang tidak bisa mengisi termin agensi",
+		blocked.status === 403,
+		blocked.status,
+	);
 	const finance = await openAs(browser, await login("finance@nusadaya.ac.id"));
 	current = finance.page;
 	await finance.page.goto(`${WEB}/dashboard/students/${sid}?tab=finance`);
-	await finance.page.getByText("Menunggu Verifikasi Finance").first().waitFor();
-	check("Finance melihat DP agensi menunggu verifikasi", true);
+	const agency = finance.page.locator("section", {
+		hasText: "Pembayaran ke Agensi Mitra",
+	});
+	await agency.waitFor();
+	// Checkbox base-ui: input aslinya tersembunyi, yang diklik elemen ber-role checkbox
+	await agency.getByRole("checkbox").first().click();
+	await finance.page.locator("#agency-date-dp").fill("2026-11-01");
+	await finance.page.locator("#agency-nominal-dp").fill("5000000");
+	await agency.getByRole("button", { name: "Simpan" }).first().click();
 	await finance.page
-		.getByRole("button", { name: "Verifikasi", exact: true })
-		.click();
-	await finance.page
-		.getByText("Pembayaran agensi diverifikasi")
+		.getByText("Data DP ke agensi berhasil disimpan")
 		.first()
 		.waitFor();
 	const verifiedBy = sql(
@@ -248,21 +255,12 @@ try {
 		finance.errors,
 	);
 	await finance.close();
-	await magang.request("PATCH", `/students/${sid}/internship`, {
-		agenDpNominal: 5500000,
-	});
-	check(
-		"nominal diubah Magang → verifikasi Finance batal",
-		sql(
-			`select agen_dp_verified_at is null from internship_data where student_id=${sid}`,
-		) === "t",
-	);
 
 	const actions = sql(
 		`select string_agg(distinct action, ',') from audit_logs where student_id=${sid}`,
 	);
 	// biome-ignore format: daftar aksi
-	const expected = ["INTERNSHIP_DATA_UPDATED", "INTERNSHIP_ACC_GRANTED", "INTERNSHIP_ACC_REVOKED", "AGENCY_PAYMENT_VERIFIED"];
+	const expected = ["INTERNSHIP_DATA_UPDATED", "INTERNSHIP_ACC_GRANTED", "INTERNSHIP_ACC_REVOKED", "AGENCY_PAYMENT_RECORDED"];
 	const missing = expected.filter((a) => !actions.split(",").includes(a));
 	check(
 		"seluruh langkah tercatat di audit trail",

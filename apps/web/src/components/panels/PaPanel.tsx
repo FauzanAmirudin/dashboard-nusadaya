@@ -1,21 +1,9 @@
 "use client";
 
-import {
-	BookMarked,
-	Briefcase,
-	CheckCircle,
-	CheckCircle2,
-	CheckSquare,
-	Clock,
-	HeartHandshake,
-	Loader2,
-	MessageCircle,
-	Users,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { AccPanelStatusCard } from "@/components/ui/AccPanelStatusCard";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -26,29 +14,17 @@ import {
 	AlertDialogTitle,
 	AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { PanelHeader } from "@/components/ui/PanelHeader";
-import { PanelStatusBadge } from "@/components/ui/PanelStatusBadge";
-import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { API_URL, api, getToken } from "@/lib/eden";
 import { hasRole, useAuthStore } from "@/store";
 import { formatDeviceDateTime } from "@/utils/format";
 import { calculatePaChecklist, canEditPa } from "@/utils/panel-logic";
 
+import { TabKehadiran } from "./akademik/pa/tabs/TabKehadiran";
+import { TabKonseling as AkademikTabKonseling } from "./akademik/pa/tabs/TabKonseling";
 import { TabChecklistPa } from "./pa/TabChecklistPa";
 import { TabHafalan } from "./pa/TabHafalan";
-import { TabInterview } from "./pa/TabInterview";
-import { TabKonseling } from "./pa/TabKonseling";
-import { TabTripartit } from "./pa/TabTripartit";
 import type {
 	CounselingFormState,
 	CounselingLog,
@@ -85,9 +61,7 @@ export function PaPanel({ studentId, onUpdate }: PaPanelProps) {
 	const [loadingItem, setLoadingItem] = useState<string | null>(null);
 	const [activeTab, setActiveTab] = useState(
 		subtabParam &&
-			["checklist", "hafalan", "konseling", "tripartit", "interview"].includes(
-				subtabParam,
-			)
+			["checklist", "kehadiran", "konseling", "hafalan"].includes(subtabParam)
 			? subtabParam
 			: "checklist",
 	);
@@ -95,9 +69,7 @@ export function PaPanel({ studentId, onUpdate }: PaPanelProps) {
 	useEffect(() => {
 		if (
 			subtabParam &&
-			["checklist", "hafalan", "konseling", "tripartit", "interview"].includes(
-				subtabParam,
-			)
+			["checklist", "kehadiran", "konseling", "hafalan"].includes(subtabParam)
 		) {
 			setActiveTab(subtabParam);
 		}
@@ -105,6 +77,8 @@ export function PaPanel({ studentId, onUpdate }: PaPanelProps) {
 
 	const handleTabChange = (val: string) => {
 		setActiveTab(val);
+		// Tab Kehadiran/Konseling memuat datanya sendiri; segarkan ringkasan ACC
+		fetchPaData();
 		if (typeof window !== "undefined") {
 			const url = new URL(window.location.href);
 			url.searchParams.set("subtab", val);
@@ -499,9 +473,31 @@ export function PaPanel({ studentId, onUpdate }: PaPanelProps) {
 	);
 
 	const completedChecklistCount = completedCount;
-	const totalChecklistProgress = Math.round(
-		(completedChecklistCount / 3) * 100,
-	);
+
+	const isAcc = Boolean(paData?.isAcc);
+	const requirementRows = [
+		{
+			key: "counselingDone",
+			label: "Konseling",
+			ok: Boolean(paData?.counselingDone),
+			detail: `${counselingLogs.length} sesi tercatat`,
+		},
+		{
+			key: "mentalStable",
+			label: "Mental stabil",
+			ok: Boolean(paData?.mentalStable),
+			detail: "Tidak ada indikasi masalah psikologis",
+		},
+		{
+			key: "disciplineGood",
+			label: "Kedisiplinan baik",
+			ok: Boolean(paData?.disciplineGood),
+			detail: `${studentNotes.filter((n) => n.type === "kedisiplinan").length} catatan kedisiplinan`,
+		},
+	];
+
+	const tabTriggerClass =
+		"h-11 flex-none gap-1.5 rounded-none px-0 text-sm font-medium text-slate-500 after:bg-slate-900 hover:text-slate-900 data-active:text-slate-900 group-data-horizontal/tabs:after:bottom-0";
 
 	if (isLoading) {
 		return (
@@ -514,53 +510,115 @@ export function PaPanel({ studentId, onUpdate }: PaPanelProps) {
 
 	return (
 		<div className="space-y-6">
-			<PanelHeader
-				icon={<HeartHandshake className="w-5 h-5 text-[#0517B0]" />}
-				title="PA — Pendamping Akademik"
-				subtitle="Dikelola oleh: Admin PA & Pendamping Akademik"
-				progressTag={
-					<span className="text-xs font-bold text-slate-700 bg-slate-200/70 px-2.5 py-0.5 rounded-full border border-slate-300/40">
-						Progres: {completedChecklistCount}/3 Checklist Selesai ({totalVocab}{" "}
-						Kosakata • {totalSentence} Kalimat • {counselingLogs.length} Sesi
-						Konseling)
-					</span>
-				}
-				actions={
-					isSuperadmin && !isPa ? (
-						<Badge
-							variant="outline"
-							className="text-slate-400 border-slate-300"
-						>
-							Mode Lihat Saja
-						</Badge>
-					) : undefined
-				}
-				badge={
-					<PanelStatusBadge
-						status={paData?.status}
-						isAcc={paData?.isAcc}
-						completed={completedChecklistCount}
-						total={3}
-						size="lg"
-					/>
-				}
-			>
-				<div className="flex items-center gap-4">
-					<span className="text-xs font-semibold text-slate-600 whitespace-nowrap">
-						Total Progress:
-					</span>
-					<Progress
-						value={totalChecklistProgress}
-						className="h-2 flex-1 bg-slate-200/60"
-						indicatorClassName={
-							totalChecklistProgress === 100 ? "bg-emerald-500" : "bg-blue-600"
-						}
-					/>
-					<span className="text-xs font-bold text-slate-700">
-						{totalChecklistProgress}%
-					</span>
+			{/* Ringkasan: syarat ACC + satu aksi utama (pola PMB/Akademik/Magang) */}
+			<section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+				<div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+					<div className="min-w-0 flex-1">
+						<h2 className="text-base font-bold text-slate-900">
+							Syarat ACC PA
+						</h2>
+						<p className="mt-0.5 text-sm text-slate-700">
+							{isAcc ? (
+								<>
+									<span className="font-semibold text-emerald-700">
+										Sudah ACC
+									</span>{" "}
+									oleh {paData?.accBy?.fullName || "PA"}
+									{paData?.accAt
+										? ` · ${formatDeviceDateTime(paData.accAt)}`
+										: ""}
+								</>
+							) : isAllChecksDone ? (
+								"Semua syarat terpenuhi. Siap diberi ACC."
+							) : (
+								`ACC bisa diberikan setelah 3 checklist selesai (${3 - completedCount} belum).`
+							)}
+						</p>
+						<p className="mt-1 text-xs text-slate-500">
+							{totalVocab} kosakata · {totalSentence} kalimat ·{" "}
+							{counselingLogs.length} konseling
+							{isSuperadmin && !isPa && " · Mode lihat saja"}
+						</p>
+						<ul className="mt-3 grid gap-2 sm:grid-cols-3">
+							{requirementRows.map((r) => (
+								<li
+									key={r.key}
+									className={`flex items-start gap-2.5 sm:rounded-lg sm:border sm:px-3 sm:py-2.5 ${r.ok ? "sm:border-emerald-200 sm:bg-emerald-50" : "sm:border-amber-200 sm:bg-white"}`}
+								>
+									<span
+										aria-hidden="true"
+										className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${r.ok ? "bg-emerald-500 text-white" : "bg-amber-100 text-amber-700"}`}
+									>
+										{r.ok ? "✓" : "!"}
+									</span>
+									<span className="min-w-0">
+										<span className="block text-sm font-semibold text-slate-900">
+											{r.label}
+											<span className="sr-only">
+												{r.ok ? " (selesai)" : " (belum selesai)"}
+											</span>
+										</span>
+										<span className="block text-xs text-slate-600">
+											{r.detail}
+										</span>
+									</span>
+								</li>
+							))}
+						</ul>
+					</div>
+
+					{isPa &&
+						(isAcc ? (
+							<AlertDialog>
+								<AlertDialogTrigger
+									render={
+										<Button
+											variant="outline"
+											disabled={isSaving}
+											className="h-11 w-full border-slate-200 text-sm font-semibold text-slate-700 sm:w-auto"
+										/>
+									}
+								>
+									Batalkan ACC
+								</AlertDialogTrigger>
+								<AlertDialogContent>
+									<AlertDialogHeader>
+										<AlertDialogTitle>
+											Konfirmasi Pembatalan ACC PA
+										</AlertDialogTitle>
+										<AlertDialogDescription>
+											Apakah Anda yakin ingin membatalkan status ACC untuk panel
+											PA mahasiswa ini? Status PA akan kembali ke tahap
+											berproses.
+										</AlertDialogDescription>
+									</AlertDialogHeader>
+									<div className="flex justify-end gap-2">
+										<AlertDialogCancel>Batal</AlertDialogCancel>
+										<AlertDialogAction onClick={handleCancelAcc}>
+											Ya, batalkan ACC
+										</AlertDialogAction>
+									</div>
+								</AlertDialogContent>
+							</AlertDialog>
+						) : isAllChecksDone ? (
+							<Button
+								onClick={handleAcc}
+								disabled={isSaving}
+								className="h-11 w-full shrink-0 bg-[#0517B0] text-sm font-semibold text-white hover:bg-[#0517B0]/90 sm:w-auto"
+							>
+								{isSaving ? "Memproses..." : "Beri ACC PA"}
+							</Button>
+						) : (
+							<Button
+								variant="outline"
+								onClick={() => handleTabChange("checklist")}
+								className="h-11 w-full shrink-0 border-slate-200 text-sm font-semibold text-slate-700 sm:w-auto"
+							>
+								Lengkapi checklist
+							</Button>
+						))}
 				</div>
-			</PanelHeader>
+			</section>
 
 			{/* Tabs Container */}
 			<Tabs
@@ -568,58 +626,31 @@ export function PaPanel({ studentId, onUpdate }: PaPanelProps) {
 				onValueChange={handleTabChange}
 				className="w-full space-y-4"
 			>
-				<TabsList className="flex overflow-x-auto sm:grid sm:grid-cols-5 w-full bg-slate-100 p-1.5 rounded-xl border border-slate-200 h-auto gap-1 scrollbar-none">
-					<TabsTrigger
-						value="checklist"
-						className="shrink-0 sm:shrink min-w-[130px] sm:min-w-0 flex items-center justify-center gap-1.5 py-2 text-xs sm:text-sm font-semibold rounded-lg data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-sm transition-all"
-					>
-						<CheckSquare className="w-4 h-4 text-emerald-600 shrink-0" />
-						<span>Checklist PA</span>
-						<span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-700 font-bold border border-slate-200">
-							{completedChecklistCount}/3
-						</span>
-					</TabsTrigger>
-					<TabsTrigger
-						value="hafalan"
-						className="shrink-0 sm:shrink min-w-[145px] sm:min-w-0 flex items-center justify-center gap-1.5 py-2 text-xs sm:text-sm font-semibold rounded-lg data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-sm transition-all"
-					>
-						<BookMarked className="w-4 h-4 text-blue-600 shrink-0" />
-						<span>Setoran Hafalan</span>
-						<span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-700 font-bold border border-slate-200">
-							{totalVocab}k • {totalSentence}s
-						</span>
-					</TabsTrigger>
-					<TabsTrigger
-						value="konseling"
-						className="shrink-0 sm:shrink min-w-[130px] sm:min-w-0 flex items-center justify-center gap-1.5 py-2 text-xs sm:text-sm font-semibold rounded-lg data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-sm transition-all"
-					>
-						<MessageCircle className="w-4 h-4 text-amber-600 shrink-0" />
-						<span>Log Konseling</span>
-						<span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-700 font-bold border border-slate-200">
-							{counselingLogs.length}
-						</span>
-					</TabsTrigger>
-					<TabsTrigger
-						value="tripartit"
-						className="shrink-0 sm:shrink min-w-[130px] sm:min-w-0 flex items-center justify-center gap-1.5 py-2 text-xs sm:text-sm font-semibold rounded-lg data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-sm transition-all"
-					>
-						<Users className="w-4 h-4 text-indigo-600 shrink-0" />
-						<span>Log Tripartit</span>
-						<span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-700 font-bold border border-slate-200">
-							{tripartiteLogs.length}
-						</span>
-					</TabsTrigger>
-					<TabsTrigger
-						value="interview"
-						className="shrink-0 sm:shrink min-w-[130px] sm:min-w-0 flex items-center justify-center gap-1.5 py-2 text-xs sm:text-sm font-semibold rounded-lg data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-sm transition-all"
-					>
-						<Briefcase className="w-4 h-4 text-teal-600 shrink-0" />
-						<span>Log Interview</span>
-						<span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-700 font-bold border border-slate-200">
-							{interviewLogs.length}
-						</span>
-					</TabsTrigger>
-				</TabsList>
+				<div className="-mx-4 overflow-x-auto border-b border-slate-200 px-4 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden">
+					<TabsList variant="line" className="h-auto w-max gap-6 p-0">
+						<TabsTrigger value="checklist" className={tabTriggerClass}>
+							Checklist
+							<span className="font-normal text-slate-400 tabular-nums">
+								{`${completedChecklistCount}/3`}
+							</span>
+						</TabsTrigger>
+						<TabsTrigger value="kehadiran" className={tabTriggerClass}>
+							Kehadiran
+						</TabsTrigger>
+						<TabsTrigger value="konseling" className={tabTriggerClass}>
+							Konseling
+							<span className="font-normal text-slate-400 tabular-nums">
+								{counselingLogs.length}
+							</span>
+						</TabsTrigger>
+						<TabsTrigger value="hafalan" className={tabTriggerClass}>
+							Hafalan
+							<span className="font-normal text-slate-400 tabular-nums">
+								{totalVocab}
+							</span>
+						</TabsTrigger>
+					</TabsList>
+				</div>
 
 				<TabsContent value="checklist" className="mt-4">
 					<TabChecklistPa
@@ -639,6 +670,7 @@ export function PaPanel({ studentId, onUpdate }: PaPanelProps) {
 						onDeleteDisciplineNote={handleDeleteDisciplineNote}
 						onAcc={handleAcc}
 						onCancelAcc={handleCancelAcc}
+						showDisciplineNotes={false}
 					/>
 				</TabsContent>
 
@@ -656,62 +688,15 @@ export function PaPanel({ studentId, onUpdate }: PaPanelProps) {
 					/>
 				</TabsContent>
 
+				{/* Sama dengan Akademik › Manajemen PA (komponen yang sama) */}
+				<TabsContent value="kehadiran" className="mt-4">
+					<TabKehadiran studentId={studentId} hideLocation />
+				</TabsContent>
+
 				<TabsContent value="konseling" className="mt-4">
-					<TabKonseling
-						studentId={studentId}
-						counselingLogs={counselingLogs}
-						canEdit={canEdit}
-						isSaving={isSaving}
-						onAddCounseling={handleAddCounseling}
-						onDeleteCounseling={handleDeleteCounseling}
-					/>
-				</TabsContent>
-
-				<TabsContent value="tripartit" className="mt-4">
-					<TabTripartit
-						studentId={studentId}
-						tripartiteLogs={tripartiteLogs}
-						canEdit={canEdit}
-						isSaving={isSaving}
-						onAddTripartite={handleAddTripartite}
-						onDeleteTripartite={handleDeleteTripartite}
-					/>
-				</TabsContent>
-
-				<TabsContent value="interview" className="mt-4">
-					<TabInterview
-						studentId={studentId}
-						interviewLogs={interviewLogs}
-						canEdit={canEdit}
-						isSaving={isSaving}
-						onAddInterview={handleAddInterview}
-						onDeleteInterview={handleDeleteInterview}
-					/>
+					<AkademikTabKonseling studentId={studentId} canEdit={canEdit} />
 				</TabsContent>
 			</Tabs>
-
-			{/* Status ACC Panel Card (Persistent across all tabs) */}
-			<AccPanelStatusCard
-				isAcc={Boolean(paData?.isAcc)}
-				accByUser={paData?.accBy?.fullName || "PA"}
-				accAt={paData?.accAt}
-				isReadyForAcc={isAllChecksDone}
-				title="ACC Panel PA"
-				pendingTitle={
-					!isAllChecksDone
-						? `Menunggu ACC PA (${3 - completedCount} item belum selesai)`
-						: "ACC Panel Pendamping Akademik (PA)"
-				}
-				pendingDescription="Selesaikan semua checklist pendampingan (Akademik, Vocab, Konseling) sebelum memberikan ACC."
-				readyDescription="Seluruh progres pendampingan mahasiswa telah selesai. Anda dapat memberikan persetujuan ACC resmi sekarang."
-				canEdit={isPa}
-				isSaving={isSaving}
-				onAcc={handleAcc}
-				onCancelAcc={handleCancelAcc}
-				cancelDialogTitle="Konfirmasi Pembatalan ACC PA"
-				cancelDialogDescription="Apakah Anda yakin ingin membatalkan status ACC untuk panel Pendamping Akademik ini? Status mahasiswa akan kembali ke tahap proses."
-				disabledReason="Selesaikan 3/3 checklist pendampingan sebelum ACC"
-			/>
 		</div>
 	);
 }

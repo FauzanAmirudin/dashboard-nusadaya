@@ -91,6 +91,32 @@ export const internshipData = pgTable(
 		asesmenNotes: text("asesmen_notes"),
 		asesmenPernyataanReady: boolean("asesmen_pernyataan_ready").default(false),
 
+		// 8b. Asuransi BTN BPJS TK & Asuransi Penempatan Lokal (Segmen 22 & 23)
+		asuransiBtnBpjsReady: boolean("asuransi_btn_bpjs_ready").default(false),
+		asuransiBtnBpjsNo: text("asuransi_btn_bpjs_no"),
+		asuransiBtnBpjsDate: timestamp("asuransi_btn_bpjs_date"),
+
+		asuransiPenempatanReady: boolean("asuransi_penempatan_ready").default(
+			false,
+		),
+		asuransiPenempatanProvider: text("asuransi_penempatan_provider"),
+		asuransiPenempatanNo: text("asuransi_penempatan_no"),
+		asuransiPenempatanDate: timestamp("asuransi_penempatan_date"),
+
+		// 8c. Ahli waris keluarga untuk santunan musibah (SOP mitra penempatan - Segmen 22, 23, 24)
+		// Kolom lama ahli_waris_kontak, asuransi_hong_ta_ready, asuransi_polis_no tidak dipakai lagi:
+		// isinya disalin ke ahli_waris_phone dan asuransi_penempatan_* (migrate_magang_asuransi_ahli_waris).
+		ahliWarisReady: boolean("ahli_waris_ready").default(false),
+		ahliWarisNama: text("ahli_waris_nama"),
+		ahliWarisHubungan: text("ahli_waris_hubungan"),
+		ahliWarisNik: text("ahli_waris_nik"),
+		ahliWarisPhone: text("ahli_waris_phone"),
+		ahliWarisAlamat: text("ahli_waris_alamat"),
+		ahliWarisBank: text("ahli_waris_bank"),
+		ahliWarisRekening: text("ahli_waris_rekening"),
+		ahliWarisAtasNama: text("ahli_waris_atas_nama"),
+		ahliWarisNotes: text("ahli_waris_notes"),
+
 		// Alur Berkas Taiwan (MOU -> LOA -> Kontrak -> Suhan -> MCU Full -> Visa)
 		mouReady: boolean("mou_ready").default(false),
 		mouDate: timestamp("mou_date"),
@@ -118,19 +144,6 @@ export const internshipData = pgTable(
 		agenNegaraTujuan: text("agen_negara_tujuan"),
 		agenPeminatan: text("agen_peminatan"),
 		mitraPenempatanNama: text("mitra_penempatan_nama"),
-
-		// Pencatatan Ahli Waris & Asuransi Musibah (SOP Hong Ta / Mitra Penempatan - Segmen 22, 23, 24)
-		ahliWarisNama: text("ahli_waris_nama"),
-		ahliWarisHubungan: text("ahli_waris_hubungan"),
-		ahliWarisNik: text("ahli_waris_nik"),
-		ahliWarisPhone: text("ahli_waris_phone"),
-		ahliWarisAlamat: text("ahli_waris_alamat"),
-		ahliWarisBank: text("ahli_waris_bank"),
-		ahliWarisRekening: text("ahli_waris_rekening"),
-		ahliWarisAtasNama: text("ahli_waris_atas_nama"),
-		ahliWarisReady: boolean("ahli_waris_ready").default(false),
-		asuransiHongTaReady: boolean("asuransi_hong_ta_ready").default(false),
-		asuransiPolisNo: text("asuransi_polis_no"),
 
 		// Pembayaran kampus ke agensi mitra (dicatat Divisi Magang)
 		// DP saat Suhan terbit (sebelum MCU); pelunasan saat visa terbit (sebelum tiket)
@@ -219,6 +232,9 @@ export const internshipDocuments = pgTable(
 		isVerified: boolean("is_verified").default(false),
 		verifiedAt: timestamp("verified_at"),
 		verifiedBy: integer("verified_by").references(() => users.id),
+		rejectNote: text("reject_note"),
+		rejectedAt: timestamp("rejected_at"),
+		rejectedBy: integer("rejected_by").references(() => users.id),
 	},
 	(t) => [index("idx_internship_documents_student_id").on(t.studentId)],
 );
@@ -258,6 +274,10 @@ export const postInternshipDocs = pgTable(
 		isVerified: boolean("is_verified").default(false),
 		verifiedAt: timestamp("verified_at"),
 		verifiedBy: integer("verified_by").references(() => users.id),
+		// Penolakan berkas unggahan mahasiswa (catatan wajib diisi staf)
+		rejectNote: text("reject_note"),
+		rejectedAt: timestamp("rejected_at"),
+		rejectedBy: integer("rejected_by").references(() => users.id),
 	},
 	(t) => [index("idx_post_internship_docs_student_id").on(t.studentId)],
 );

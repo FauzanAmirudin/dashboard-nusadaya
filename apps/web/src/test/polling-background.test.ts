@@ -10,10 +10,7 @@ import path from "node:path";
 const SRC = path.resolve(process.cwd(), "apps/web/src");
 
 /** setInterval di file ini hanya untuk jam tampilan, bukan memuat data */
-const REVIEWED = new Set([
-	"components/mahasiswa/BarisPagiCheckinWidget.tsx",
-	"components/mahasiswa/SelfieCheckinModal.tsx",
-]);
+const REVIEWED = new Set(["components/mahasiswa/SelfieCheckinModal.tsx"]);
 
 function sourceFiles(dir: string): string[] {
 	return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

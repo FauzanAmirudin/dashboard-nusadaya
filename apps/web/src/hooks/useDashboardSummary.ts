@@ -89,6 +89,7 @@ export function useDashboardSummary(params?: {
 		},
 		enabled: params?.enabled !== undefined ? params.enabled : true,
 		staleTime: 30 * 1000,
-		refetchInterval: 30 * 1000,
+		refetchInterval: process.env.NODE_ENV === "development" ? false : 30 * 1000,
+		refetchIntervalInBackground: false,
 	});
 }

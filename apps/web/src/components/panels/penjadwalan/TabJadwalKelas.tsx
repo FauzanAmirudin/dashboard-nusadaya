@@ -1,20 +1,12 @@
 "use client";
 
 import {
-	BookOpen,
-	Building2,
-	CalendarDays,
-	Clock,
-	GraduationCap,
 	Loader2,
-	Pencil,
+	MoreHorizontal,
 	Plus,
 	Printer,
 	RotateCcw,
 	Search,
-	Trash2,
-	User,
-	Users2,
 	X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -29,7 +21,6 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -38,6 +29,12 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -56,9 +53,10 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { DEFAULT_ROMBEL_OPTIONS, STANDARDIZED_ROOMS } from "@/constants/rooms";
+import { DEFAULT_ROMBEL_OPTIONS } from "@/constants/rooms";
 import { api } from "@/lib/eden";
 import { PrintableScheduleView } from "./PrintableScheduleView";
+import { roomNames, useRooms } from "./rooms";
 
 const DAYS_OF_WEEK = [
 	"Senin",
@@ -69,16 +67,6 @@ const DAYS_OF_WEEK = [
 	"Sabtu",
 	"Minggu",
 ];
-
-const DAY_COLORS: Record<string, string> = {
-	Senin: "bg-blue-50 text-blue-700 border-blue-200/80",
-	Selasa: "bg-purple-50 text-purple-700 border-purple-200/80",
-	Rabu: "bg-amber-50 text-amber-700 border-amber-200/80",
-	Kamis: "bg-emerald-50 text-emerald-700 border-emerald-200/80",
-	Jumat: "bg-rose-50 text-rose-700 border-rose-200/80",
-	Sabtu: "bg-indigo-50 text-indigo-700 border-indigo-200/80",
-	Minggu: "bg-slate-100 text-slate-700 border-slate-200/80",
-};
 
 export function TabJadwalKelas({ canEdit }: { canEdit: boolean }) {
 	const [schedules, setSchedules] = useState<any[]>([]);
@@ -92,6 +80,7 @@ export function TabJadwalKelas({ canEdit }: { canEdit: boolean }) {
 	const [cohortFilter, setCohortFilter] = useState("all");
 	const [rombelFilter, setRombelFilter] = useState("all");
 	const [dayFilter, setDayFilter] = useState("all");
+	const [showFilters, setShowFilters] = useState(false); // ponsel: filter dilipat
 	const [peminatanFilter, setPeminatanFilter] = useState("all");
 
 	// Modal states
@@ -295,41 +284,57 @@ export function TabJadwalKelas({ canEdit }: { canEdit: boolean }) {
 		}, 1000);
 	};
 
+	// Dikelompokkan per hari (Senin–...), lalu urut jam mulai
+	const groupedSchedules = [
+		...DAYS_OF_WEEK,
+		...new Set(
+			filteredSchedules
+				.map((s: any) => s.dayOfWeek)
+				.filter((d: string) => !DAYS_OF_WEEK.includes(d)),
+		),
+	]
+		.map(
+			(day) =>
+				[
+					day,
+					filteredSchedules
+						.filter((s: any) => s.dayOfWeek === day)
+						.sort((a: any, b: any) =>
+							(a.startTime || "").localeCompare(b.startTime || ""),
+						),
+				] as const,
+		)
+		.filter(([, items]) => items.length > 0);
+
 	return (
 		<>
 			<div className="space-y-4 no-print print:hidden">
 				{/* Main Card Container */}
-				<div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+				<div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
 					{/* Top Action & Toolbar */}
 					<div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col gap-4">
 						<div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-							<div className="flex items-center gap-3">
-								<div className="w-9 h-9 rounded-xl bg-blue-50 text-[#0517B0] flex items-center justify-center font-bold text-sm shadow-2xs shrink-0">
-									<BookOpen className="w-4 h-4" />
-								</div>
-								<div>
-									<div className="flex items-center gap-2">
-										<h2 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
-											Daftar Jadwal Kelas
-										</h2>
-										<span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
-											{filteredSchedules.length}
-										</span>
-									</div>
-									<p className="text-xs text-slate-500">
-										Alokasi waktu dan ruangan mata kuliah perkuliahan reguler
-									</p>
-								</div>
+							<div className="min-w-0">
+								<h2 className="text-base font-semibold text-slate-900">
+									Daftar Jadwal Kelas{" "}
+									<span className="text-sm font-normal text-slate-500">
+										({filteredSchedules.length})
+									</span>
+								</h2>
+								<p className="text-xs text-slate-500">
+									Alokasi waktu dan ruangan mata kuliah perkuliahan reguler
+								</p>
 							</div>
 
-							<div className="flex items-center gap-2 w-full sm:w-auto">
+							<div className="flex w-full gap-2 sm:w-auto">
 								<Button
 									variant="outline"
 									onClick={handlePrint}
-									className="border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl text-xs font-semibold px-3 py-2 h-9"
+									aria-label="Cetak jadwal"
+									className="h-11 shrink-0 rounded-xl border-slate-200 px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:h-10"
 								>
-									<Printer className="w-4 h-4 mr-1.5" />
-									Cetak Jadwal
+									<Printer className="w-4 h-4 sm:mr-1.5" />
+									<span className="hidden sm:inline">Cetak Jadwal</span>
 								</Button>
 
 								{canEdit && (
@@ -338,7 +343,7 @@ export function TabJadwalKelas({ canEdit }: { canEdit: boolean }) {
 											setEditingSchedule(null);
 											setIsModalOpen(true);
 										}}
-										className="bg-[#0517B0] hover:bg-blue-900 text-white rounded-xl shadow-xs text-xs font-semibold px-3.5 py-2 h-9 w-full sm:w-auto"
+										className="h-11 min-w-0 flex-1 rounded-xl bg-[#0517B0] px-3.5 text-sm font-semibold text-white hover:bg-[#0517B0]/90 sm:h-10 sm:flex-none"
 									>
 										<Plus className="w-4 h-4 mr-1.5" />
 										Tambah Jadwal Kelas
@@ -349,13 +354,13 @@ export function TabJadwalKelas({ canEdit }: { canEdit: boolean }) {
 
 						{/* Search and Filters Bar */}
 						<div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
-							<div className="relative flex-1 min-w-[220px]">
+							<div className="relative min-w-0 flex-1 sm:min-w-56">
 								<Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
 								<Input
 									placeholder="Cari mata kuliah, dosen, ruangan, rombel..."
 									value={searchQuery}
 									onChange={(e) => setSearchQuery(e.target.value)}
-									className="pl-9 pr-8 h-9 text-xs rounded-xl bg-slate-50/50 border-slate-200 focus:bg-white transition-all"
+									className="pl-9 pr-8 h-11 sm:h-10 text-base sm:text-sm rounded-xl bg-white border-slate-200"
 								/>
 								{searchQuery && (
 									<button
@@ -367,14 +372,35 @@ export function TabJadwalKelas({ canEdit }: { canEdit: boolean }) {
 									</button>
 								)}
 							</div>
+							<Button
+								variant="outline"
+								onClick={() => setShowFilters((v) => !v)}
+								aria-expanded={showFilters}
+								className="h-11 shrink-0 rounded-xl border-slate-200 px-3.5 text-sm font-semibold text-slate-700 md:hidden"
+							>
+								Filter
+								{(cohortFilter !== "all" ? 1 : 0) +
+									(rombelFilter !== "all" ? 1 : 0) +
+									(peminatanFilter !== "all" ? 1 : 0) +
+									(dayFilter !== "all" ? 1 : 0) >
+								0
+									? ` (${(cohortFilter !== "all" ? 1 : 0) + (rombelFilter !== "all" ? 1 : 0) + (peminatanFilter !== "all" ? 1 : 0) + (dayFilter !== "all" ? 1 : 0)})`
+									: ""}
+							</Button>
 
-							<div className="w-full sm:w-[160px]">
+							<div
+								className={`${showFilters ? "block" : "hidden"} w-full sm:w-40 md:block`}
+							>
 								<Select
 									value={cohortFilter}
 									onValueChange={(val) => setCohortFilter(val || "all")}
 								>
-									<SelectTrigger className="h-9 text-xs rounded-xl bg-slate-50/50 border-slate-200">
-										<SelectValue placeholder="Semua Angkatan" />
+									<SelectTrigger className="h-11 sm:h-10 text-base sm:text-sm rounded-xl bg-white border-slate-200">
+										<SelectValue placeholder="Semua Angkatan">
+											{cohortFilter === "all"
+												? "Semua Angkatan"
+												: `Angkatan ${cohortFilter}`}
+										</SelectValue>
 									</SelectTrigger>
 									<SelectContent>
 										<SelectItem value="all">Semua Angkatan</SelectItem>
@@ -387,13 +413,17 @@ export function TabJadwalKelas({ canEdit }: { canEdit: boolean }) {
 								</Select>
 							</div>
 
-							<div className="w-full sm:w-[150px]">
+							<div
+								className={`${showFilters ? "block" : "hidden"} w-full sm:w-40 md:block`}
+							>
 								<Select
 									value={rombelFilter}
 									onValueChange={(val) => setRombelFilter(val || "all")}
 								>
-									<SelectTrigger className="h-9 text-xs rounded-xl bg-slate-50/50 border-slate-200">
-										<SelectValue placeholder="Semua Rombel" />
+									<SelectTrigger className="h-11 sm:h-10 text-base sm:text-sm rounded-xl bg-white border-slate-200">
+										<SelectValue placeholder="Semua Rombel">
+											{rombelFilter === "all" ? "Semua Rombel" : rombelFilter}
+										</SelectValue>
 									</SelectTrigger>
 									<SelectContent>
 										<SelectItem value="all">Semua Rombel</SelectItem>
@@ -408,13 +438,19 @@ export function TabJadwalKelas({ canEdit }: { canEdit: boolean }) {
 
 							{/* Filter Peminatan */}
 							{availablePeminatans.length > 0 && (
-								<div className="w-full sm:w-[160px]">
+								<div
+									className={`${showFilters ? "block" : "hidden"} w-full sm:w-40 md:block`}
+								>
 									<Select
 										value={peminatanFilter}
 										onValueChange={(val) => setPeminatanFilter(val || "all")}
 									>
-										<SelectTrigger className="h-9 text-xs rounded-xl bg-slate-50/50 border-slate-200">
-											<SelectValue placeholder="Semua Minat" />
+										<SelectTrigger className="h-11 sm:h-10 text-base sm:text-sm rounded-xl bg-white border-slate-200">
+											<SelectValue placeholder="Semua Minat">
+												{peminatanFilter === "all"
+													? "Semua Minat"
+													: peminatanFilter}
+											</SelectValue>
 										</SelectTrigger>
 										<SelectContent>
 											<SelectItem value="all">Semua Minat</SelectItem>
@@ -428,13 +464,17 @@ export function TabJadwalKelas({ canEdit }: { canEdit: boolean }) {
 								</div>
 							)}
 
-							<div className="w-full sm:w-[140px]">
+							<div
+								className={`${showFilters ? "block" : "hidden"} w-full sm:w-36 md:block`}
+							>
 								<Select
 									value={dayFilter}
 									onValueChange={(val) => setDayFilter(val || "all")}
 								>
-									<SelectTrigger className="h-9 text-xs rounded-xl bg-slate-50/50 border-slate-200">
-										<SelectValue placeholder="Semua Hari" />
+									<SelectTrigger className="h-11 sm:h-10 text-base sm:text-sm rounded-xl bg-white border-slate-200">
+										<SelectValue placeholder="Semua Hari">
+											{dayFilter === "all" ? "Semua Hari" : dayFilter}
+										</SelectValue>
 									</SelectTrigger>
 									<SelectContent>
 										<SelectItem value="all">Semua Hari</SelectItem>
@@ -452,7 +492,7 @@ export function TabJadwalKelas({ canEdit }: { canEdit: boolean }) {
 									variant="ghost"
 									size="sm"
 									onClick={resetFilters}
-									className="h-9 px-2.5 text-xs text-slate-600 hover:text-slate-900 rounded-xl"
+									className="h-11 sm:h-10 px-2.5 text-xs text-slate-600 hover:text-slate-900 rounded-xl"
 								>
 									<RotateCcw className="w-3.5 h-3.5 mr-1" />
 									Reset
@@ -472,9 +512,6 @@ export function TabJadwalKelas({ canEdit }: { canEdit: boolean }) {
 							</div>
 						) : filteredSchedules.length === 0 ? (
 							<div className="flex flex-col items-center justify-center py-16 text-center px-4">
-								<div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3 shadow-inner">
-									<BookOpen className="w-6 h-6" />
-								</div>
 								<p className="text-sm font-semibold text-slate-800">
 									Tidak ada jadwal kelas
 								</p>
@@ -498,160 +535,182 @@ export function TabJadwalKelas({ canEdit }: { canEdit: boolean }) {
 											setEditingSchedule(null);
 											setIsModalOpen(true);
 										}}
-										className="bg-[#0517B0] hover:bg-blue-900 text-white rounded-xl text-xs"
+										className="h-11 rounded-xl bg-[#0517B0] px-4 text-sm font-semibold text-white hover:bg-[#0517B0]/90 sm:h-10"
 									>
-										<Plus className="w-4 h-4 mr-1.5" />
-										Tambah Jadwal Baru
+										Tambah Jadwal Kelas
 									</Button>
 								) : null}
 							</div>
 						) : (
-							<div className="overflow-x-auto">
-								<Table>
-									<TableHeader className="bg-slate-50/80">
-										<TableRow className="border-b border-slate-100 hover:bg-transparent">
-											<TableHead className="w-[140px] text-[11px] font-bold text-slate-600 uppercase tracking-wider pl-5 py-3">
-												Hari & Waktu
-											</TableHead>
-											<TableHead className="text-[11px] font-bold text-slate-600 uppercase tracking-wider py-3">
-												Mata Kuliah
-											</TableHead>
-											<TableHead className="text-[11px] font-bold text-slate-600 uppercase tracking-wider py-3">
-												Dosen Pengampu
-											</TableHead>
-											<TableHead className="w-[140px] text-[11px] font-bold text-slate-600 uppercase tracking-wider py-3">
-												Angkatan & Rombel
-											</TableHead>
-											<TableHead className="w-[150px] text-[11px] font-bold text-slate-600 uppercase tracking-wider py-3">
-												Ruangan
-											</TableHead>
-											{canEdit && (
-												<TableHead className="w-[100px] text-[11px] font-bold text-slate-600 uppercase tracking-wider text-right pr-5 py-3">
-													Aksi
-												</TableHead>
-											)}
-										</TableRow>
-									</TableHeader>
-									<TableBody className="divide-y divide-slate-100">
-										{filteredSchedules.map((s) => {
-											const dayColor =
-												DAY_COLORS[s.dayOfWeek] ||
-												"bg-slate-50 text-slate-700 border-slate-200/80";
-
-											return (
-												<TableRow
-													key={s.id}
-													className="hover:bg-slate-50/60 transition-colors"
-												>
-													<TableCell className="pl-5 py-3.5">
-														<div className="space-y-1">
-															<span
-																className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border ${dayColor}`}
-															>
-																{s.dayOfWeek}
-															</span>
-															<div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium">
-																<Clock className="w-3.5 h-3.5 text-slate-400" />
-																<span>
-																	{s.startTime} - {s.endTime}
-																</span>
-															</div>
-														</div>
-													</TableCell>
-
-													<TableCell className="py-3.5">
-														<div className="font-bold text-xs sm:text-sm text-slate-900">
-															{s.subject}
-														</div>
-														{s.notes && (
-															<p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">
-																{s.notes}
+							<>
+								{/* Ponsel: daftar ringkas per hari (tabel hanya md ke atas) */}
+								<div className="md:hidden">
+									{groupedSchedules.map(([day, items]) => (
+										<section key={day}>
+											<h3 className="bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700">
+												{day}{" "}
+												<span className="font-normal text-slate-500">
+													· {items.length} jadwal
+												</span>
+											</h3>
+											<ul className="divide-y divide-slate-100">
+												{items.map((s: any) => (
+													<li
+														key={s.id}
+														className="flex items-start gap-3 px-4 py-3"
+													>
+														<div className="min-w-0 flex-1">
+															<p className="text-xs tabular-nums text-slate-500">
+																{s.startTime}–{s.endTime} · {s.room}
 															</p>
+															<p className="mt-0.5 line-clamp-2 text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">
+																{s.subject}
+															</p>
+														</div>
+														{canEdit && (
+															<DropdownMenu>
+																<DropdownMenuTrigger
+																	aria-label={`Aksi untuk ${s.subject}`}
+																	className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50"
+																>
+																	<MoreHorizontal className="h-4 w-4" />
+																</DropdownMenuTrigger>
+																<DropdownMenuContent align="end">
+																	<DropdownMenuItem
+																		onClick={() => {
+																			setEditingSchedule(s);
+																			setIsModalOpen(true);
+																		}}
+																	>
+																		Edit
+																	</DropdownMenuItem>
+																	<DropdownMenuItem
+																		className="text-red-600"
+																		onClick={() => setDeleteId(s.id)}
+																	>
+																		Hapus jadwal
+																	</DropdownMenuItem>
+																</DropdownMenuContent>
+															</DropdownMenu>
 														)}
+													</li>
+												))}
+											</ul>
+										</section>
+									))}
+								</div>
+								<div className="hidden overflow-x-auto md:block">
+									<Table>
+										<TableHeader className="bg-slate-50">
+											<TableRow className="hover:bg-transparent">
+												<TableHead className="w-28 pl-4 text-xs font-semibold text-slate-600 py-3 sm:pl-5">
+													Jam
+												</TableHead>
+												<TableHead className="text-xs font-semibold text-slate-600 py-3">
+													Mata kuliah
+												</TableHead>
+												<TableHead className="hidden lg:table-cell w-56 text-xs font-semibold text-slate-600 py-3">
+													Dosen
+												</TableHead>
+												<TableHead className="hidden md:table-cell w-20 text-xs font-semibold text-slate-600 py-3">
+													Kelas
+												</TableHead>
+												<TableHead className="hidden md:table-cell w-40 text-xs font-semibold text-slate-600 py-3">
+													Ruangan
+												</TableHead>
+												{canEdit && (
+													<TableHead className="sticky right-0 bg-slate-50 w-36 text-xs font-semibold text-slate-600 py-3 text-right pr-2 sm:pr-5">
+														Aksi
+													</TableHead>
+												)}
+											</TableRow>
+										</TableHeader>
+										{groupedSchedules.map(([day, items]) => (
+											<TableBody key={day}>
+												<TableRow className="bg-slate-50 hover:bg-slate-50">
+													<TableCell
+														colSpan={canEdit ? 6 : 5}
+														className="pl-4 py-2 text-xs font-semibold text-slate-700 sm:pl-5"
+													>
+														{day}{" "}
+														<span className="font-normal text-slate-500">
+															· {items.length} jadwal
+														</span>
 													</TableCell>
-
-													<TableCell className="py-3.5">
-														<div className="flex flex-col gap-1 items-start">
-															<div className="flex items-center gap-2">
-																<div className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-[10px] font-bold shrink-0">
-																	<User className="w-3.5 h-3.5" />
-																</div>
-																<span className="text-xs font-medium text-slate-800">
-																	{s.dosen?.fullName || s.dosen?.name || "-"}
-																</span>
-															</div>
-															{s.dosenPendamping && (
-																<div className="flex items-center gap-1 text-[11px] text-purple-700 bg-purple-50/70 border border-purple-200/60 px-1.5 py-0.5 rounded-md font-medium ml-8">
-																	<span>
-																		+{" "}
-																		{s.dosenPendamping.fullName ||
-																			s.dosenPendamping.name}
-																	</span>
-																	<span className="text-[10px] text-purple-500 font-normal">
-																		(Pendamping)
-																	</span>
-																</div>
-															)}
-														</div>
-													</TableCell>
-
-													<TableCell className="py-3.5">
-														<div className="flex flex-col gap-1 items-start">
-															<Badge
-																variant="outline"
-																className="bg-blue-50/50 text-[#0517B0] border-blue-200/60 text-[11px] font-semibold rounded-lg px-2 py-0.5"
-															>
-																<GraduationCap className="w-3 h-3 mr-1" />
-																Angkatan {s.cohort}
-															</Badge>
-															<Badge
-																variant="outline"
-																className="bg-purple-50 text-purple-700 border-purple-200/70 text-[10px] font-semibold rounded-md px-1.5 py-0.5"
-															>
-																<Users2 className="w-2.5 h-2.5 mr-1" />
-																{s.rombel || "Kelas A"}
-															</Badge>
-														</div>
-													</TableCell>
-
-													<TableCell className="py-3.5">
-														<div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg">
-															<Building2 className="w-3.5 h-3.5 text-slate-500" />
-															<span>{s.room}</span>
-														</div>
-													</TableCell>
-
-													{canEdit && (
-														<TableCell className="text-right pr-5 py-3.5">
-															<div className="flex items-center justify-end gap-1">
-																<Button
-																	variant="ghost"
-																	size="icon"
-																	className="h-8 w-8 rounded-lg text-slate-500 hover:text-[#0517B0] hover:bg-blue-50"
-																	onClick={() => {
-																		setEditingSchedule(s);
-																		setIsModalOpen(true);
-																	}}
-																>
-																	<Pencil className="w-3.5 h-3.5" />
-																</Button>
-																<Button
-																	variant="ghost"
-																	size="icon"
-																	className="h-8 w-8 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50"
-																	onClick={() => setDeleteId(s.id)}
-																>
-																	<Trash2 className="w-3.5 h-3.5" />
-																</Button>
-															</div>
-														</TableCell>
-													)}
 												</TableRow>
-											);
-										})}
-									</TableBody>
-								</Table>
-							</div>
+												{items.map((s) => (
+													<TableRow key={s.id}>
+														<TableCell className="pl-4 py-3 text-xs font-medium tabular-nums text-slate-700 sm:pl-5">
+															{s.startTime}–{s.endTime}
+														</TableCell>
+														<TableCell
+															className="w-full max-w-0 py-3"
+															title={[
+																s.subject,
+																s.dosenPendamping
+																	? `Pendamping: ${s.dosenPendamping.fullName || s.dosenPendamping.name}`
+																	: null,
+																s.notes ? `Catatan: ${s.notes}` : null,
+															]
+																.filter(Boolean)
+																.join("\n")}
+														>
+															<span className="block truncate text-sm font-medium text-slate-900">
+																{s.subject}
+															</span>
+															<span className="block truncate text-xs text-slate-500 md:hidden">
+																{s.room}
+															</span>
+														</TableCell>
+														<TableCell className="hidden max-w-56 truncate py-3 text-xs text-slate-700 lg:table-cell">
+															{s.dosen?.fullName || s.dosen?.name || "-"}
+														</TableCell>
+														<TableCell className="hidden py-3 text-xs text-slate-700 md:table-cell">
+															{s.cohort} ·{" "}
+															{(s.rombel || "Kelas A").replace(/^Kelas /, "")}
+														</TableCell>
+														<TableCell className="hidden max-w-40 truncate py-3 text-xs text-slate-700 md:table-cell">
+															{s.room}
+														</TableCell>
+														{canEdit && (
+															<TableCell className="sticky right-0 bg-white py-3 pr-2 text-right sm:pr-5">
+																<div className="flex items-center justify-end gap-1.5">
+																	<Button
+																		variant="outline"
+																		onClick={() => {
+																			setEditingSchedule(s);
+																			setIsModalOpen(true);
+																		}}
+																		className="h-11 px-3 text-xs font-semibold sm:h-9"
+																	>
+																		Edit
+																	</Button>
+																	<DropdownMenu>
+																		<DropdownMenuTrigger
+																			aria-label={`Aksi lain untuk ${s.subject}`}
+																			className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 sm:h-9 sm:w-9"
+																		>
+																			<MoreHorizontal className="h-4 w-4" />
+																		</DropdownMenuTrigger>
+																		<DropdownMenuContent align="end">
+																			<DropdownMenuItem
+																				className="text-red-600"
+																				onClick={() => setDeleteId(s.id)}
+																			>
+																				Hapus jadwal
+																			</DropdownMenuItem>
+																		</DropdownMenuContent>
+																	</DropdownMenu>
+																</div>
+															</TableCell>
+														)}
+													</TableRow>
+												))}
+											</TableBody>
+										))}
+									</Table>
+								</div>
+							</>
 						)}
 					</div>
 				</div>
@@ -729,17 +788,9 @@ function ClassScheduleDialog({
 	onSuccess: () => void;
 }) {
 	const [isSaving, setIsSaving] = useState(false);
-	const initialRoom = schedule?.room || "Ruang Kelas 1";
-	const isStandardRoom = (STANDARDIZED_ROOMS as readonly string[]).includes(
-		initialRoom,
-	);
-
-	const [roomType, setRoomType] = useState<string>(
-		isStandardRoom ? initialRoom : "custom",
-	);
-	const [customRoom, setCustomRoom] = useState<string>(
-		isStandardRoom ? "" : initialRoom,
-	);
+	const [roomType, setRoomType] = useState<string>(schedule?.room || "");
+	const { data: rooms = [] } = useRooms();
+	const roomOptions = roomNames(rooms, ["kelas", "lab"], schedule?.room);
 
 	// Determine matched course from registered courses
 	const matchedCourse = courses.find(
@@ -807,7 +858,7 @@ function ClassScheduleDialog({
 	};
 
 	const handleSave = async () => {
-		const targetRoom = roomType === "custom" ? customRoom.trim() : roomType;
+		const targetRoom = roomType.trim();
 
 		if (
 			!form.subject ||
@@ -887,54 +938,29 @@ function ClassScheduleDialog({
 		}
 	};
 
+	const extraOpen = Boolean(schedule?.dosenPendampingId || schedule?.notes);
+
 	return (
 		<Dialog open={true} onOpenChange={(open) => !open && onClose()}>
-			<DialogContent className="sm:max-w-xl rounded-2xl max-h-[90vh] overflow-y-auto">
+			<DialogContent className="max-h-[90vh] overflow-y-auto rounded-xl sm:max-w-2xl sm:p-6">
 				<DialogHeader>
-					<div className="flex items-center gap-3">
-						<div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0517B0] flex items-center justify-center font-bold shadow-2xs shrink-0">
-							<BookOpen className="w-5 h-5" />
-						</div>
-						<div>
-							<DialogTitle className="text-base font-bold text-slate-900">
-								{schedule ? "Edit Jadwal Kelas" : "Tambah Jadwal Kelas"}
-							</DialogTitle>
-						</div>
-					</div>
+					<DialogTitle className="text-lg font-semibold text-slate-900">
+						{schedule ? "Edit Jadwal Kelas" : "Tambah Jadwal Kelas"}
+					</DialogTitle>
 				</DialogHeader>
 
-				<div className="grid grid-cols-2 gap-3.5 py-3">
-					<div className="space-y-1.5 col-span-2">
-						<div className="flex items-center justify-between">
-							<Label className="text-xs font-semibold text-slate-700">
-								Mata Kuliah <span className="text-rose-500">*</span>
-							</Label>
-							{courses.length > 0 && selectedCourseId !== "custom" && (
-								<button
-									type="button"
-									onClick={() => setSelectedCourseId("custom")}
-									className="text-[11px] text-[#0517B0] hover:underline font-medium"
-								>
-									+ Input Teks Manual
-								</button>
-							)}
-							{courses.length > 0 && selectedCourseId === "custom" && (
-								<button
-									type="button"
-									onClick={() => setSelectedCourseId("")}
-									className="text-[11px] text-[#0517B0] hover:underline font-medium"
-								>
-									← Pilih dari Dropdown
-								</button>
-							)}
-						</div>
+				<div className="space-y-5 py-2">
+					<div className="space-y-1.5">
+						<Label className="text-sm font-medium text-slate-700">
+							Mata kuliah <span className="text-rose-500">*</span>
+						</Label>
 
-						{courses.length > 0 && selectedCourseId !== "custom" ? (
+						{courses.length > 0 ? (
 							<Select
 								value={selectedCourseId}
 								onValueChange={(val) => handleCourseSelect(val || "")}
 							>
-								<SelectTrigger className="h-9 text-xs rounded-xl">
+								<SelectTrigger className="w-full rounded-xl text-sm data-[size=default]:h-11 sm:data-[size=default]:h-10">
 									<SelectValue placeholder="-- Pilih Mata Kuliah Terdaftar --">
 										{selectedCourseId
 											? (() => {
@@ -942,19 +968,13 @@ function ClassScheduleDialog({
 														(item) => item.id.toString() === selectedCourseId,
 													);
 													return c
-														? `${c.code ? `[${c.code}] ` : ""}${c.name} (Angkatan ${c.cohort}${c.rombel ? ` - ${c.rombel}` : ""})`
+														? `${c.code ? `${c.code} · ` : ""}${c.name}`
 														: form.subject || "Pilih Mata Kuliah";
 												})()
 											: form.subject || "Pilih Mata Kuliah"}
 									</SelectValue>
 								</SelectTrigger>
 								<SelectContent className="max-h-60">
-									<SelectItem
-										value="custom"
-										className="font-semibold text-[#0517B0]"
-									>
-										+ Input Manual / Teks Kustom...
-									</SelectItem>
 									{courses.map((c) => (
 										<SelectItem key={c.id} value={c.id.toString()}>
 											<div className="flex items-center gap-1.5">
@@ -979,236 +999,40 @@ function ClassScheduleDialog({
 								value={form.subject}
 								onChange={(e) => setForm({ ...form, subject: e.target.value })}
 								placeholder="Contoh: Bahasa Jepang Bisnis I"
-								className="h-9 text-xs rounded-xl"
+								className="h-11 rounded-xl text-sm sm:h-10"
 							/>
 						)}
 
 						{selectedCourseId && selectedCourseId !== "custom" && (
-							<p className="text-[11px] text-emerald-600 font-medium">
-								✓ Otomatis mengisi dosen, angkatan, dan rombel dari mata kuliah
-								terdaftar
+							<p className="text-xs text-slate-500">
+								Dosen, angkatan, dan rombel terisi otomatis.
 							</p>
 						)}
 					</div>
-
-					<div className="space-y-1.5 col-span-2 sm:col-span-1">
-						<Label className="text-xs font-semibold text-slate-700">
-							Dosen Pengampu Utama
-						</Label>
-						<Select
-							value={form.dosenId}
-							onValueChange={(v) => {
-								const newDosenId = v || "";
-								if (newDosenId === form.dosenPendampingId) {
-									setForm({
-										...form,
-										dosenId: newDosenId,
-										dosenPendampingId: "none",
-									});
-								} else {
-									setForm({ ...form, dosenId: newDosenId });
-								}
-							}}
-						>
-							<SelectTrigger className="h-9 text-xs rounded-xl">
-								<SelectValue placeholder="Pilih Dosen Pengampu">
-									{form.dosenId
-										? dosens.find((d) => d.id.toString() === form.dosenId)
-												?.fullName ||
-											schedule?.dosen?.fullName ||
-											"Memuat..."
-										: undefined}
-								</SelectValue>
-							</SelectTrigger>
-							<SelectContent>
-								{dosens.map((d) => (
-									<SelectItem key={d.id} value={d.id.toString()}>
-										{d.fullName}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					</div>
-
-					<div className="space-y-1.5 col-span-2 sm:col-span-1">
-						<div className="flex items-center justify-between">
-							<Label className="text-xs font-semibold text-slate-700">
-								Dosen Pendamping{" "}
-								<span className="text-[11px] font-normal text-slate-400">
-									(Opsional)
-								</span>
+					<div className="grid gap-4 sm:grid-cols-3">
+						<div className="space-y-1.5">
+							<Label className="text-sm font-medium text-slate-700">
+								Hari <span className="text-rose-500">*</span>
 							</Label>
-							{form.dosenPendampingId && form.dosenPendampingId !== "none" && (
-								<button
-									type="button"
-									onClick={() =>
-										setForm({ ...form, dosenPendampingId: "none" })
-									}
-									className="text-[11px] text-slate-400 hover:text-rose-600 transition-colors"
-								>
-									Hapus
-								</button>
-							)}
-						</div>
-						<Select
-							value={form.dosenPendampingId || "none"}
-							onValueChange={(v) =>
-								setForm({ ...form, dosenPendampingId: v || "none" })
-							}
-						>
-							<SelectTrigger className="h-9 text-xs rounded-xl">
-								{form.dosenPendampingId && form.dosenPendampingId !== "none" ? (
-									(() => {
-										const selected = dosens.find(
-											(d) => d.id.toString() === form.dosenPendampingId,
-										);
-										return (
-											<span className="font-medium text-purple-700">
-												+{" "}
-												{selected?.fullName ||
-													`Dosen #${form.dosenPendampingId}`}{" "}
-												(Pendamping)
-											</span>
-										);
-									})()
-								) : (
-									<span className="text-slate-400">
-										-- Tidak Ada Pendamping --
-									</span>
-								)}
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value="none">
-									<span className="text-slate-500">
-										-- Tidak Ada Pendamping --
-									</span>
-								</SelectItem>
-								{dosens
-									.filter((d) => d.id.toString() !== form.dosenId)
-									.map((d) => (
-										<SelectItem key={d.id} value={d.id.toString()}>
-											{d.fullName}
+							<Select
+								value={form.dayOfWeek}
+								onValueChange={(v) => setForm({ ...form, dayOfWeek: v || "" })}
+							>
+								<SelectTrigger className="w-full rounded-xl text-sm data-[size=default]:h-11 sm:data-[size=default]:h-10">
+									<SelectValue placeholder="Pilih Hari" />
+								</SelectTrigger>
+								<SelectContent>
+									{DAYS_OF_WEEK.map((day) => (
+										<SelectItem key={day} value={day}>
+											{day}
 										</SelectItem>
 									))}
-							</SelectContent>
-						</Select>
-					</div>
-
-					<div className="space-y-1.5 col-span-2 sm:col-span-1">
-						<Label className="text-xs font-semibold text-slate-700">
-							Angkatan <span className="text-rose-500">*</span>
-						</Label>
-						<Select
-							value={form.cohort}
-							onValueChange={(val) => setForm({ ...form, cohort: val || "" })}
-						>
-							<SelectTrigger className="h-9 text-xs rounded-xl">
-								<SelectValue placeholder="Pilih Angkatan">
-									{form.cohort ? `Angkatan ${form.cohort}` : "Pilih Angkatan"}
-								</SelectValue>
-							</SelectTrigger>
-							<SelectContent>
-								{modalCohorts.map((c) => (
-									<SelectItem key={c} value={c}>
-										Angkatan {c}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					</div>
-
-					{/* Rombongan Belajar Dynamic Input */}
-					<div className="space-y-1.5 col-span-2 sm:col-span-1">
-						<Label className="text-xs font-semibold text-slate-700">
-							Rombongan Belajar <span className="text-rose-500">*</span>
-						</Label>
-						<Input
-							value={form.rombel}
-							onChange={(e) => setForm({ ...form, rombel: e.target.value })}
-							placeholder="Contoh: Kelas A, Kelas B, Gabungan..."
-							className="h-9 text-xs rounded-xl"
-						/>
-						{/* Quick preset pills */}
-						<div className="flex flex-wrap gap-1.5 pt-1">
-							{DEFAULT_ROMBEL_OPTIONS.map((opt) => (
-								<button
-									key={opt}
-									type="button"
-									onClick={() => setForm({ ...form, rombel: opt })}
-									className={`text-[11px] px-2 py-0.5 rounded-md font-medium transition-colors ${
-										form.rombel === opt
-											? "bg-[#0517B0] text-white"
-											: "bg-slate-100 text-slate-600 hover:bg-slate-200"
-									}`}
-								>
-									{opt}
-								</button>
-							))}
+								</SelectContent>
+							</Select>
 						</div>
-					</div>
-
-					{/* Standarisasi Ruangan */}
-					<div className="space-y-1.5 col-span-2 sm:col-span-1">
-						<Label className="text-xs font-semibold text-slate-700">
-							Ruangan Perkuliahan <span className="text-rose-500">*</span>
-						</Label>
-						<Select
-							value={roomType}
-							onValueChange={(val) => {
-								const cleanVal = val || "";
-								setRoomType(cleanVal);
-								if (cleanVal !== "custom") setCustomRoom("");
-							}}
-						>
-							<SelectTrigger className="h-9 text-xs rounded-xl">
-								<SelectValue placeholder="Pilih Ruang Kelas" />
-							</SelectTrigger>
-							<SelectContent>
-								{STANDARDIZED_ROOMS.map((r) => (
-									<SelectItem key={r} value={r}>
-										{r}
-									</SelectItem>
-								))}
-								<SelectItem value="custom">
-									-- Ruangan Lainnya (Kustom) --
-								</SelectItem>
-							</SelectContent>
-						</Select>
-						{roomType === "custom" && (
-							<Input
-								value={customRoom}
-								onChange={(e) => setCustomRoom(e.target.value)}
-								placeholder="Ketik nama ruangan khusus..."
-								className="h-8 text-xs rounded-lg mt-1.5"
-							/>
-						)}
-					</div>
-
-					<div className="space-y-1.5 col-span-2 sm:col-span-1">
-						<Label className="text-xs font-semibold text-slate-700">
-							Hari <span className="text-rose-500">*</span>
-						</Label>
-						<Select
-							value={form.dayOfWeek}
-							onValueChange={(v) => setForm({ ...form, dayOfWeek: v || "" })}
-						>
-							<SelectTrigger className="h-9 text-xs rounded-xl">
-								<SelectValue placeholder="Pilih Hari" />
-							</SelectTrigger>
-							<SelectContent>
-								{DAYS_OF_WEEK.map((day) => (
-									<SelectItem key={day} value={day}>
-										{day}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					</div>
-
-					<div className="space-y-1.5 col-span-2 sm:col-span-1 grid grid-cols-2 gap-2">
-						<div>
-							<Label className="text-xs font-semibold text-slate-700">
-								Jam Mulai <span className="text-rose-500">*</span>
+						<div className="space-y-1.5">
+							<Label className="text-sm font-medium text-slate-700">
+								Jam mulai <span className="text-rose-500">*</span>
 							</Label>
 							<Input
 								type="time"
@@ -1216,52 +1040,232 @@ function ClassScheduleDialog({
 								onChange={(e) =>
 									setForm({ ...form, startTime: e.target.value })
 								}
-								className="h-9 text-xs rounded-xl"
+								className="h-11 rounded-xl text-sm sm:h-10"
 							/>
 						</div>
-						<div>
-							<Label className="text-xs font-semibold text-slate-700">
-								Jam Selesai <span className="text-rose-500">*</span>
+						<div className="space-y-1.5">
+							<Label className="text-sm font-medium text-slate-700">
+								Jam selesai <span className="text-rose-500">*</span>
 							</Label>
 							<Input
 								type="time"
 								value={form.endTime}
 								onChange={(e) => setForm({ ...form, endTime: e.target.value })}
-								className="h-9 text-xs rounded-xl"
+								className="h-11 rounded-xl text-sm sm:h-10"
 							/>
 						</div>
 					</div>
-
-					<div className="space-y-1.5 col-span-2">
-						<Label className="text-xs font-semibold text-slate-700">
-							Catatan Tambahan
+					<div className="space-y-1.5">
+						<Label className="text-sm font-medium text-slate-700">
+							Ruangan <span className="text-rose-500">*</span>
 						</Label>
-						<Textarea
-							value={form.notes}
-							onChange={(e) => setForm({ ...form, notes: e.target.value })}
-							placeholder="Tambahkan catatan khusus untuk sesi perkuliahan ini jika ada..."
-							rows={2}
-							className="text-xs rounded-xl resize-none"
-						/>
+						<Select
+							value={roomType}
+							onValueChange={(val) => setRoomType(val || "")}
+						>
+							<SelectTrigger className="w-full rounded-xl text-sm data-[size=default]:h-11 sm:data-[size=default]:h-10">
+								<SelectValue placeholder="Pilih Ruang Kelas" />
+							</SelectTrigger>
+							<SelectContent>
+								{roomOptions.map((r) => (
+									<SelectItem key={r} value={r}>
+										{r}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						{roomOptions.length === 0 && (
+							<p className="text-xs text-slate-500">
+								Belum ada ruangan. Tambahkan lewat tombol Kelola ruangan.
+							</p>
+						)}
 					</div>
+					<div className="grid gap-4 sm:grid-cols-3">
+						<div className="space-y-1.5">
+							<Label className="text-sm font-medium text-slate-700">
+								Dosen pengampu
+							</Label>
+							<Select
+								value={form.dosenId}
+								onValueChange={(v) => {
+									const newDosenId = v || "";
+									if (newDosenId === form.dosenPendampingId) {
+										setForm({
+											...form,
+											dosenId: newDosenId,
+											dosenPendampingId: "none",
+										});
+									} else {
+										setForm({ ...form, dosenId: newDosenId });
+									}
+								}}
+							>
+								<SelectTrigger className="w-full rounded-xl text-sm data-[size=default]:h-11 sm:data-[size=default]:h-10">
+									<SelectValue placeholder="Pilih Dosen Pengampu">
+										{form.dosenId
+											? dosens.find((d) => d.id.toString() === form.dosenId)
+													?.fullName ||
+												schedule?.dosen?.fullName ||
+												"Memuat..."
+											: undefined}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									{dosens.map((d) => (
+										<SelectItem key={d.id} value={d.id.toString()}>
+											{d.fullName}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div className="space-y-1.5">
+							<Label className="text-sm font-medium text-slate-700">
+								Angkatan <span className="text-rose-500">*</span>
+							</Label>
+							<Select
+								value={form.cohort}
+								onValueChange={(val) => setForm({ ...form, cohort: val || "" })}
+							>
+								<SelectTrigger className="w-full rounded-xl text-sm data-[size=default]:h-11 sm:data-[size=default]:h-10">
+									<SelectValue placeholder="Pilih Angkatan">
+										{form.cohort ? `Angkatan ${form.cohort}` : "Pilih Angkatan"}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									{modalCohorts.map((c) => (
+										<SelectItem key={c} value={c}>
+											Angkatan {c}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div className="space-y-1.5">
+							<Label className="text-sm font-medium text-slate-700">
+								Rombel <span className="text-rose-500">*</span>
+							</Label>
+							<Input
+								value={form.rombel}
+								onChange={(e) => setForm({ ...form, rombel: e.target.value })}
+								placeholder="Contoh: Kelas A, Kelas B, Gabungan..."
+								className="h-11 rounded-xl text-sm sm:h-10"
+							/>
+							{/* Quick preset pills */}
+							<div className="flex flex-wrap gap-1.5 pt-1">
+								{DEFAULT_ROMBEL_OPTIONS.map((opt) => (
+									<button
+										key={opt}
+										type="button"
+										onClick={() => setForm({ ...form, rombel: opt })}
+										className={`min-h-8 rounded-md px-2.5 text-xs font-medium transition-colors ${
+											form.rombel === opt
+												? "bg-[#0517B0] text-white"
+												: "bg-slate-100 text-slate-600 hover:bg-slate-200"
+										}`}
+									>
+										{opt}
+									</button>
+								))}
+							</div>
+						</div>
+					</div>
+					<details open={extraOpen} className="border-t border-slate-100 pt-3">
+						<summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-medium text-slate-700 hover:text-slate-900">
+							Opsi tambahan
+							<span className="ml-1.5 text-xs font-normal text-slate-500">
+								(dosen pendamping, catatan)
+							</span>
+						</summary>
+						<div className="mt-2 grid gap-4">
+							<div className="space-y-1.5">
+								<div className="flex items-center justify-between">
+									<Label className="text-sm font-medium text-slate-700">
+										Dosen pendamping
+									</Label>
+									{form.dosenPendampingId &&
+										form.dosenPendampingId !== "none" && (
+											<button
+												type="button"
+												onClick={() =>
+													setForm({ ...form, dosenPendampingId: "none" })
+												}
+												className="text-[11px] text-slate-400 hover:text-rose-600 transition-colors"
+											>
+												Hapus
+											</button>
+										)}
+								</div>
+								<Select
+									value={form.dosenPendampingId || "none"}
+									onValueChange={(v) =>
+										setForm({ ...form, dosenPendampingId: v || "none" })
+									}
+								>
+									<SelectTrigger className="w-full rounded-xl text-sm data-[size=default]:h-11 sm:data-[size=default]:h-10">
+										{form.dosenPendampingId &&
+										form.dosenPendampingId !== "none" ? (
+											(() => {
+												const selected = dosens.find(
+													(d) => d.id.toString() === form.dosenPendampingId,
+												);
+												return (
+													<span className="text-slate-900">
+														{selected?.fullName ||
+															`Dosen #${form.dosenPendampingId}`}
+													</span>
+												);
+											})()
+										) : (
+											<span className="text-slate-400">Tidak ada</span>
+										)}
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="none">
+											<span className="text-slate-500">Tidak ada</span>
+										</SelectItem>
+										{dosens
+											.filter((d) => d.id.toString() !== form.dosenId)
+											.map((d) => (
+												<SelectItem key={d.id} value={d.id.toString()}>
+													{d.fullName}
+												</SelectItem>
+											))}
+									</SelectContent>
+								</Select>
+							</div>
+							<div className="space-y-1.5">
+								<Label className="text-sm font-medium text-slate-700">
+									Catatan
+								</Label>
+								<Textarea
+									value={form.notes}
+									onChange={(e) => setForm({ ...form, notes: e.target.value })}
+									placeholder="Tambahkan catatan khusus untuk sesi perkuliahan ini jika ada..."
+									rows={2}
+									className="text-sm rounded-xl resize-none"
+								/>
+							</div>
+						</div>
+					</details>
 				</div>
 
-				<DialogFooter className="gap-2 pt-2 border-t border-slate-100">
+				<DialogFooter className="gap-2 border-t border-slate-100 pt-4">
 					<Button
 						variant="outline"
 						onClick={onClose}
 						disabled={isSaving}
-						className="rounded-xl text-xs"
+						className="h-11 rounded-xl text-sm sm:h-10"
 					>
 						Batal
 					</Button>
 					<Button
 						onClick={handleSave}
 						disabled={isSaving}
-						className="bg-[#0517B0] hover:bg-blue-900 text-white rounded-xl text-xs font-semibold"
+						className="h-11 rounded-xl bg-[#0517B0] text-sm font-semibold text-white hover:bg-[#0517B0]/90 sm:h-10"
 					>
 						{isSaving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-						Simpan Jadwal
+						Simpan jadwal
 					</Button>
 				</DialogFooter>
 			</DialogContent>

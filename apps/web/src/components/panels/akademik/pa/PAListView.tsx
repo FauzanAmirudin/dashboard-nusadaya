@@ -1,22 +1,11 @@
 "use client";
 
-import {
-	ChevronRight,
-	Download,
-	GraduationCap,
-	Loader2,
-	Search,
-	Sparkles,
-	UserCheck,
-	Users,
-	X,
-} from "lucide-react";
+import { Loader2, Search, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
 	Table,
@@ -27,6 +16,7 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import { API_URL, getToken } from "@/lib/eden";
+import { cn } from "@/lib/utils";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -35,16 +25,6 @@ interface PAUser {
 	fullName: string;
 	username: string;
 	studentCount: number;
-}
-
-function getInitials(name: string): string {
-	if (!name) return "PA";
-	const parts = name
-		.replace(/^(Drs\.|Dr\.|Prof\.|Ir\.|H\.|Hj\.)\s+/i, "")
-		.split(" ")
-		.filter(Boolean);
-	if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
-	return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -115,214 +95,144 @@ export function PAListView() {
 	const totalMahasiswa = pas.reduce((acc, p) => acc + p.studentCount, 0);
 
 	return (
-		<div className="space-y-6 max-w-7xl mx-auto pb-10">
-			{/* Header */}
-			<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-				<div className="space-y-1">
-					<div className="flex items-center gap-2">
-						<div className="w-2 h-5 rounded-full bg-[#0517B0]" />
-						<h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-							Manajemen Pembimbing Akademik
-						</h1>
-					</div>
-					<p className="text-xs sm:text-sm text-slate-500 pl-4">
-						Daftar Dosen Pembimbing Akademik & Distribusi Mahasiswa Bimbingan
+		<div className="space-y-6 pb-12">
+			<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+				<div className="min-w-0">
+					<h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
+						Manajemen Pembimbing Akademik
+					</h1>
+					<p className="mt-1 text-sm text-slate-500">
+						Dosen pembimbing akademik dan jumlah mahasiswa bimbingannya.
 					</p>
 				</div>
-
 				<Button
 					variant="outline"
-					size="sm"
 					onClick={handleExport}
 					disabled={filtered.length === 0 || isExporting}
-					className="h-8 text-xs gap-1.5 border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 shadow-2xs self-end sm:self-auto"
+					className="h-11 w-full shrink-0 gap-2 px-4 sm:h-9 sm:w-auto"
 				>
-					{isExporting ? (
-						<Loader2 className="w-3.5 h-3.5 animate-spin" />
-					) : (
-						<Download className="w-3.5 h-3.5 text-slate-500" />
+					{isExporting && (
+						<Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
 					)}
-					<span>Export Excel</span>
+					Export Excel
 				</Button>
-			</div>
+			</header>
 
-			{/* KPI Cards */}
-			<div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-				<Card className="bg-white border border-slate-200/90 shadow-2xs rounded-2xl">
-					<CardContent className="p-4 sm:p-5 flex items-center gap-4">
-						<div className="w-12 h-12 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center shrink-0">
-							<GraduationCap className="w-6 h-6 text-[#0517B0]" />
-						</div>
-						<div>
-							<p className="text-xs text-slate-500 font-medium uppercase tracking-wider">
-								Total Dosen PA
-							</p>
-							<p className="text-2xl font-bold text-slate-900 mt-0.5">
-								{pas.length}{" "}
-								<span className="text-xs font-normal text-slate-500">
-									Dosen
-								</span>
-							</p>
-						</div>
-					</CardContent>
-				</Card>
-
-				<Card className="bg-white border border-slate-200/90 shadow-2xs rounded-2xl">
-					<CardContent className="p-4 sm:p-5 flex items-center gap-4">
-						<div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center shrink-0">
-							<Users className="w-6 h-6 text-emerald-600" />
-						</div>
-						<div>
-							<p className="text-xs text-slate-500 font-medium uppercase tracking-wider">
-								Total Mahasiswa Terdistribusi
-							</p>
-							<p className="text-2xl font-bold text-slate-900 mt-0.5">
-								{totalMahasiswa}{" "}
-								<span className="text-xs font-normal text-slate-500">
-									Mahasiswa
-								</span>
-							</p>
-						</div>
-					</CardContent>
-				</Card>
-			</div>
-
-			{/* Table Card */}
-			<Card className="bg-white border border-slate-200/90 shadow-2xs rounded-2xl overflow-hidden">
-				<div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-white">
-					<div className="flex items-center gap-2">
-						<h2 className="text-sm sm:text-base font-bold text-slate-800">
-							Daftar Dosen PA
+			<section className="rounded-xl border border-slate-200 bg-white">
+				<div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+					<div className="min-w-0">
+						<h2 className="text-base font-semibold text-slate-900">
+							Daftar dosen PA
 						</h2>
-						<Badge
-							variant="secondary"
-							className="bg-slate-100 text-slate-700 text-xs font-semibold px-2 py-0.5 rounded-full"
-						>
-							{filtered.length} Dosen
-						</Badge>
+						<p className="mt-0.5 text-sm text-slate-500">
+							{filtered.length} dosen · {totalMahasiswa} mahasiswa terdistribusi
+						</p>
 					</div>
-
 					<div className="relative w-full sm:w-64">
-						<Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+						<Search
+							className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+							aria-hidden="true"
+						/>
 						<Input
-							placeholder="Cari nama atau username..."
+							type="search"
+							aria-label="Cari nama atau username"
+							placeholder="Cari nama atau username"
 							value={searchQuery}
 							onChange={(e) => setSearchQuery(e.target.value)}
-							className="pl-8.5 pr-8 h-9 text-xs bg-slate-50/70 border-slate-200 focus:bg-white focus:ring-2 focus:ring-[#0517B0]/20 transition-all"
+							className="h-11 pr-10 pl-9 text-sm sm:h-9"
 						/>
 						{searchQuery && (
 							<button
 								type="button"
+								aria-label="Hapus pencarian"
 								onClick={() => setSearchQuery("")}
-								className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded"
+								className="absolute top-1/2 right-1 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
 							>
-								<X className="w-3.5 h-3.5" />
+								<X className="h-4 w-4" aria-hidden="true" />
 							</button>
 						)}
 					</div>
 				</div>
 
-				<CardContent className="p-0">
-					{isLoading ? (
-						<div className="flex flex-col items-center justify-center py-20 gap-3 text-slate-400">
-							<Loader2 className="w-7 h-7 animate-spin text-[#0517B0]" />
-							<span className="text-xs font-medium text-slate-500">
-								Memuat data Dosen PA...
-							</span>
-						</div>
-					) : filtered.length === 0 ? (
-						<div className="text-center py-16 px-4">
-							<GraduationCap className="w-10 h-10 mx-auto mb-3 text-slate-300" />
-							<p className="text-sm font-semibold text-slate-700">
-								Tidak ada Dosen PA ditemukan
-							</p>
-							<p className="text-xs text-slate-400 mt-1">
-								{searchQuery
-									? "Coba ubah kata kunci pencarian."
-									: "Belum ada akun Dosen PA yang terdaftar."}
-							</p>
-						</div>
-					) : (
-						<div className="overflow-x-auto">
-							<Table>
-								<TableHeader>
-									<TableRow className="bg-slate-50/75 border-b border-slate-200/80">
-										<TableHead className="text-xs font-semibold text-slate-600 py-3.5 pl-6 min-w-[220px]">
-											Dosen Pembimbing
-										</TableHead>
-										<TableHead className="text-xs font-semibold text-slate-600 py-3.5 min-w-[140px]">
-											Username / Akun
-										</TableHead>
-										<TableHead className="text-xs font-semibold text-slate-600 py-3.5 text-center min-w-[160px]">
-											Mahasiswa Bimbingan
-										</TableHead>
-										<TableHead className="text-xs font-semibold text-slate-600 py-3.5 text-right pr-6 min-w-[130px]">
-											Aksi
-										</TableHead>
-									</TableRow>
-								</TableHeader>
-								<TableBody>
-									{filtered.map((pa) => {
-										const initials = getInitials(pa.fullName);
-										return (
-											<TableRow
-												key={pa.id}
-												onClick={() =>
-													router.push(`/dashboard/akademik/pa/${pa.id}`)
-												}
-												className="hover:bg-blue-50/30 transition-colors cursor-pointer group border-b border-slate-100"
+				{isLoading ? (
+					<div
+						className="flex items-center justify-center gap-2 border-t border-slate-100 px-4 py-12 text-sm text-slate-500"
+						role="status"
+					>
+						<Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+						Memuat dosen PA…
+					</div>
+				) : filtered.length === 0 ? (
+					<p className="border-t border-slate-100 px-4 py-12 text-center text-sm text-slate-500">
+						{searchQuery
+							? "Tidak ada dosen PA yang cocok. Coba ubah kata kunci."
+							: "Belum ada akun dosen PA yang terdaftar."}
+					</p>
+				) : (
+					<Table>
+						<TableHeader className="hidden bg-slate-50 md:table-header-group">
+							<TableRow className="hover:bg-transparent">
+								<TableHead className="px-4 text-xs font-semibold text-slate-600 sm:px-6">
+									Dosen
+								</TableHead>
+								<TableHead className="text-right text-xs font-semibold text-slate-600">
+									Mahasiswa bimbingan
+								</TableHead>
+								<TableHead className="px-4 sm:px-6">
+									<span className="sr-only">Aksi</span>
+								</TableHead>
+							</TableRow>
+						</TableHeader>
+						<TableBody>
+							{filtered.map((pa) => {
+								const href = `/dashboard/akademik/pa/${pa.id}`;
+								return (
+									<TableRow
+										key={pa.id}
+										onClick={() => router.push(href)}
+										className="cursor-pointer"
+									>
+										<TableCell className="max-w-0 px-4 py-3 whitespace-normal sm:px-6 md:max-w-none">
+											<p className="truncate text-sm font-semibold text-slate-900">
+												{pa.fullName}
+											</p>
+											<p className="mt-0.5 truncate text-xs text-slate-500">
+												@{pa.username}
+											</p>
+										</TableCell>
+										<TableCell
+											className={cn(
+												"py-3 text-right text-sm tabular-nums",
+												pa.studentCount === 0
+													? "text-slate-400"
+													: "font-medium text-slate-900",
+											)}
+										>
+											{pa.studentCount}
+											<span className="ml-1 font-normal text-slate-500 md:hidden">
+												mhs
+											</span>
+										</TableCell>
+										<TableCell className="w-px px-4 text-right sm:px-6">
+											<Link
+												href={href}
+												onClick={(e) => e.stopPropagation()}
+												aria-label={`Lihat bimbingan ${pa.fullName}`}
+												className={cn(
+													buttonVariants({ variant: "outline" }),
+													"h-11 px-4 sm:h-8",
+												)}
 											>
-												<TableCell className="py-3.5 pl-6">
-													<div className="flex items-center gap-3">
-														<div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0517B0] to-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-2xs">
-															{initials}
-														</div>
-														<div>
-															<div className="font-semibold text-slate-900 text-sm group-hover:text-[#0517B0] transition-colors leading-tight">
-																{pa.fullName}
-															</div>
-															<div className="text-xs text-slate-400 mt-0.5">
-																Dosen PA
-															</div>
-														</div>
-													</div>
-												</TableCell>
-
-												<TableCell className="py-3.5 text-slate-600 text-xs font-mono">
-													@{pa.username}
-												</TableCell>
-
-												<TableCell className="py-3.5 text-center">
-													<Badge
-														variant="secondary"
-														className="bg-blue-50 text-[#0517B0] border border-blue-200/80 text-xs font-semibold px-2.5 py-0.5 rounded-lg"
-													>
-														{pa.studentCount} Mahasiswa
-													</Badge>
-												</TableCell>
-
-												<TableCell className="py-3.5 text-right pr-6">
-													<Button
-														size="sm"
-														onClick={(e) => {
-															e.stopPropagation();
-															router.push(`/dashboard/akademik/pa/${pa.id}`);
-														}}
-														className="h-8 px-3 text-xs gap-1 font-semibold text-[#0517B0] bg-blue-50/80 hover:bg-[#0517B0] hover:text-white border border-blue-200/80 rounded-lg transition-all shadow-2xs group-hover:bg-[#0517B0] group-hover:text-white"
-													>
-														<span>Lihat Bimbingan</span>
-														<ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-													</Button>
-												</TableCell>
-											</TableRow>
-										);
-									})}
-								</TableBody>
-							</Table>
-						</div>
-					)}
-				</CardContent>
-			</Card>
+												Lihat
+											</Link>
+										</TableCell>
+									</TableRow>
+								);
+							})}
+						</TableBody>
+					</Table>
+				)}
+			</section>
 		</div>
 	);
 }

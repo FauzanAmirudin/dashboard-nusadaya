@@ -32,10 +32,6 @@ const AkademikPanel = dynamic(
 		import("@/components/panels/AkademikPanel").then((m) => m.AkademikPanel),
 	{ loading: () => <PanelSkeleton title="Akademik" /> },
 );
-const CatatanPanel = dynamic(
-	() => import("@/components/panels/CatatanPanel").then((m) => m.CatatanPanel),
-	{ loading: () => <PanelSkeleton title="Catatan Internal" /> },
-);
 const CrmPanel = dynamic(
 	() => import("@/components/panels/CrmPanel").then((m) => m.CrmPanel),
 	{ loading: () => <PanelSkeleton title="CRM" /> },
@@ -106,6 +102,7 @@ import { PeminatanBadge } from "@/components/ui/PeminatanBadge";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { useKeepScroll } from "@/hooks/useKeepScroll";
 import { useRealtime } from "@/hooks/useRealtime";
 import { useStudentDetail } from "@/hooks/useStudentsList";
 import { api } from "@/lib/eden";
@@ -223,19 +220,6 @@ const NAV_LINKS = [
 		roles: ["superadmin", "evaluator"],
 	},
 	{
-		id: "catatan",
-		label: "Catatan Internal",
-		roles: [
-			"superadmin",
-			"akademik",
-			"pa",
-			// PMB & Magang tidak memakai Catatan Internal (cukup panelnya sendiri)
-			"crm",
-			"finance",
-			"dosen",
-		],
-	},
-	{
 		id: "audit",
 		label: "Riwayat Audit",
 		roles: [
@@ -275,7 +259,6 @@ function normalizeTabId(raw: string | null | undefined): string | null {
 		lower === "evaluator"
 	)
 		return "final-decision";
-	if (lower === "catatan" || lower === "catatan-internal") return "catatan";
 	if (lower === "audit" || lower === "riwayat" || lower === "audit-trail")
 		return "audit";
 	return lower;
@@ -385,6 +368,7 @@ function StudentDetailContent() {
 	const [showDeleteDialog, setShowDeleteDialog] = useState(false);
 	const [showFullBiodata, setShowFullBiodata] = useState(false);
 	const [activeTab, setActiveTab] = useState(requestedTab || "");
+	useKeepScroll(activeTab);
 	const [mounted, setMounted] = useState(false);
 	const [updateTrigger, setUpdateTrigger] = useState(0);
 	const [crmProgress, setCrmProgress] = useState<{
@@ -784,11 +768,7 @@ function StudentDetailContent() {
 						};
 
 						const currentContext = requestedTab || rawTab || activeTab;
-						if (
-							currentContext &&
-							currentContext !== "catatan" &&
-							VALID_PANEL_DASHBOARDS[currentContext]
-						) {
+						if (currentContext && VALID_PANEL_DASHBOARDS[currentContext]) {
 							router.push(VALID_PANEL_DASHBOARDS[currentContext]);
 							return;
 						}
@@ -798,7 +778,7 @@ function StudentDetailContent() {
 							return;
 						}
 
-						// If context is catatan or unknown, route to the user's role primary dashboard
+						// If context is unknown, route to the user's role primary dashboard
 						if (user?.role) {
 							if (VALID_PANEL_DASHBOARDS[user.role]) {
 								router.push(VALID_PANEL_DASHBOARDS[user.role]);
@@ -1170,8 +1150,6 @@ function StudentDetailContent() {
 										onUpdate={refetchStudent}
 										userRole={user?.role || ""}
 									/>
-								) : currentLink.id === "catatan" ? (
-									<CatatanPanel studentId={s.id} />
 								) : currentLink.id === "audit" ? (
 									<AuditTrailTable studentId={s.id} />
 								) : (

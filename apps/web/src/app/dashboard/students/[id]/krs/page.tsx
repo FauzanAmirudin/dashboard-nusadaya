@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { KopSurat } from "@/components/common/KopSurat";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,6 +36,8 @@ function StudentKrsPrintContent() {
 		useState<number>(initialSemester);
 	const [isLoading, setIsLoading] = useState(true);
 	const [summaryData, setSummaryData] = useState<any>(null);
+	// AKD-093: isi KRS diambil dari data KRS (bukan KHS)
+	const [krsData, setKrsData] = useState<any>(null);
 
 	const fetchKrsData = useCallback(async () => {
 		setIsLoading(true);
@@ -56,6 +59,15 @@ function StudentKrsPrintContent() {
 			} else {
 				toast.error(json.message || "Gagal memuat data KRS");
 			}
+			const krsRes = await fetch(
+				`${API_URL}/krs/student/${studentId}?_t=${Date.now()}`,
+				{
+					headers: { Authorization: `Bearer ${getToken()}` },
+					cache: "no-store",
+				},
+			);
+			const krsJson = await krsRes.json().catch(() => null);
+			setKrsData(krsJson?.success ? krsJson.data : null);
 		} catch {
 			toast.error("Gagal terhubung ke server");
 		} finally {
@@ -118,8 +130,18 @@ function StudentKrsPrintContent() {
 		};
 	}, [studentId, selectedSemester, fetchKrsData]);
 
-	const grades = summaryData?.grades || [];
-	const totalSksTaken = summaryData?.totalSksTaken || 0;
+	const grades = (krsData?.courses || []).map((c: any) => ({
+		courseId: c.courseId,
+		name: c.name,
+		code: c.code,
+		sks: c.sks,
+		dosenName: c.dosenName,
+		isCustomEnrollment: c.source === "manual",
+	}));
+	const totalSksTaken = krsData?.totalSks || 0;
+	// AKD-094: cetak KRS hanya setelah disetujui PA (atau Final)
+	const krsStatus: string = krsData?.krsStatus || "draf";
+	const canPrintKrs = krsStatus === "disetujui_pa" || krsStatus === "final";
 
 	// Konversi angka semester ke angka Romawi
 	const toRoman = (num: number) => {
@@ -264,6 +286,12 @@ function StudentKrsPrintContent() {
 					<Button
 						size="sm"
 						onClick={() => window.print()}
+						disabled={!canPrintKrs}
+						title={
+							canPrintKrs
+								? undefined
+								: "KRS belum disetujui PA, belum bisa dicetak"
+						}
 						className="bg-[#0517B0] hover:bg-blue-800 text-white font-bold text-xs gap-1.5 h-8 shadow-xs"
 					>
 						<Printer className="w-3.5 h-3.5" />
@@ -271,6 +299,14 @@ function StudentKrsPrintContent() {
 					</Button>
 				</div>
 			</div>
+
+			{!isLoading && !canPrintKrs && (
+				<p className="max-w-4xl mx-auto rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800 print:hidden">
+					KRS periode ini berstatus{" "}
+					<strong>{krsStatus.replace("_", " ")}</strong>. Cetak KRS resmi
+					terbuka setelah disetujui PA.
+				</p>
+			)}
 
 			{/* Main Document Paper Sheet (Template Sesuai Gambar User) */}
 			{isLoading ? (
@@ -281,42 +317,8 @@ function StudentKrsPrintContent() {
 					</p>
 				</div>
 			) : (
-				<div className="printable-area max-w-4xl mx-auto bg-white p-6 sm:p-10 rounded-xl border border-slate-200 shadow-sm print:shadow-none print:border-none print:p-0 space-y-4 text-black">
-					{/* KOP Surat Lembaga Resmi */}
-					<div className="flex items-center justify-between pb-1 gap-4">
-						<div className="shrink-0">
-							<img
-								src="/logonusadaya.png"
-								alt="Logo Nusadaya Academy"
-								className="h-20 w-auto object-contain"
-							/>
-						</div>
-						<div className="text-center flex-1 space-y-0.5">
-							<h2 className="text-base sm:text-lg font-black uppercase text-black font-serif tracking-tight leading-snug">
-								LEMBAGA PENDIDIKAN VOKASI & PELATIHAN KERJA
-								<br />
-								<span className="text-lg sm:text-xl font-extrabold text-blue-950">
-									NUSADAYA ACADEMY
-								</span>
-							</h2>
-							<p className="text-[11px] font-semibold text-neutral-800 leading-tight">
-								SK. Izin Operasional Kemnaker / BAAK Terakreditasi Resmi
-							</p>
-							<p className="text-[10px] text-neutral-700 leading-tight">
-								Jalan Bypass Ngurah Rai No. 88, Denpasar, Bali • TELP: (0361)
-								894-8888
-							</p>
-							<p className="text-[10px] text-neutral-600 font-mono">
-								website : https://nusadaya.ac.id • e-mail :
-								akademik@nusadaya.ac.id
-							</p>
-						</div>
-						<div className="w-16 shrink-0 hidden sm:block" />
-					</div>
-
-					{/* Double-Line Separator Garis Kop Formal (Tebal di atas, tipis di bawah) */}
-					<div className="border-b-[2.5px] border-black mt-1 mb-[1.5px]" />
-					<div className="border-b-[0.75px] border-black mb-3" />
+				<div className="font-dokumen printable-area max-w-4xl mx-auto bg-white p-6 sm:p-10 rounded-xl border border-slate-200 shadow-sm print:shadow-none print:border-none print:p-0 space-y-4 text-black">
+					<KopSurat />
 
 					{/* Judul Dokumen */}
 					<div className="text-center py-1">
@@ -390,7 +392,7 @@ function StudentKrsPrintContent() {
 
 					{/* Tabel KRS Sesuai Format Gambar Template */}
 					<div className="overflow-hidden">
-						<table className="w-full text-[11px] border border-black border-collapse font-sans">
+						<table className="table-zebra w-full text-[11px] border border-black border-collapse font-sans">
 							<thead>
 								<tr className="border-b border-black text-center font-bold">
 									<th className="border-r border-black w-12 py-1.5 px-2">

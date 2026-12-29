@@ -34,15 +34,13 @@ export function checkPembiasaanEligible(groups: PembiasaanGroup[]): {
 type AttendanceAggregate = {
 	attendancePiketTotal?: number | null;
 	attendancePiketPresent?: number | null;
-	attendanceBarisTotal?: number | null;
-	attendanceBarisPresent?: number | null;
 	attendanceOdsTotal?: number | null;
 	attendanceOdsPresent?: number | null;
 	attendancePramagangTotal?: number | null;
 	attendancePramagangPresent?: number | null;
 };
 
-/** Empat jenis pembiasaan dari agregat presensi (`academic_data`) */
+/** Tiga jenis pembiasaan dari agregat presensi (`academic_data`). Baris Pagi sudah dihapus. */
 export function pembiasaanGroups(
 	acad: AttendanceAggregate | null | undefined,
 ): PembiasaanGroup[] {
@@ -51,11 +49,6 @@ export function pembiasaanGroups(
 			label: "Piket",
 			total: acad?.attendancePiketTotal ?? 0,
 			present: acad?.attendancePiketPresent ?? 0,
-		},
-		{
-			label: "Baris Pagi",
-			total: acad?.attendanceBarisTotal ?? 0,
-			present: acad?.attendanceBarisPresent ?? 0,
 		},
 		{
 			label: "ODS",

@@ -1,29 +1,7 @@
 "use client";
 
-import {
-	AlertTriangle,
-	Building2,
-	Calendar,
-	CheckCircle,
-	ChevronDown,
-	ChevronUp,
-	Clock,
-	FileText,
-	Globe,
-	GraduationCap,
-	HeartHandshake,
-	Loader2,
-	MessageCircle,
-	MessageSquare,
-	Plus,
-	Save,
-	Sparkles,
-	Trash2,
-	User,
-	Users,
-	X,
-} from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { ChevronDown, Loader2, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import {
 	DISCIPLINE_CATEGORIES,
@@ -39,9 +17,7 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -53,6 +29,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { API_URL, getToken } from "@/lib/eden";
+import { cn } from "@/lib/utils";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -122,127 +99,213 @@ function formatDate(dateStr: string): string {
 	}
 }
 
-const CONDITION_CONFIG: Record<
-	string,
-	{
-		label: string;
-		className: string;
-		dotClass: string;
-		icon: React.ElementType;
-	}
-> = {
-	Stabil: {
-		label: "Stabil",
-		className:
-			"bg-emerald-50 text-emerald-700 border-emerald-200/80 font-semibold",
-		dotClass: "bg-emerald-500",
-		icon: CheckCircle,
-	},
-	"Perlu Perhatian": {
-		label: "Perlu Perhatian",
-		className: "bg-amber-50 text-amber-800 border-amber-200/80 font-semibold",
-		dotClass: "bg-amber-500",
-		icon: AlertTriangle,
-	},
-	Kritis: {
-		label: "Kritis",
-		className: "bg-rose-50 text-rose-700 border-rose-200/80 font-semibold",
-		dotClass: "bg-rose-500",
-		icon: AlertTriangle,
-	},
-};
+// Satu-satunya penanda status: merah hanya untuk kondisi yang perlu tindakan.
+const ALERT_VALUES = new Set(["Kritis", "Tidak Lulus", "pelanggaran_berat"]);
+const toneClass = (value?: string | null) =>
+	value && ALERT_VALUES.has(value) ? "text-rose-600" : "text-slate-500";
 
-const RESULT_CONFIG: Record<string, { label: string; className: string }> = {
-	Lulus: {
-		label: "Lulus",
-		className:
-			"bg-emerald-50 text-emerald-700 border-emerald-200/80 font-semibold",
-	},
-	"Tidak Lulus": {
-		label: "Tidak Lulus",
-		className: "bg-rose-50 text-rose-700 border-rose-200/80 font-semibold",
-	},
-	Menunggu: {
-		label: "Menunggu",
-		className: "bg-amber-50 text-amber-800 border-amber-200/80 font-semibold",
-	},
-};
+const fieldClass = "h-11 bg-white text-sm sm:h-9";
+const labelClass = "text-xs font-medium text-slate-600";
+const primaryClass =
+	"h-11 gap-2 bg-[#0517B0] px-4 text-white hover:bg-[#0517B0]/90 sm:h-9";
 
-// ── Sub-component: Section Container ─────────────────────────────────────────
+// ── Shared presentational parts ──────────────────────────────────────────────
 
 function SectionCard({
 	title,
 	subtitle,
-	icon: Icon,
-	accentColor = "#0517B0",
 	count = 0,
 	children,
 	defaultOpen = true,
 }: {
 	title: string;
 	subtitle?: string;
-	icon: React.ElementType;
-	accentColor?: string;
 	count?: number;
 	children: React.ReactNode;
 	defaultOpen?: boolean;
 }) {
 	const [open, setOpen] = useState(defaultOpen);
+	const contentId = useId();
 
 	return (
-		<Card className="bg-white border border-slate-200/90 shadow-2xs rounded-2xl overflow-hidden transition-all">
+		<section className="rounded-xl border border-slate-200 bg-white">
 			<button
 				type="button"
+				aria-expanded={open}
+				aria-controls={contentId}
 				onClick={() => setOpen((o) => !o)}
-				className="w-full text-left p-4 sm:p-5 flex items-center justify-between hover:bg-slate-50/60 transition-colors border-b border-slate-100"
+				className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-4 py-4 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 focus-visible:ring-inset sm:px-6"
 			>
-				<div className="flex items-center gap-3">
-					<div
-						className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-2xs"
-						style={{
-							backgroundColor: `${accentColor}12`,
-							color: accentColor,
-						}}
-					>
-						<Icon className="w-5 h-5" />
-					</div>
-					<div>
-						<div className="flex items-center gap-2.5">
-							<h3 className="text-sm sm:text-base font-bold text-slate-800">
-								{title}
-							</h3>
-							{count > 0 && (
-								<Badge
-									variant="secondary"
-									className="text-[11px] font-bold px-2 py-0.5 rounded-full"
-									style={{
-										backgroundColor: `${accentColor}15`,
-										color: accentColor,
-									}}
-								>
-									{count} Catatan
-								</Badge>
-							)}
-						</div>
-						{subtitle && (
-							<p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
-						)}
-					</div>
-				</div>
-				<div className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors">
-					{open ? (
-						<ChevronUp className="w-4 h-4" />
-					) : (
-						<ChevronDown className="w-4 h-4" />
+				<span className="min-w-0">
+					<span className="block text-base font-semibold text-slate-900">
+						{title}
+					</span>
+					<span className="mt-0.5 block text-sm text-slate-500">
+						{count} catatan{subtitle && ` · ${subtitle}`}
+					</span>
+				</span>
+				<ChevronDown
+					aria-hidden="true"
+					className={cn(
+						"h-4 w-4 shrink-0 text-slate-400 transition-transform",
+						open && "rotate-180",
 					)}
-				</div>
+				/>
 			</button>
 			{open && (
-				<CardContent className="p-4 sm:p-6 bg-slate-50/30">
+				<div
+					id={contentId}
+					className="border-t border-slate-100 px-4 py-5 sm:px-6"
+				>
 					{children}
-				</CardContent>
+				</div>
 			)}
-		</Card>
+		</section>
+	);
+}
+
+function SubSectionHeader({
+	title,
+	count,
+	showAdd,
+	addLabel,
+	onAdd,
+}: {
+	title: string;
+	count: number;
+	showAdd: boolean;
+	addLabel: string;
+	onAdd: () => void;
+}) {
+	return (
+		<div className="flex items-center justify-between gap-3">
+			<h4 className="text-sm font-semibold text-slate-900">
+				{title}{" "}
+				<span className="font-normal text-slate-500 tabular-nums">
+					({count})
+				</span>
+			</h4>
+			{showAdd && (
+				<Button
+					variant="outline"
+					onClick={onAdd}
+					className="h-11 shrink-0 px-3 sm:h-8"
+				>
+					{addLabel}
+				</Button>
+			)}
+		</div>
+	);
+}
+
+function FormPanel({
+	title,
+	children,
+}: {
+	title: string;
+	children: React.ReactNode;
+}) {
+	return (
+		<div className="space-y-4 rounded-lg border border-slate-200 p-4">
+			<p className="text-sm font-medium text-slate-900">{title}</p>
+			{children}
+		</div>
+	);
+}
+
+function FormActions({
+	onCancel,
+	onSave,
+	saving,
+	disabled,
+	saveLabel,
+}: {
+	onCancel: () => void;
+	onSave: () => void;
+	saving: boolean;
+	disabled: boolean;
+	saveLabel: string;
+}) {
+	return (
+		<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+			<Button variant="outline" onClick={onCancel} className="h-11 px-4 sm:h-9">
+				Batal
+			</Button>
+			<Button onClick={onSave} disabled={disabled} className={primaryClass}>
+				{saving && (
+					<Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+				)}
+				{saveLabel}
+			</Button>
+		</div>
+	);
+}
+
+function DeleteButton({
+	label,
+	deleting,
+	onClick,
+}: {
+	label: string;
+	deleting: boolean;
+	onClick: () => void;
+}) {
+	return (
+		<Button
+			type="button"
+			variant="ghost"
+			size="icon"
+			onClick={onClick}
+			disabled={deleting}
+			aria-label={label}
+			title={label}
+			className="h-11 w-11 shrink-0 text-slate-400 hover:text-rose-600 sm:h-8 sm:w-8"
+		>
+			{deleting ? (
+				<Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+			) : (
+				<Trash2 className="h-4 w-4" aria-hidden="true" />
+			)}
+		</Button>
+	);
+}
+
+function LogList({
+	empty,
+	isEmpty,
+	children,
+	className,
+}: {
+	empty: string;
+	isEmpty: boolean;
+	children: React.ReactNode;
+	className?: string;
+}) {
+	if (isEmpty) {
+		return <p className="py-2 text-sm text-slate-500">{empty}</p>;
+	}
+	return (
+		<ul className={cn("divide-y divide-slate-100", className)}>{children}</ul>
+	);
+}
+
+function LogItem({
+	meta,
+	children,
+	action,
+}: {
+	meta: React.ReactNode;
+	children?: React.ReactNode;
+	action?: React.ReactNode;
+}) {
+	return (
+		<li className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
+			<div className="min-w-0 flex-1 space-y-1">
+				<p className="text-xs text-slate-500">{meta}</p>
+				{children}
+			</div>
+			{action}
+		</li>
 	);
 }
 
@@ -252,8 +315,6 @@ function CounselingSection({
 	studentId,
 	type,
 	title,
-	icon: Icon,
-	accentColor,
 	logs,
 	canEdit,
 	onRefresh,
@@ -261,8 +322,6 @@ function CounselingSection({
 	studentId: number;
 	type: "konseling" | "konseling_mental";
 	title: string;
-	icon: React.ElementType;
-	accentColor: string;
 	logs: CounselingLog[];
 	canEdit: boolean;
 	onRefresh: () => void;
@@ -275,6 +334,7 @@ function CounselingSection({
 	const [formNotes, setFormNotes] = useState("");
 	const [isSaving, setIsSaving] = useState(false);
 	const [deletingId, setDeletingId] = useState<number | null>(null);
+	const uid = useId();
 
 	const handleAdd = async () => {
 		if (!formNotes.trim()) {
@@ -332,196 +392,113 @@ function CounselingSection({
 	};
 
 	return (
-		<div className="space-y-4 bg-white p-4 sm:p-5 rounded-xl border border-slate-200/80 shadow-2xs">
-			{/* Section Header */}
-			<div className="flex items-center justify-between pb-2 border-b border-slate-100">
-				<div className="flex items-center gap-2">
-					<Icon className="w-4 h-4" style={{ color: accentColor }} />
-					<h4 className="text-xs sm:text-sm font-bold text-slate-800">
-						{title}
-					</h4>
-					<Badge
-						variant="secondary"
-						className="text-[10px] font-semibold px-2 py-0.2 rounded-full"
-						style={{
-							backgroundColor: `${accentColor}12`,
-							color: accentColor,
-						}}
-					>
-						{logs.length}
-					</Badge>
-				</div>
-				{canEdit && !showForm && (
-					<Button
-						size="sm"
-						variant="outline"
-						onClick={() => setShowForm(true)}
-						className="h-7 text-xs px-2.5 gap-1 border-slate-200 hover:bg-slate-50"
-					>
-						<Plus className="w-3.5 h-3.5" />
-						<span>Tambah Sesi</span>
-					</Button>
-				)}
-			</div>
+		<div className="space-y-4">
+			<SubSectionHeader
+				title={title}
+				count={logs.length}
+				showAdd={canEdit && !showForm}
+				addLabel="Tambah sesi"
+				onAdd={() => setShowForm(true)}
+			/>
 
-			{/* Add Form */}
 			{canEdit && showForm && (
-				<div
-					className="rounded-xl border p-4 space-y-3.5 animate-in fade-in-50 duration-150"
-					style={{
-						borderColor: `${accentColor}30`,
-						backgroundColor: `${accentColor}06`,
-					}}
-				>
-					<div className="flex items-center justify-between">
-						<p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-							<Sparkles
-								className="w-3.5 h-3.5"
-								style={{ color: accentColor }}
-							/>
-							Input Sesi Konseling Baru
-						</p>
-					</div>
-
-					<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-						<div className="space-y-1">
-							<Label className="text-xs font-medium text-slate-700">
-								Tanggal Konseling *
+				<FormPanel title="Sesi konseling baru">
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						<div className="space-y-1.5">
+							<Label htmlFor={`${uid}-date`} className={labelClass}>
+								Tanggal konseling *
 							</Label>
 							<Input
+								id={`${uid}-date`}
 								type="date"
 								value={formDate}
 								onChange={(e) => setFormDate(e.target.value)}
-								className="h-9 text-xs bg-white"
+								className={fieldClass}
 							/>
 						</div>
-						<div className="space-y-1">
-							<Label className="text-xs font-medium text-slate-700">
-								Kondisi Mahasiswa *
+						<div className="space-y-1.5">
+							<Label htmlFor={`${uid}-condition`} className={labelClass}>
+								Kondisi mahasiswa *
 							</Label>
 							<Select
 								value={formCondition}
 								onValueChange={(v) => setFormCondition(v ?? "Stabil")}
 							>
-								<SelectTrigger className="h-9 text-xs bg-white">
-									<SelectValue />
+								<SelectTrigger
+									id={`${uid}-condition`}
+									className={cn(fieldClass, "w-full")}
+								>
+									<SelectValue>{formCondition}</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value="Stabil">🟢 Stabil</SelectItem>
+									<SelectItem value="Stabil">Stabil</SelectItem>
 									<SelectItem value="Perlu Perhatian">
-										🟡 Perlu Perhatian
+										Perlu Perhatian
 									</SelectItem>
-									<SelectItem value="Kritis">🔴 Kritis</SelectItem>
+									<SelectItem value="Kritis">Kritis</SelectItem>
 								</SelectContent>
 							</Select>
 						</div>
 					</div>
 
-					<div className="space-y-1">
-						<Label className="text-xs font-medium text-slate-700">
-							Catatan Hasil Konseling *
+					<div className="space-y-1.5">
+						<Label htmlFor={`${uid}-notes`} className={labelClass}>
+							Catatan hasil konseling *
 						</Label>
 						<Textarea
-							placeholder="Tuliskan poin hasil konseling, arahan, dan komitmen mahasiswa..."
+							id={`${uid}-notes`}
+							placeholder="Poin hasil konseling, arahan, dan komitmen mahasiswa"
 							value={formNotes}
 							onChange={(e) => setFormNotes(e.target.value)}
 							rows={3}
-							className="resize-none text-xs bg-white"
+							className="resize-none bg-white text-sm"
 						/>
 					</div>
 
-					<div className="flex justify-end items-center gap-2 pt-1">
-						<Button
-							size="sm"
-							variant="outline"
-							onClick={() => {
-								setShowForm(false);
-								setFormNotes("");
-							}}
-							className="h-8 text-xs gap-1"
-						>
-							<X className="w-3.5 h-3.5" />
-							Batal
-						</Button>
-						<Button
-							size="sm"
-							onClick={handleAdd}
-							disabled={isSaving || !formNotes.trim()}
-							className="h-8 text-xs gap-1.5 text-white shadow-2xs font-semibold"
-							style={{ backgroundColor: accentColor }}
-						>
-							{isSaving ? (
-								<Loader2 className="w-3.5 h-3.5 animate-spin" />
-							) : (
-								<Save className="w-3.5 h-3.5" />
-							)}
-							Simpan Sesi
-						</Button>
-					</div>
-				</div>
+					<FormActions
+						onCancel={() => {
+							setShowForm(false);
+							setFormNotes("");
+						}}
+						onSave={handleAdd}
+						saving={isSaving}
+						disabled={isSaving || !formNotes.trim()}
+						saveLabel="Simpan sesi"
+					/>
+				</FormPanel>
 			)}
 
-			{/* Log List */}
-			{logs.length === 0 && !showForm ? (
-				<div className="text-center py-8 text-slate-400">
-					<MessageCircle className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-					<p className="text-xs font-medium text-slate-500">
-						Belum ada riwayat {title.toLowerCase()}
-					</p>
-				</div>
-			) : (
-				<div className="space-y-2.5">
-					{logs.map((log) => {
-						const cfg =
-							CONDITION_CONFIG[log.condition] ?? CONDITION_CONFIG.Stabil;
-						return (
-							<div
-								key={log.id}
-								className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/40 hover:bg-white hover:border-slate-300 hover:shadow-2xs transition-all duration-150 group"
-							>
-								<div className="flex items-start justify-between gap-2">
-									<div className="space-y-1.5 flex-1 min-w-0">
-										<div className="flex items-center gap-2 flex-wrap">
-											<span className="text-xs font-medium text-slate-500 flex items-center gap-1">
-												<Clock className="w-3 h-3 text-slate-400" />
-												{formatDate(log.date)}
-											</span>
-											<Badge
-												variant="outline"
-												className={`${cfg.className} text-[10px] px-2 py-0.5 rounded-md flex items-center gap-1`}
-											>
-												<span
-													className={`w-1.5 h-1.5 rounded-full ${cfg.dotClass}`}
-												/>
-												<span>{cfg.label}</span>
-											</Badge>
-										</div>
-										<p className="text-xs text-slate-700 leading-relaxed">
-											{log.notes}
-										</p>
-									</div>
-
-									{canEdit && (
-										<button
-											type="button"
-											onClick={() => handleDelete(log.id)}
-											disabled={deletingId === log.id}
-											className="shrink-0 p-1.5 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-rose-50 text-slate-300 hover:text-rose-600 transition-all disabled:opacity-50"
-											title="Hapus sesi"
-										>
-											{deletingId === log.id ? (
-												<Loader2 className="w-3.5 h-3.5 animate-spin" />
-											) : (
-												<Trash2 className="w-3.5 h-3.5" />
-											)}
-										</button>
-									)}
-								</div>
-							</div>
-						);
-					})}
-				</div>
-			)}
+			<LogList
+				isEmpty={logs.length === 0 && !showForm}
+				empty={`Belum ada ${title.toLowerCase()}.`}
+			>
+				{logs.map((log) => (
+					<LogItem
+						key={log.id}
+						meta={
+							<>
+								{formatDate(log.date)} ·{" "}
+								<span className={toneClass(log.condition)}>
+									{log.condition || "Stabil"}
+								</span>
+							</>
+						}
+						action={
+							canEdit && (
+								<DeleteButton
+									label="Hapus sesi"
+									deleting={deletingId === log.id}
+									onClick={() => handleDelete(log.id)}
+								/>
+							)
+						}
+					>
+						<p className="text-sm leading-relaxed whitespace-pre-wrap text-slate-800">
+							{log.notes}
+						</p>
+					</LogItem>
+				))}
+			</LogList>
 		</div>
 	);
 }
@@ -553,8 +530,7 @@ function TripartiteSection({
 	});
 	const [isSaving, setIsSaving] = useState(false);
 	const [deletingId, setDeletingId] = useState<number | null>(null);
-
-	const accentColor = filterType === "orang-tua" ? "#0517B0" : "#d97706";
+	const uid = useId();
 
 	const handleAdd = async () => {
 		if (!formData.summary.trim()) {
@@ -618,56 +594,22 @@ function TripartiteSection({
 	};
 
 	return (
-		<div className="space-y-4 bg-white p-4 sm:p-5 rounded-xl border border-slate-200/80 shadow-2xs">
-			<div className="flex items-center justify-between pb-2 border-b border-slate-100">
-				<div className="flex items-center gap-2">
-					<Users className="w-4 h-4" style={{ color: accentColor }} />
-					<h4 className="text-xs sm:text-sm font-bold text-slate-800">
-						{sectionLabel}
-					</h4>
-					<Badge
-						variant="secondary"
-						className="text-[10px] font-semibold px-2 py-0.2 rounded-full"
-						style={{
-							backgroundColor: `${accentColor}12`,
-							color: accentColor,
-						}}
-					>
-						{logs.length}
-					</Badge>
-				</div>
-				{canEdit && !showForm && (
-					<Button
-						size="sm"
-						variant="outline"
-						onClick={() => setShowForm(true)}
-						className="h-7 text-xs px-2.5 gap-1 border-slate-200 hover:bg-slate-50"
-					>
-						<Plus className="w-3.5 h-3.5" />
-						<span>Tambah Log</span>
-					</Button>
-				)}
-			</div>
+		<div className="space-y-4">
+			<SubSectionHeader
+				title={sectionLabel}
+				count={logs.length}
+				showAdd={canEdit && !showForm}
+				addLabel="Tambah log"
+				onAdd={() => setShowForm(true)}
+			/>
 
-			{/* Form */}
 			{canEdit && showForm && (
-				<div
-					className="rounded-xl border p-4 space-y-3.5 animate-in fade-in-50 duration-150"
-					style={{
-						borderColor: `${accentColor}30`,
-						backgroundColor: `${accentColor}06`,
-					}}
-				>
-					<p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-						<Sparkles className="w-3.5 h-3.5" style={{ color: accentColor }} />
-						Input Log Komunikasi Tripartit
-					</p>
-
-					<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+				<FormPanel title="Log komunikasi baru">
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						{filterType === "lapangan" && (
-							<div className="space-y-1 sm:col-span-2">
-								<Label className="text-xs font-medium text-slate-700">
-									Jenis Pihak Kontak *
+							<div className="space-y-1.5 sm:col-span-2">
+								<Label htmlFor={`${uid}-type`} className={labelClass}>
+									Jenis pihak kontak *
 								</Label>
 								<Select
 									value={formData.contactType}
@@ -678,8 +620,11 @@ function TripartiteSection({
 										}))
 									}
 								>
-									<SelectTrigger className="h-9 text-xs bg-white">
-										<SelectValue />
+									<SelectTrigger
+										id={`${uid}-type`}
+										className={cn(fieldClass, "w-full")}
+									>
+										<SelectValue>{formData.contactType}</SelectValue>
 									</SelectTrigger>
 									<SelectContent>
 										<SelectItem value="Mitra PJTKI">Mitra PJTKI</SelectItem>
@@ -690,12 +635,13 @@ function TripartiteSection({
 								</Select>
 							</div>
 						)}
-						<div className="space-y-1">
-							<Label className="text-xs font-medium text-slate-700">
-								Nama Kontak / Wali *
+						<div className="space-y-1.5">
+							<Label htmlFor={`${uid}-name`} className={labelClass}>
+								Nama kontak / wali *
 							</Label>
 							<Input
-								placeholder="Contoh: Bpk. Bambang..."
+								id={`${uid}-name`}
+								placeholder="Contoh: Bpk. Bambang"
 								value={formData.contactName}
 								onChange={(e) =>
 									setFormData((p) => ({
@@ -703,14 +649,15 @@ function TripartiteSection({
 										contactName: e.target.value,
 									}))
 								}
-								className="h-9 text-xs bg-white"
+								className={fieldClass}
 							/>
 						</div>
-						<div className="space-y-1">
-							<Label className="text-xs font-medium text-slate-700">
-								Tanggal Komunikasi *
+						<div className="space-y-1.5">
+							<Label htmlFor={`${uid}-date`} className={labelClass}>
+								Tanggal komunikasi *
 							</Label>
 							<Input
+								id={`${uid}-date`}
 								type="date"
 								value={formData.contactDate}
 								onChange={(e) =>
@@ -719,17 +666,18 @@ function TripartiteSection({
 										contactDate: e.target.value,
 									}))
 								}
-								className="h-9 text-xs bg-white"
+								className={fieldClass}
 							/>
 						</div>
 					</div>
 
-					<div className="space-y-1">
-						<Label className="text-xs font-medium text-slate-700">
-							Topik / Ringkasan Pembicaraan *
+					<div className="space-y-1.5">
+						<Label htmlFor={`${uid}-summary`} className={labelClass}>
+							Topik / ringkasan pembicaraan *
 						</Label>
 						<Textarea
-							placeholder="Ringkasan hasil komunikasi..."
+							id={`${uid}-summary`}
+							placeholder="Ringkasan hasil komunikasi"
 							value={formData.summary}
 							onChange={(e) =>
 								setFormData((p) => ({
@@ -738,16 +686,17 @@ function TripartiteSection({
 								}))
 							}
 							rows={3}
-							className="resize-none text-xs bg-white"
+							className="resize-none bg-white text-sm"
 						/>
 					</div>
 
-					<div className="space-y-1">
-						<Label className="text-xs font-medium text-slate-700">
-							Hasil / Kesepakatan (Opsional)
+					<div className="space-y-1.5">
+						<Label htmlFor={`${uid}-result`} className={labelClass}>
+							Hasil / kesepakatan (opsional)
 						</Label>
 						<Input
-							placeholder="Hasil atau tindak lanjut..."
+							id={`${uid}-result`}
+							placeholder="Hasil atau tindak lanjut"
 							value={formData.result}
 							onChange={(e) =>
 								setFormData((p) => ({
@@ -755,101 +704,60 @@ function TripartiteSection({
 									result: e.target.value,
 								}))
 							}
-							className="h-9 text-xs bg-white"
+							className={fieldClass}
 						/>
 					</div>
 
-					<div className="flex justify-end gap-2 pt-1">
-						<Button
-							size="sm"
-							variant="outline"
-							onClick={() => setShowForm(false)}
-							className="h-8 text-xs gap-1"
-						>
-							<X className="w-3.5 h-3.5" />
-							Batal
-						</Button>
-						<Button
-							size="sm"
-							onClick={handleAdd}
-							disabled={isSaving || !formData.summary.trim()}
-							className="h-8 text-xs gap-1.5 text-white shadow-2xs font-semibold"
-							style={{ backgroundColor: accentColor }}
-						>
-							{isSaving ? (
-								<Loader2 className="w-3.5 h-3.5 animate-spin" />
-							) : (
-								<Save className="w-3.5 h-3.5" />
-							)}
-							Simpan Log
-						</Button>
-					</div>
-				</div>
+					<FormActions
+						onCancel={() => setShowForm(false)}
+						onSave={handleAdd}
+						saving={isSaving}
+						disabled={isSaving || !formData.summary.trim()}
+						saveLabel="Simpan log"
+					/>
+				</FormPanel>
 			)}
 
-			{/* Logs */}
-			{logs.length === 0 && !showForm ? (
-				<div className="text-center py-8 text-slate-400">
-					<Users className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-					<p className="text-xs font-medium text-slate-500">
-						Belum ada log komunikasi {sectionLabel.toLowerCase()}
-					</p>
-				</div>
-			) : (
-				<div className="space-y-2.5">
-					{logs.map((log) => (
-						<div
-							key={log.id}
-							className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/40 hover:bg-white hover:border-slate-300 hover:shadow-2xs transition-all duration-150 group"
-						>
-							<div className="flex items-start justify-between gap-2">
-								<div className="space-y-1 flex-1 min-w-0">
-									<div className="flex flex-wrap items-center gap-2">
-										<Badge
-											variant="outline"
-											className="bg-white text-slate-700 border-slate-200 text-[10px] font-semibold"
-										>
-											{log.contactType}
-										</Badge>
-										{log.contactName && (
-											<span className="text-xs font-bold text-slate-800">
-												{log.contactName}
-											</span>
-										)}
-										<span className="text-xs text-slate-400 flex items-center gap-1">
-											<Clock className="w-3 h-3" />
-											{formatDate(log.contactDate)}
-										</span>
-									</div>
-									<p className="text-xs text-slate-700 leading-relaxed">
-										{log.summary}
-									</p>
-									{log.result && (
-										<div className="text-[11px] text-emerald-800 bg-emerald-50/70 border border-emerald-200/60 rounded-md p-1.5 font-medium">
-											<span className="font-bold">Hasil:</span> {log.result}
-										</div>
-									)}
-								</div>
-								{canEdit && (
-									<button
-										type="button"
-										onClick={() => handleDelete(log.id)}
-										disabled={deletingId === log.id}
-										className="shrink-0 p-1.5 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-rose-50 text-slate-300 hover:text-rose-600 transition-all disabled:opacity-50"
-										title="Hapus log"
-									>
-										{deletingId === log.id ? (
-											<Loader2 className="w-3.5 h-3.5 animate-spin" />
-										) : (
-											<Trash2 className="w-3.5 h-3.5" />
-										)}
-									</button>
+			<LogList
+				isEmpty={logs.length === 0 && !showForm}
+				empty={`Belum ada log ${sectionLabel.toLowerCase()}.`}
+			>
+				{logs.map((log) => (
+					<LogItem
+						key={log.id}
+						meta={
+							<>
+								{formatDate(log.contactDate)} · {log.contactType}
+								{log.contactName && (
+									<span className="font-medium text-slate-700">
+										{" "}
+										· {log.contactName}
+									</span>
 								)}
-							</div>
-						</div>
-					))}
-				</div>
-			)}
+							</>
+						}
+						action={
+							canEdit && (
+								<DeleteButton
+									label="Hapus log"
+									deleting={deletingId === log.id}
+									onClick={() => handleDelete(log.id)}
+								/>
+							)
+						}
+					>
+						<p className="text-sm leading-relaxed whitespace-pre-wrap text-slate-800">
+							{log.summary}
+						</p>
+						{log.result && (
+							<p className="text-sm text-slate-600">
+								<span className="font-medium text-slate-700">Hasil:</span>{" "}
+								{log.result}
+							</p>
+						)}
+					</LogItem>
+				))}
+			</LogList>
 		</div>
 	);
 }
@@ -877,6 +785,7 @@ function InterviewSection({
 	});
 	const [isSaving, setIsSaving] = useState(false);
 	const [deletingId, setDeletingId] = useState<number | null>(null);
+	const uid = useId();
 
 	const handleAdd = async () => {
 		if (!formData.companyName.trim()) {
@@ -938,47 +847,24 @@ function InterviewSection({
 	};
 
 	return (
-		<div className="space-y-4 bg-white p-4 sm:p-5 rounded-xl border border-slate-200/80 shadow-2xs">
-			<div className="flex items-center justify-between pb-2 border-b border-slate-100">
-				<div className="flex items-center gap-2">
-					<Building2 className="w-4 h-4 text-[#0517B0]" />
-					<h4 className="text-xs sm:text-sm font-bold text-slate-800">
-						Pendampingan Interview Magang
-					</h4>
-					<Badge
-						variant="secondary"
-						className="bg-blue-50 text-[#0517B0] text-[10px] font-semibold px-2 py-0.2 rounded-full"
-					>
-						{logs.length}
-					</Badge>
-				</div>
-				{canEdit && !showForm && (
-					<Button
-						size="sm"
-						variant="outline"
-						onClick={() => setShowForm(true)}
-						className="h-7 text-xs px-2.5 gap-1 border-slate-200 hover:bg-slate-50"
-					>
-						<Plus className="w-3.5 h-3.5" />
-						<span>Tambah Log Interview</span>
-					</Button>
-				)}
-			</div>
+		<div className="space-y-4">
+			<SubSectionHeader
+				title="Riwayat interview"
+				count={logs.length}
+				showAdd={canEdit && !showForm}
+				addLabel="Tambah interview"
+				onAdd={() => setShowForm(true)}
+			/>
 
-			{/* Form */}
 			{canEdit && showForm && (
-				<div className="rounded-xl border border-blue-200/80 bg-blue-50/30 p-4 space-y-3.5 animate-in fade-in-50 duration-150">
-					<p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-						<Sparkles className="w-3.5 h-3.5 text-[#0517B0]" />
-						Input Log Pendampingan Interview
-					</p>
-
-					<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-						<div className="space-y-1">
-							<Label className="text-xs font-medium text-slate-700">
-								Tanggal Interview *
+				<FormPanel title="Log interview baru">
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						<div className="space-y-1.5">
+							<Label htmlFor={`${uid}-date`} className={labelClass}>
+								Tanggal interview *
 							</Label>
 							<Input
+								id={`${uid}-date`}
 								type="date"
 								value={formData.interviewDate}
 								onChange={(e) =>
@@ -987,15 +873,16 @@ function InterviewSection({
 										interviewDate: e.target.value,
 									}))
 								}
-								className="h-9 text-xs bg-white"
+								className={fieldClass}
 							/>
 						</div>
-						<div className="space-y-1">
-							<Label className="text-xs font-medium text-slate-700">
-								Nama Perusahaan *
+						<div className="space-y-1.5">
+							<Label htmlFor={`${uid}-company`} className={labelClass}>
+								Nama perusahaan *
 							</Label>
 							<Input
-								placeholder="Contoh: Hilton Hotel..."
+								id={`${uid}-company`}
+								placeholder="Contoh: Hilton Hotel"
 								value={formData.companyName}
 								onChange={(e) =>
 									setFormData((p) => ({
@@ -1003,15 +890,16 @@ function InterviewSection({
 										companyName: e.target.value,
 									}))
 								}
-								className="h-9 text-xs bg-white"
+								className={fieldClass}
 							/>
 						</div>
-						<div className="space-y-1">
-							<Label className="text-xs font-medium text-slate-700">
-								Negara Tujuan (Opsional)
+						<div className="space-y-1.5">
+							<Label htmlFor={`${uid}-country`} className={labelClass}>
+								Negara tujuan (opsional)
 							</Label>
 							<Input
-								placeholder="Contoh: Jepang, Malaysia..."
+								id={`${uid}-country`}
+								placeholder="Contoh: Jepang, Malaysia"
 								value={formData.country}
 								onChange={(e) =>
 									setFormData((p) => ({
@@ -1019,12 +907,12 @@ function InterviewSection({
 										country: e.target.value,
 									}))
 								}
-								className="h-9 text-xs bg-white"
+								className={fieldClass}
 							/>
 						</div>
-						<div className="space-y-1">
-							<Label className="text-xs font-medium text-slate-700">
-								Hasil Interview *
+						<div className="space-y-1.5">
+							<Label htmlFor={`${uid}-result`} className={labelClass}>
+								Hasil interview *
 							</Label>
 							<Select
 								value={formData.result}
@@ -1032,126 +920,89 @@ function InterviewSection({
 									setFormData((p) => ({ ...p, result: v ?? "Menunggu" }))
 								}
 							>
-								<SelectTrigger className="h-9 text-xs bg-white">
-									<SelectValue />
+								<SelectTrigger
+									id={`${uid}-result`}
+									className={cn(fieldClass, "w-full")}
+								>
+									<SelectValue>{formData.result}</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value="Menunggu">🟡 Menunggu</SelectItem>
-									<SelectItem value="Lulus">🟢 Lulus</SelectItem>
-									<SelectItem value="Tidak Lulus">🔴 Tidak Lulus</SelectItem>
+									<SelectItem value="Menunggu">Menunggu</SelectItem>
+									<SelectItem value="Lulus">Lulus</SelectItem>
+									<SelectItem value="Tidak Lulus">Tidak Lulus</SelectItem>
 								</SelectContent>
 							</Select>
 						</div>
 					</div>
 
-					<div className="space-y-1">
-						<Label className="text-xs font-medium text-slate-700">
-							Catatan Pendampingan (Opsional)
+					<div className="space-y-1.5">
+						<Label htmlFor={`${uid}-notes`} className={labelClass}>
+							Catatan pendampingan (opsional)
 						</Label>
 						<Textarea
-							placeholder="Catatan evaluasi jalannya interview..."
+							id={`${uid}-notes`}
+							placeholder="Catatan evaluasi jalannya interview"
 							value={formData.notes}
 							onChange={(e) =>
 								setFormData((p) => ({ ...p, notes: e.target.value }))
 							}
 							rows={2}
-							className="resize-none text-xs bg-white"
+							className="resize-none bg-white text-sm"
 						/>
 					</div>
 
-					<div className="flex justify-end gap-2 pt-1">
-						<Button
-							size="sm"
-							variant="outline"
-							onClick={() => setShowForm(false)}
-							className="h-8 text-xs gap-1"
-						>
-							<X className="w-3.5 h-3.5" />
-							Batal
-						</Button>
-						<Button
-							size="sm"
-							onClick={handleAdd}
-							disabled={isSaving || !formData.companyName.trim()}
-							className="h-8 text-xs gap-1.5 text-white bg-[#0517B0] hover:bg-[#0517B0]/90 shadow-2xs font-semibold"
-						>
-							{isSaving ? (
-								<Loader2 className="w-3.5 h-3.5 animate-spin" />
-							) : (
-								<Save className="w-3.5 h-3.5" />
-							)}
-							Simpan Interview
-						</Button>
-					</div>
-				</div>
+					<FormActions
+						onCancel={() => setShowForm(false)}
+						onSave={handleAdd}
+						saving={isSaving}
+						disabled={isSaving || !formData.companyName.trim()}
+						saveLabel="Simpan interview"
+					/>
+				</FormPanel>
 			)}
 
-			{/* Logs */}
-			{logs.length === 0 && !showForm ? (
-				<div className="text-center py-8 text-slate-400">
-					<Building2 className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-					<p className="text-xs font-medium text-slate-500">
-						Belum ada riwayat pendampingan interview
-					</p>
-				</div>
-			) : (
-				<div className="space-y-2.5">
-					{logs.map((log) => {
-						const resCfg = RESULT_CONFIG[log.result] ?? RESULT_CONFIG.Menunggu;
-						return (
-							<div
-								key={log.id}
-								className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/40 hover:bg-white hover:border-slate-300 hover:shadow-2xs transition-all duration-150 group"
-							>
-								<div className="flex items-start justify-between gap-2">
-									<div className="space-y-1 flex-1 min-w-0">
-										<div className="flex flex-wrap items-center gap-2">
-											<span className="text-xs font-bold text-slate-900">
-												{log.companyName}
-											</span>
-											{log.country && (
-												<span className="text-xs text-slate-500 font-medium">
-													· {log.country}
-												</span>
-											)}
-											<span className="text-xs text-slate-400 flex items-center gap-1">
-												<Clock className="w-3 h-3" />
-												{formatDate(log.interviewDate)}
-											</span>
-											<Badge
-												variant="outline"
-												className={`${resCfg.className} text-[10px] px-2 py-0.5 rounded-md`}
-											>
-												{resCfg.label}
-											</Badge>
-										</div>
-										{log.notes && (
-											<p className="text-xs text-slate-600 leading-relaxed">
-												{log.notes}
-											</p>
-										)}
-									</div>
-									{canEdit && (
-										<button
-											type="button"
-											onClick={() => handleDelete(log.id)}
-											disabled={deletingId === log.id}
-											className="shrink-0 p-1.5 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-rose-50 text-slate-300 hover:text-rose-600 transition-all disabled:opacity-50"
-											title="Hapus log"
-										>
-											{deletingId === log.id ? (
-												<Loader2 className="w-3.5 h-3.5 animate-spin" />
-											) : (
-												<Trash2 className="w-3.5 h-3.5" />
-											)}
-										</button>
-									)}
-								</div>
-							</div>
-						);
-					})}
-				</div>
-			)}
+			<LogList
+				isEmpty={logs.length === 0 && !showForm}
+				empty="Belum ada riwayat pendampingan interview."
+			>
+				{logs.map((log) => (
+					<LogItem
+						key={log.id}
+						meta={
+							<>
+								{formatDate(log.interviewDate)} ·{" "}
+								<span className={toneClass(log.result)}>
+									{log.result || "Menunggu"}
+								</span>
+							</>
+						}
+						action={
+							canEdit && (
+								<DeleteButton
+									label="Hapus log"
+									deleting={deletingId === log.id}
+									onClick={() => handleDelete(log.id)}
+								/>
+							)
+						}
+					>
+						<p className="text-sm font-medium text-slate-900">
+							{log.companyName}
+							{log.country && (
+								<span className="font-normal text-slate-500">
+									{" "}
+									· {log.country}
+								</span>
+							)}
+						</p>
+						{log.notes && (
+							<p className="text-sm leading-relaxed whitespace-pre-wrap text-slate-600">
+								{log.notes}
+							</p>
+						)}
+					</LogItem>
+				))}
+			</LogList>
 		</div>
 	);
 }
@@ -1162,7 +1013,6 @@ function StudentNotesSection({
 	studentId,
 	noteType,
 	title,
-	accentColor,
 	notes,
 	canEdit,
 	onRefresh,
@@ -1170,7 +1020,6 @@ function StudentNotesSection({
 	studentId: number;
 	noteType: "kedisiplinan" | "internal";
 	title: string;
-	accentColor: string;
 	notes: StudentNote[];
 	canEdit: boolean;
 	onRefresh: () => void;
@@ -1185,6 +1034,7 @@ function StudentNotesSection({
 	const [deletingId, setDeletingId] = useState<number | null>(null);
 	const [showDeleteDialog, setShowDeleteDialog] = useState(false);
 	const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
+	const uid = useId();
 
 	const handleAdd = async () => {
 		if (!formContent.trim()) {
@@ -1249,235 +1099,152 @@ function StudentNotesSection({
 
 	return (
 		<>
-			<div className="space-y-4 bg-white p-4 sm:p-5 rounded-xl border border-slate-200/80 shadow-2xs">
-				<div className="flex items-center justify-between pb-2 border-b border-slate-100">
-					<div className="flex items-center gap-2">
-						<FileText className="w-4 h-4" style={{ color: accentColor }} />
-						<h4 className="text-xs sm:text-sm font-bold text-slate-800">
-							{title}
-						</h4>
-						<Badge
-							variant="secondary"
-							className="text-[10px] font-semibold px-2 py-0.2 rounded-full"
-							style={{
-								backgroundColor: `${accentColor}12`,
-								color: accentColor,
-							}}
-						>
-							{notes.length}
-						</Badge>
-					</div>
-					{canEdit && !showForm && (
-						<Button
-							size="sm"
-							variant="outline"
-							onClick={() => setShowForm(true)}
-							className="h-7 text-xs px-2.5 gap-1 border-slate-200 hover:bg-slate-50"
-						>
-							<Plus className="w-3.5 h-3.5" />
-							<span>Tambah Catatan</span>
-						</Button>
-					)}
-				</div>
+			<div className="space-y-4">
+				<SubSectionHeader
+					title={title}
+					count={notes.length}
+					showAdd={canEdit && !showForm}
+					addLabel="Tambah catatan"
+					onAdd={() => setShowForm(true)}
+				/>
 
-				{/* Form */}
 				{canEdit && showForm && (
-					<div
-						className="rounded-xl border p-4 space-y-3.5 animate-in fade-in-50 duration-150"
-						style={{
-							borderColor: `${accentColor}30`,
-							backgroundColor: `${accentColor}06`,
-						}}
-					>
-						<p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-							<Sparkles
-								className="w-3.5 h-3.5"
-								style={{ color: accentColor }}
-							/>
-							Input {title}
-						</p>
+					<FormPanel title={`${title} baru`}>
+						<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+							<div className="space-y-1.5">
+								<Label htmlFor={`${uid}-date`} className={labelClass}>
+									{noteType === "kedisiplinan"
+										? "Tanggal kejadian / catatan"
+										: "Tanggal catatan"}
+								</Label>
+								<Input
+									id={`${uid}-date`}
+									type="date"
+									value={formDate}
+									onChange={(e) => setFormDate(e.target.value)}
+									className={fieldClass}
+									required={noteType === "kedisiplinan"}
+								/>
+							</div>
 
-						{/* Fields: Tanggal & Kategori */}
-						{noteType === "kedisiplinan" ? (
-							<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+							{noteType === "kedisiplinan" && (
 								<div className="space-y-1.5">
-									<Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-										<Calendar className="w-3.5 h-3.5 text-slate-400" />
-										Tanggal Kejadian / Catatan
-									</Label>
-									<Input
-										type="date"
-										value={formDate}
-										onChange={(e) => setFormDate(e.target.value)}
-										className="h-9 text-xs bg-white border-slate-200"
-										required
-									/>
-								</div>
-
-								<div className="space-y-1.5">
-									<Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-										<AlertTriangle className="w-3.5 h-3.5 text-slate-400" />
-										Kategori / Tingkat Kedisiplinan
+									<Label htmlFor={`${uid}-category`} className={labelClass}>
+										Kategori kedisiplinan
 									</Label>
 									<Select
 										value={formCategory}
 										onValueChange={(val) => setFormCategory(val || "umum")}
 									>
-										<SelectTrigger className="h-9 text-xs bg-white border-slate-200">
-											<SelectValue placeholder="Pilih kategori" />
+										<SelectTrigger
+											id={`${uid}-category`}
+											className={cn(fieldClass, "w-full")}
+										>
+											<SelectValue placeholder="Pilih kategori">
+												{getDisciplineCategoryConfig(formCategory).label}
+											</SelectValue>
 										</SelectTrigger>
-										<SelectContent>
+										<SelectContent className="w-auto min-w-(--anchor-width)">
 											{Object.entries(DISCIPLINE_CATEGORIES).map(
 												([key, cfg]) => (
-													<SelectItem key={key} value={key} className="text-xs">
-														<span className="font-medium">{cfg.label}</span>
+													<SelectItem key={key} value={key}>
+														{cfg.label}
 													</SelectItem>
 												),
 											)}
 										</SelectContent>
 									</Select>
 								</div>
-							</div>
-						) : (
-							<div className="space-y-1.5">
-								<Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-									<Calendar className="w-3.5 h-3.5 text-slate-400" />
-									Tanggal Catatan
-								</Label>
-								<Input
-									type="date"
-									value={formDate}
-									onChange={(e) => setFormDate(e.target.value)}
-									className="h-9 text-xs bg-white border-slate-200 w-full sm:w-1/2"
-								/>
-							</div>
-						)}
+							)}
+						</div>
 
 						<div className="space-y-1.5">
-							<Label className="text-xs font-semibold text-slate-700 flex items-center justify-between">
-								<span>Isi {title}</span>
-								<span className="text-[10px] text-slate-400 font-normal">
+							<div className="flex items-baseline justify-between gap-2">
+								<Label htmlFor={`${uid}-content`} className={labelClass}>
+									Isi catatan
+								</Label>
+								<span className="text-xs text-slate-400 tabular-nums">
 									{formContent.length} karakter
 								</span>
-							</Label>
+							</div>
 							<Textarea
-								placeholder={`Tuliskan isi ${title.toLowerCase()}...`}
+								id={`${uid}-content`}
+								placeholder={`Tuliskan isi ${title.toLowerCase()}`}
 								value={formContent}
 								onChange={(e) => setFormContent(e.target.value)}
 								rows={3}
-								className="resize-none text-xs bg-white border-slate-200"
+								className="resize-none bg-white text-sm"
 								autoFocus
 							/>
 						</div>
 
-						<div className="flex justify-end items-center gap-2 pt-1">
-							<Button
-								size="sm"
-								variant="outline"
-								onClick={() => {
-									setShowForm(false);
-									setFormContent("");
-								}}
-								className="h-8 text-xs gap-1"
-							>
-								<X className="w-3.5 h-3.5" />
-								Batal
-							</Button>
-							<Button
-								size="sm"
-								onClick={handleAdd}
-								disabled={isSaving || !formContent.trim()}
-								className="h-8 text-xs gap-1.5 text-white shadow-2xs font-semibold"
-								style={{ backgroundColor: accentColor }}
-							>
-								{isSaving ? (
-									<Loader2 className="w-3.5 h-3.5 animate-spin" />
-								) : (
-									<Save className="w-3.5 h-3.5" />
-								)}
-								Simpan Catatan
-							</Button>
-						</div>
-					</div>
+						<FormActions
+							onCancel={() => {
+								setShowForm(false);
+								setFormContent("");
+							}}
+							onSave={handleAdd}
+							saving={isSaving}
+							disabled={isSaving || !formContent.trim()}
+							saveLabel="Simpan catatan"
+						/>
+					</FormPanel>
 				)}
 
-				{/* List */}
-				{notes.length === 0 && !showForm ? (
-					<div className="text-center py-8 text-slate-400">
-						<FileText className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-						<p className="text-xs font-medium text-slate-500">
-							Belum ada {title.toLowerCase()}
-						</p>
-					</div>
-				) : (
-					<div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
-						{notes.map((note) => {
-							const catConfig =
-								noteType === "kedisiplinan"
-									? getDisciplineCategoryConfig(note.category)
-									: null;
-							return (
-								<div
-									key={note.id}
-									className="group relative p-3.5 pl-4 rounded-xl border border-slate-200/80 bg-slate-50/40 hover:bg-white hover:border-slate-300 hover:shadow-2xs transition-all duration-150"
-								>
-									<div className="flex items-start justify-between gap-2">
-										<div className="space-y-1 flex-1 min-w-0">
-											{catConfig && (
-												<div className="flex items-center flex-wrap gap-2 mb-1">
-													<span
-														className={`inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-md border ${catConfig.badgeClass}`}
-													>
-														{catConfig.label}
-													</span>
-													{note.createdByUser?.fullName && (
-														<span className="text-[10px] text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
-															Oleh: {note.createdByUser.fullName}
-														</span>
-													)}
-												</div>
-											)}
-											<p className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
-												{note.content}
-											</p>
-											<div className="text-[10px] text-slate-400 flex items-center gap-2 pt-0.5">
-												<span className="flex items-center gap-1">
-													<Clock className="w-3 h-3" />
-													{formatDate(note.date || note.createdAt)}
+				<LogList
+					isEmpty={notes.length === 0 && !showForm}
+					empty={`Belum ada ${title.toLowerCase()}.`}
+					className="max-h-[460px] overflow-y-auto pr-1"
+				>
+					{notes.map((note) => {
+						const catConfig =
+							noteType === "kedisiplinan"
+								? getDisciplineCategoryConfig(note.category)
+								: null;
+						return (
+							<LogItem
+								key={note.id}
+								meta={
+									<>
+										{formatDate(note.date || note.createdAt)}
+										{catConfig && (
+											<>
+												{" · "}
+												<span className={toneClass(note.category)}>
+													{catConfig.label}
 												</span>
-												{!catConfig && note.createdByUser?.fullName && (
-													<span className="text-slate-400">
-														• Oleh: {note.createdByUser.fullName}
-													</span>
-												)}
-											</div>
-										</div>
-										{canEdit && (
-											<button
-												type="button"
-												onClick={() => {
-													setPendingDeleteId(note.id);
-													setShowDeleteDialog(true);
-												}}
-												disabled={deletingId === note.id}
-												className="shrink-0 p-1.5 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-rose-50 text-slate-300 hover:text-rose-600 transition-all disabled:opacity-50"
-												title="Hapus catatan"
-											>
-												<Trash2 className="w-3.5 h-3.5" />
-											</button>
+											</>
 										)}
-									</div>
-								</div>
-							);
-						})}
-					</div>
-				)}
+										{note.createdByUser?.fullName &&
+											` · ${note.createdByUser.fullName}`}
+									</>
+								}
+								action={
+									canEdit && (
+										<DeleteButton
+											label="Hapus catatan"
+											deleting={deletingId === note.id}
+											onClick={() => {
+												setPendingDeleteId(note.id);
+												setShowDeleteDialog(true);
+											}}
+										/>
+									)
+								}
+							>
+								<p className="text-sm leading-relaxed whitespace-pre-wrap text-slate-800">
+									{note.content}
+								</p>
+							</LogItem>
+						);
+					})}
+				</LogList>
 			</div>
 
 			<AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle>Hapus Catatan?</AlertDialogTitle>
+						<AlertDialogTitle>Hapus catatan?</AlertDialogTitle>
 						<AlertDialogDescription>
 							Catatan ini akan dihapus permanen dan tidak dapat dipulihkan.
 						</AlertDialogDescription>
@@ -1487,10 +1254,13 @@ function StudentNotesSection({
 						<AlertDialogAction
 							onClick={handleDelete}
 							disabled={!!deletingId}
-							className="bg-rose-600 hover:bg-rose-700 text-white"
+							className="bg-rose-600 text-white hover:bg-rose-700"
 						>
 							{deletingId && (
-								<Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+								<Loader2
+									className="mr-1.5 h-4 w-4 animate-spin"
+									aria-hidden="true"
+								/>
 							)}
 							Hapus
 						</AlertDialogAction>
@@ -1535,11 +1305,12 @@ export function TabKonseling({ studentId, canEdit }: Props) {
 
 	if (isLoading) {
 		return (
-			<div className="flex flex-col items-center justify-center py-20 gap-3 text-slate-400">
-				<Loader2 className="w-7 h-7 animate-spin text-[#0517B0]" />
-				<span className="text-xs font-medium text-slate-500">
-					Memuat data konseling & catatan...
-				</span>
+			<div
+				className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500"
+				role="status"
+			>
+				<Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+				Memuat konseling dan catatan…
 			</div>
 		);
 	}
@@ -1567,22 +1338,17 @@ export function TabKonseling({ studentId, canEdit }: Props) {
 
 	return (
 		<div className="space-y-6">
-			{/* 1. Konseling Section */}
 			<SectionCard
-				title="Konseling & Bimbingan Psikologis"
-				subtitle="Catatan sesi konseling berkala dan pemantauan kondisi mental mahasiswa"
-				icon={MessageCircle}
-				accentColor="#0517B0"
+				title="Konseling"
+				subtitle="akademik dan kesiapan mental"
 				count={konselingLogs.length + konselingMentalLogs.length}
 				defaultOpen
 			>
-				<div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+				<div className="divide-y divide-slate-100 *:py-6 *:first:pt-0 *:last:pb-0">
 					<CounselingSection
 						studentId={studentId}
 						type="konseling"
-						title="Sesi Konseling Akademik & Perkembangan"
-						icon={MessageCircle}
-						accentColor="#0517B0"
+						title="Konseling akademik"
 						logs={konselingLogs}
 						canEdit={canEdit}
 						onRefresh={fetchData}
@@ -1590,9 +1356,7 @@ export function TabKonseling({ studentId, canEdit }: Props) {
 					<CounselingSection
 						studentId={studentId}
 						type="konseling_mental"
-						title="Konseling Kesiapan Mental & Emosional"
-						icon={HeartHandshake}
-						accentColor="#7c3aed"
+						title="Kesiapan mental"
 						logs={konselingMentalLogs}
 						canEdit={canEdit}
 						onRefresh={fetchData}
@@ -1600,19 +1364,16 @@ export function TabKonseling({ studentId, canEdit }: Props) {
 				</div>
 			</SectionCard>
 
-			{/* 2. Konseling Tripartit Section */}
 			<SectionCard
-				title="Komunikasi & Konseling Tripartit"
-				subtitle="Koordinasi intensif antara kampus, orang tua/wali, dan koordinator lapangan"
-				icon={Users}
-				accentColor="#7c3aed"
+				title="Komunikasi tripartit"
+				subtitle="orang tua dan pihak lapangan"
 				count={tripartiteOrangTua.length + tripartiteLapangan.length}
 				defaultOpen
 			>
-				<div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+				<div className="divide-y divide-slate-100 *:py-6 *:first:pt-0 *:last:pb-0">
 					<TripartiteSection
 						studentId={studentId}
-						sectionLabel="Komunikasi Orang Tua / Wali"
+						sectionLabel="Orang tua / wali"
 						filterType="orang-tua"
 						logs={tripartiteOrangTua}
 						canEdit={canEdit}
@@ -1620,7 +1381,7 @@ export function TabKonseling({ studentId, canEdit }: Props) {
 					/>
 					<TripartiteSection
 						studentId={studentId}
-						sectionLabel="Koordinasi Pihak Lapangan / Mitra"
+						sectionLabel="Pihak lapangan / mitra"
 						filterType="lapangan"
 						logs={tripartiteLapangan}
 						canEdit={canEdit}
@@ -1629,12 +1390,8 @@ export function TabKonseling({ studentId, canEdit }: Props) {
 				</div>
 			</SectionCard>
 
-			{/* 3. Log Pendampingan Interview Section */}
 			<SectionCard
-				title="Pendampingan Interview Magang Luar Negeri"
-				subtitle="Riwayat wawancara kerja, proses seleksi mitra luar negeri, dan hasil pendampingan"
-				icon={Building2}
-				accentColor="#0517B0"
+				title="Pendampingan interview magang"
 				count={paData.interviewLogs.length}
 				defaultOpen
 			>
@@ -1646,21 +1403,16 @@ export function TabKonseling({ studentId, canEdit }: Props) {
 				/>
 			</SectionCard>
 
-			{/* 4. Catatan Kedisiplinan & Internal */}
 			<SectionCard
-				title="Catatan Kedisiplinan & Evaluasi Khusus"
-				subtitle="Catatan perilaku kedisiplinan dan catatan internal tim pembimbing"
-				icon={FileText}
-				accentColor="#d97706"
+				title="Kedisiplinan dan evaluasi"
 				count={kedisiplinanNotes.length + internalNotes.length}
 				defaultOpen
 			>
-				<div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+				<div className="divide-y divide-slate-100 *:py-6 *:first:pt-0 *:last:pb-0">
 					<StudentNotesSection
 						studentId={studentId}
 						noteType="kedisiplinan"
-						title="Catatan Kedisiplinan Mahasiswa"
-						accentColor="#d97706"
+						title="Catatan kedisiplinan"
 						notes={kedisiplinanNotes}
 						canEdit={canEdit}
 						onRefresh={fetchData}
@@ -1668,8 +1420,7 @@ export function TabKonseling({ studentId, canEdit }: Props) {
 					<StudentNotesSection
 						studentId={studentId}
 						noteType="internal"
-						title="Catatan Evaluasi Internal"
-						accentColor="#475569"
+						title="Catatan evaluasi internal"
 						notes={internalNotes}
 						canEdit={canEdit}
 						onRefresh={fetchData}

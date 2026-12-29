@@ -28,7 +28,8 @@ import { api } from "@/lib/eden";
 import { useAuthStore } from "@/store";
 import { AvatarPersonFallback } from "../ui/AvatarPersonFallback";
 import { Avatar, AvatarImage } from "../ui/avatar";
-import { Button } from "../ui/button";
+import { MahasiswaDesktopNav } from "./MahasiswaNav";
+import { NotifikasiBell } from "./NotifikasiBell";
 
 export function MahasiswaHeader() {
 	const { user, logout } = useAuthStore();
@@ -50,6 +51,9 @@ export function MahasiswaHeader() {
 			}
 		};
 		fetchMe();
+		window.addEventListener("mahasiswa:foto-diperbarui", fetchMe);
+		return () =>
+			window.removeEventListener("mahasiswa:foto-diperbarui", fetchMe);
 	}, [user]);
 
 	const handleLogout = async () => {
@@ -70,12 +74,13 @@ export function MahasiswaHeader() {
 
 	return (
 		<>
-			<header className="sticky top-0 z-40 w-full bg-white border-b border-slate-200 shadow-sm">
-				<div className="container mx-auto px-4 h-16 flex items-center justify-between">
-					<div className="flex items-center gap-8">
+			{/* Ponsel & tablet: kartu mengambang; desktop (lg): bar penuh */}
+			<header className="sticky top-0 z-40 w-full px-3 pt-3 sm:px-6 lg:border-b lg:border-slate-200 lg:bg-white lg:px-0 lg:pt-0 print:hidden">
+				<div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 rounded-full border border-slate-200 bg-white pl-4 pr-2 shadow-sm lg:h-16 lg:rounded-none lg:border-0 lg:px-6 lg:shadow-none">
+					<div className="flex items-center gap-6 min-w-0">
 						<Link
 							href="/mahasiswa/dashboard"
-							className="flex items-center gap-2"
+							className="flex min-h-11 items-center gap-2"
 						>
 							<Image
 								src="/icon.svg"
@@ -83,17 +88,22 @@ export function MahasiswaHeader() {
 								width={32}
 								height={32}
 							/>
-							<span className="font-bold text-slate-800 hidden sm:inline-block">
+							<span className="hidden whitespace-nowrap font-bold text-slate-800 lg:inline-block">
 								OneData Nusadaya
 							</span>
 						</Link>
+						<MahasiswaDesktopNav />
 					</div>
 
-					<div className="flex items-center gap-4">
+					<div className="flex items-center gap-2">
+						<NotifikasiBell />
 						{studentData && (
 							<DropdownMenu>
-								<DropdownMenuTrigger className="flex items-center gap-3 mr-2 outline-none hover:bg-slate-50 p-1.5 rounded-lg transition-colors">
-									<div className="hidden sm:block text-right">
+								<DropdownMenuTrigger
+									aria-label="Menu akun"
+									className="flex min-h-11 items-center gap-3 rounded-lg p-1.5 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-[#0517B0]/30"
+								>
+									<div className="hidden lg:block text-right">
 										<p className="text-sm font-semibold text-slate-800 leading-tight">
 											{studentData.name}
 										</p>
@@ -124,7 +134,7 @@ export function MahasiswaHeader() {
 									</DropdownMenuItem>
 									<DropdownMenuSeparator />
 									<DropdownMenuItem
-										className="text-rose-600 focus:text-rose-700 cursor-pointer"
+										className="text-st-bermasalah-solid focus:text-st-bermasalah-fg cursor-pointer"
 										onClick={() => setShowLogoutDialog(true)}
 									>
 										<LogOut className="w-4 h-4 mr-2" />
@@ -155,7 +165,7 @@ export function MahasiswaHeader() {
 								handleLogout();
 							}}
 							disabled={isLoggingOut}
-							className="bg-rose-600 hover:bg-rose-700 text-white"
+							className="bg-st-bermasalah-solid hover:bg-st-bermasalah-solid/90 text-white"
 						>
 							{isLoggingOut ? "Keluar..." : "Ya, Keluar"}
 						</AlertDialogAction>

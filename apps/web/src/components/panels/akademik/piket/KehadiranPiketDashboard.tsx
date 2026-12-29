@@ -1,51 +1,26 @@
 "use client";
 
 import {
-	AlertCircle,
 	ArrowLeft,
 	ArrowRight,
-	Calendar as CalendarIcon,
-	Check,
-	CheckCircle2,
-	ClipboardCheck,
-	Clock,
-	Edit,
-	Eye,
-	HelpCircle,
 	Loader2,
-	MapPin,
 	MessageCircle,
 	RefreshCw,
-	Save,
 	Search,
-	Sparkles,
-	Trash2,
-	Users,
-	X,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/ui/card";
 import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
-	DialogFooter,
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
 import {
 	Select,
 	SelectContent,
@@ -62,14 +37,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import { Textarea } from "@/components/ui/textarea";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { API_URL, api, getToken } from "@/lib/eden";
+import { API_URL, getToken } from "@/lib/eden";
 import { cn } from "@/lib/utils";
 import { hasRole, useAuthStore } from "@/store";
 
@@ -104,7 +72,13 @@ function formatDateIndo(dateStr: string): string {
 	}
 }
 
-type AttendanceStatus = "hadir" | "izin" | "sakit" | "alpha" | null;
+type AttendanceStatus =
+	| "hadir"
+	| "terlambat"
+	| "izin"
+	| "sakit"
+	| "alpha"
+	| null;
 
 interface MemberItem {
 	studentId: number;
@@ -415,7 +389,7 @@ export function KehadiranPiketDashboard({
 	const handleMemberStatusChange = (
 		scheduleId: number,
 		studentId: number,
-		newStatus: "hadir" | "izin" | "sakit" | "alpha",
+		newStatus: "hadir" | "terlambat" | "izin" | "sakit" | "alpha",
 	) => {
 		setGroupDrafts((prev) => {
 			const current = prev[scheduleId];
@@ -508,7 +482,12 @@ export function KehadiranPiketDashboard({
 				.filter((m) => m.status !== null)
 				.map((m) => ({
 					studentId: m.studentId,
-					status: m.status as "hadir" | "izin" | "sakit" | "alpha",
+					status: m.status as
+						| "hadir"
+						| "terlambat"
+						| "izin"
+						| "sakit"
+						| "alpha",
 					notes: m.notes || undefined,
 				}));
 
@@ -570,1161 +549,749 @@ export function KehadiranPiketDashboard({
 		return studentSummaryData.slice(start, start + studentPageSize);
 	}, [studentSummaryData, studentPage]);
 
+	const LOW_RATE = 70;
+	const rateClass = (rate: number) =>
+		rate < LOW_RATE ? "text-rose-600" : "text-slate-900";
+	const controlClass = "h-11 w-full bg-white text-sm sm:h-9";
+	const headClass = "text-xs font-semibold text-slate-600";
+	const scheduleLink = (
+		<Link
+			href="/dashboard/penjadwalan"
+			className={cn(
+				buttonVariants({ variant: "outline" }),
+				"h-11 w-full shrink-0 px-4 sm:h-9 sm:w-auto",
+			)}
+		>
+			Atur jadwal piket
+		</Link>
+	);
+	const subTabs = [
+		{ key: "board", label: "Presensi harian" },
+		{ key: "history", label: "Riwayat" },
+		{ key: "students", label: "Kepatuhan" },
+	] as const;
+	const statusFilters = [
+		{ key: "all", label: "Semua" },
+		{ key: "aman", label: "Aman (≥85%)" },
+		{ key: "perhatian", label: "Perlu perhatian" },
+		{ key: "tidak_aman", label: "Tidak aman (<70%)" },
+	];
+	const segmentClass = (active: boolean) =>
+		cn(
+			"min-h-11 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 sm:min-h-8",
+			active
+				? "bg-white text-slate-900 shadow-xs"
+				: "text-slate-600 hover:text-slate-900",
+		);
+	const cohortSelect = (
+		id: string,
+		value: string,
+		onChange: (v: string) => void,
+	) => (
+		<Select value={value} onValueChange={(val) => onChange(val || "all")}>
+			<SelectTrigger
+				id={id}
+				aria-label="Filter angkatan"
+				className={cn(controlClass, "sm:w-auto sm:min-w-40")}
+			>
+				<SelectValue placeholder="Angkatan">
+					{value === "all" ? "Semua Angkatan" : `Angkatan ${value}`}
+				</SelectValue>
+			</SelectTrigger>
+			<SelectContent className="w-auto min-w-(--anchor-width)">
+				<SelectItem value="all">Semua Angkatan</SelectItem>
+				{cohortYears.map((year) => (
+					<SelectItem key={year} value={year.toString()}>
+						Angkatan {year}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
+	);
+	const searchBox = (
+		value: string,
+		onChange: (v: string) => void,
+		label: string,
+	) => (
+		<div className="relative w-full sm:w-64">
+			<Search
+				className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+				aria-hidden="true"
+			/>
+			<Input
+				type="search"
+				aria-label={label}
+				placeholder={label}
+				value={value}
+				onChange={(e) => onChange(e.target.value)}
+				className="h-11 pl-9 text-sm sm:h-9"
+			/>
+		</div>
+	);
+	const refreshButton = (onClick: () => void, loading: boolean) => (
+		<Button
+			variant="outline"
+			size="icon"
+			onClick={onClick}
+			aria-label="Muat ulang"
+			className="h-11 w-11 shrink-0 sm:h-9 sm:w-9"
+		>
+			<RefreshCw
+				className={cn("h-4 w-4", loading && "animate-spin")}
+				aria-hidden="true"
+			/>
+		</Button>
+	);
+	const loadingState = (text: string) => (
+		<div
+			className="flex items-center justify-center gap-2 px-4 py-12 text-sm text-slate-500"
+			role="status"
+		>
+			<Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+			{text}
+		</div>
+	);
+
 	return (
 		<div className="space-y-6 pb-12">
-			{/* Top Executive Header */}
-			{!hidePageHeader ? (
-				<div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-					<div>
-						<div className="flex items-center gap-3">
-							<div className="p-2.5 bg-blue-50 text-[#0517B0] rounded-lg border border-blue-100">
-								<Sparkles className="w-6 h-6" />
-							</div>
-							<div>
-								<h1 className="text-2xl font-bold text-slate-900">
-									Manajemen Kehadiran Piket
-								</h1>
-								<p className="text-slate-500 text-xs sm:text-sm mt-0.5">
-									Pengelolaan presensi harian kelompok piket kampus, monitoring
-									kepatuhan kebersihan, dan rekapitulasi kehadiran mahasiswa.
-								</p>
-							</div>
-						</div>
+			{!hidePageHeader && (
+				<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+					<div className="min-w-0">
+						<h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
+							Kehadiran Piket
+						</h1>
+						<p className="mt-1 text-sm text-slate-500">
+							Presensi harian kelompok piket dan rekap kepatuhan mahasiswa.
+						</p>
 					</div>
-
-					<div className="flex flex-wrap items-center gap-2.5">
-						<Link
-							href="/dashboard/penjadwalan"
-							className={cn(
-								buttonVariants({ variant: "outline", size: "sm" }),
-								"border-slate-200 text-slate-700 hover:bg-slate-50 text-xs gap-1.5 h-9",
-							)}
-						>
-							<Clock className="w-3.5 h-3.5 text-slate-500" />
-							Atur Jadwal Kelompok Piket
-						</Link>
-					</div>
-				</div>
-			) : (
-				<div className="flex flex-wrap items-center justify-end gap-2.5">
-					<Link
-						href="/dashboard/penjadwalan"
-						className={cn(
-							buttonVariants({ variant: "outline", size: "sm" }),
-							"border-slate-200 text-slate-700 hover:bg-slate-50 text-xs gap-1.5 h-9",
-						)}
-					>
-						<Clock className="w-3.5 h-3.5 text-slate-500" />
-						Atur Jadwal Kelompok Piket
-					</Link>
-				</div>
+					{scheduleLink}
+				</header>
 			)}
 
-			{/* Main Segmented Navigation Bar */}
-			<div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 bg-white p-2 rounded-xl border border-slate-200 shadow-xs">
-				<div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-lg">
-					<button
-						type="button"
-						onClick={() => setActiveTab("board")}
-						className={cn(
-							"px-4 py-2 text-xs font-bold rounded-md transition-all flex items-center gap-2",
-							activeTab === "board"
-								? "bg-white text-[#0517B0] shadow-xs"
-								: "text-slate-600 hover:text-slate-900",
-						)}
-					>
-						<ClipboardCheck className="w-4 h-4" />
-						Presensi Harian Kelompok
-					</button>
-
-					<button
-						type="button"
-						onClick={() => setActiveTab("history")}
-						className={cn(
-							"px-4 py-2 text-xs font-bold rounded-md transition-all flex items-center gap-2",
-							activeTab === "history"
-								? "bg-white text-[#0517B0] shadow-xs"
-								: "text-slate-600 hover:text-slate-900",
-						)}
-					>
-						<Clock className="w-4 h-4" />
-						Riwayat Presensi Piket
-					</button>
-
-					<button
-						type="button"
-						onClick={() => setActiveTab("students")}
-						className={cn(
-							"px-4 py-2 text-xs font-bold rounded-md transition-all flex items-center gap-2",
-							activeTab === "students"
-								? "bg-white text-[#0517B0] shadow-xs"
-								: "text-slate-600 hover:text-slate-900",
-						)}
-					>
-						<Users className="w-4 h-4" />
-						Monitoring Kepatuhan Mahasiswa
-					</button>
+			<section className="rounded-xl border border-slate-200 bg-white">
+				{/* Navigasi sub-tab */}
+				<div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+					<fieldset className="m-0 min-w-0 border-0 grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 sm:inline-flex sm:w-fit">
+						<legend className="sr-only">Tampilan piket</legend>
+						{subTabs.map((t) => (
+							<button
+								key={t.key}
+								type="button"
+								aria-pressed={activeTab === t.key}
+								onClick={() => setActiveTab(t.key)}
+								className={segmentClass(activeTab === t.key)}
+							>
+								{t.label}
+							</button>
+						))}
+					</fieldset>
+					{hidePageHeader && scheduleLink}
 				</div>
 
+				{/* ================= TAB 1: PRESENSI HARIAN ================= */}
 				{activeTab === "board" && (
-					<div className="flex items-center gap-2 flex-wrap">
-						{/* Date Control Toolbar */}
-						<div className="flex items-center bg-slate-50 border border-slate-200 rounded-lg p-1">
-							<Button
-								variant="ghost"
-								size="icon"
-								onClick={() => handleShiftDate(-1)}
-								className="h-7 w-7 text-slate-600 hover:bg-slate-200"
-								title="Hari Sebelumnya"
-							>
-								<ArrowLeft className="h-3.5 w-3.5" />
-							</Button>
+					<>
+						<div className="space-y-3 border-t border-slate-100 p-4 sm:px-6">
+							<div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+								<div className="flex items-center gap-2">
+									<Button
+										variant="outline"
+										size="icon"
+										onClick={() => handleShiftDate(-1)}
+										aria-label="Hari sebelumnya"
+										className="h-11 w-11 shrink-0 sm:h-9 sm:w-9"
+									>
+										<ArrowLeft className="h-4 w-4" aria-hidden="true" />
+									</Button>
+									<Input
+										type="date"
+										aria-label="Tanggal piket"
+										value={selectedDate}
+										onChange={(e) => handleDateChange(e.target.value)}
+										className="h-11 min-w-0 flex-1 text-sm sm:h-9 sm:w-40 sm:flex-none"
+									/>
+									<Button
+										variant="outline"
+										size="icon"
+										onClick={() => handleShiftDate(1)}
+										aria-label="Hari berikutnya"
+										className="h-11 w-11 shrink-0 sm:h-9 sm:w-9"
+									>
+										<ArrowRight className="h-4 w-4" aria-hidden="true" />
+									</Button>
+									<Button
+										variant="ghost"
+										onClick={handleSetToday}
+										className="h-11 shrink-0 px-3 sm:h-9"
+									>
+										Hari ini
+									</Button>
+								</div>
 
-							<Button
-								variant="ghost"
-								size="sm"
-								onClick={handleSetToday}
-								className="h-7 px-2 text-xs font-semibold text-slate-700 hover:bg-slate-200"
-							>
-								Hari Ini
-							</Button>
-
-							<Button
-								variant="ghost"
-								size="icon"
-								onClick={() => handleShiftDate(1)}
-								className="h-7 w-7 text-slate-600 hover:bg-slate-200"
-								title="Hari Berikutnya"
-							>
-								<ArrowRight className="h-3.5 w-3.5" />
-							</Button>
-						</div>
-
-						<Input
-							type="date"
-							value={selectedDate}
-							onChange={(e) => handleDateChange(e.target.value)}
-							className="w-[145px] h-9 text-xs font-semibold border-slate-200 bg-white"
-						/>
-					</div>
-				)}
-			</div>
-
-			{/* ========================================================================= */}
-			{/* TAB 1: LIVE ATTENDANCE BOARD                                              */}
-			{/* ========================================================================= */}
-			{activeTab === "board" && (
-				<div className="space-y-6">
-					{/* Filter & Search Bar */}
-					<div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-						<div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
-							<div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-100 text-[#0517B0]">
-								<CalendarIcon className="w-4 h-4" />
-								<span className="text-xs font-bold">
-									{formatDateIndo(selectedDate)}
-								</span>
-								{boardData?.dayName && (
-									<Badge className="bg-[#0517B0] text-white text-[10px] uppercase font-bold py-0.5 px-1.5">
-										{boardData.dayName}
-									</Badge>
-								)}
-							</div>
-
-							<Select
-								value={cohortFilter}
-								onValueChange={(val) => setCohortFilter(val || "all")}
-							>
-								<SelectTrigger className="w-[140px] h-9 text-xs bg-white border-slate-200 font-semibold text-slate-800">
-									<SelectValue placeholder="Angkatan" />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="all">Semua Angkatan</SelectItem>
-									{cohortYears.map((year) => (
-										<SelectItem key={year} value={year.toString()}>
-											Angkatan {year}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-
-							<Button
-								variant={showAllDays ? "default" : "outline"}
-								size="sm"
-								onClick={() => setShowAllDays(!showAllDays)}
-								className={cn(
-									"text-xs h-9 font-medium",
-									showAllDays
-										? "bg-slate-800 text-white hover:bg-slate-900"
-										: "border-slate-200 text-slate-700 hover:bg-slate-50",
-								)}
-							>
-								{showAllDays
-									? "✓ Menampilkan Semua Hari"
-									: "Tampilkan Semua Hari"}
-							</Button>
-						</div>
-
-						<div className="flex items-center gap-2 w-full md:w-auto">
-							<div className="relative w-full md:w-64">
-								<Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-								<Input
-									placeholder="Cari kelompok, ruangan, nama..."
-									value={searchQuery}
-									onChange={(e) => setSearchQuery(e.target.value)}
-									className="pl-8 h-9 text-xs border-slate-200 bg-white"
-								/>
-							</div>
-						</div>
-					</div>
-
-					{/* Loading State */}
-					{isBoardLoading ? (
-						<div className="flex flex-col justify-center items-center h-80 gap-3 text-slate-500 bg-white rounded-xl border border-slate-200">
-							<Loader2 className="w-8 h-8 animate-spin text-[#0517B0]" />
-							<p className="text-sm font-semibold">
-								Memuat daftar kelompok piket...
-							</p>
-						</div>
-					) : !boardData || boardData.groups.length === 0 ? (
-						<div className="flex flex-col items-center justify-center p-12 bg-white rounded-xl border border-slate-200 text-center space-y-3">
-							<div className="p-3 bg-slate-100 rounded-full text-slate-400">
-								<Users className="w-8 h-8" />
-							</div>
-							<h3 className="text-base font-bold text-slate-800">
-								Tidak Ada Kelompok Piket Terjadwal
-							</h3>
-							<p className="text-slate-500 text-xs max-w-md">
-								Tidak ada jadwal piket yang terdaftar untuk hari{" "}
-								<span className="font-semibold text-slate-700">
-									{boardData?.dayName || "ini"}
-								</span>{" "}
-								pada tanggal {formatDateIndo(selectedDate)}.
-							</p>
-							<div className="flex gap-2 pt-2">
-								<Button
-									variant="outline"
-									size="sm"
-									onClick={() => setShowAllDays(true)}
-									className="text-xs"
-								>
-									Lihat Semua Kelompok Piket
-								</Button>
-								<Link
-									href="/dashboard/penjadwalan"
-									className={cn(
-										buttonVariants({ size: "sm" }),
-										"text-xs bg-[#0517B0] hover:bg-[#0517B0]/90 text-white font-semibold",
-									)}
-								>
-									+ Buat Jadwal Piket Baru
-								</Link>
-							</div>
-						</div>
-					) : (
-						<div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-							{boardData.groups.map((group) => {
-								const draft = groupDrafts[group.schedule.id];
-								const members = draft ? draft.members : group.members;
-								const isModified = draft?.isModified;
-
-								const hadirCount = members.filter(
-									(m) => m.status === "hadir",
-								).length;
-								const izinCount = members.filter(
-									(m) => m.status === "izin",
-								).length;
-								const sakitCount = members.filter(
-									(m) => m.status === "sakit",
-								).length;
-								const alphaCount = members.filter(
-									(m) => m.status === "alpha",
-								).length;
-								const unrecordedCount = members.filter((m) => !m.status).length;
-								const totalMembers = members.length;
-
-								return (
-									<Card
-										key={group.schedule.id}
+								<div className="grid grid-cols-1 gap-3 sm:flex sm:items-center">
+									{cohortSelect("piketCohort", cohortFilter, setCohortFilter)}
+									<Button
+										variant="outline"
+										aria-pressed={showAllDays}
+										onClick={() => setShowAllDays(!showAllDays)}
 										className={cn(
-											"bg-white shadow-xs border transition-all duration-200 hover:shadow-md flex flex-col justify-between rounded-xl overflow-hidden group",
-											isModified
-												? "border-amber-400 ring-2 ring-amber-100"
-												: group.isRecorded
-													? "border-slate-200 hover:border-slate-300"
-													: "border-slate-200 border-dashed hover:border-slate-400",
+											"h-11 shrink-0 px-4 sm:h-9",
+											showAllDays && "bg-slate-100 text-slate-900",
 										)}
 									>
-										{/* Card Header */}
-										<div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/50 space-y-2">
-											<div className="flex justify-between items-start gap-2">
-												<div className="space-y-1">
-													<h3 className="text-base font-bold text-slate-900 leading-snug group-hover:text-[#0517B0] transition-colors">
-														{group.schedule.groupName}
-													</h3>
-													<div className="flex items-center gap-1.5 flex-wrap">
-														<Badge
-															variant="outline"
-															className="text-[10px] bg-white text-slate-600 border-slate-200"
-														>
-															Angkatan {group.schedule.cohort}
-														</Badge>
-														<Badge className="bg-blue-50 text-[#0517B0] border-blue-200 hover:bg-blue-50 text-[10px] font-bold">
-															{group.schedule.dayOfWeek}
-														</Badge>
-													</div>
-												</div>
+										{showAllDays ? "Semua hari" : "Tampilkan semua hari"}
+									</Button>
+									{searchBox(
+										searchQuery,
+										setSearchQuery,
+										"Cari kelompok, ruangan, nama",
+									)}
+								</div>
+							</div>
+							<p className="text-sm font-medium text-slate-700">
+								{formatDateIndo(selectedDate)}
+							</p>
+						</div>
 
-												{/* Status Badge */}
-												<div>
-													{isModified ? (
-														<Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[10px] font-semibold animate-pulse">
-															✏️ Draf
-														</Badge>
-													) : group.isRecorded ? (
-														<Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] font-semibold flex items-center gap-1">
-															<CheckCircle2 className="w-3 h-3 text-emerald-600" />
-															Tersimpan
-														</Badge>
-													) : (
-														<Badge className="bg-slate-100 text-slate-600 border-slate-200 text-[10px]">
-															Belum Diisi
-														</Badge>
-													)}
-												</div>
+						{isBoardLoading ? (
+							loadingState("Memuat kelompok piket…")
+						) : !boardData || boardData.groups.length === 0 ? (
+							<div className="space-y-4 border-t border-slate-100 px-4 py-12 text-center">
+								<p className="text-sm text-slate-500">
+									Tidak ada kelompok piket terjadwal untuk hari{" "}
+									{boardData?.dayName || "ini"}.
+								</p>
+								<div className="flex flex-col justify-center gap-2 sm:flex-row">
+									<Button
+										variant="outline"
+										onClick={() => setShowAllDays(true)}
+										className="h-11 px-4 sm:h-9"
+									>
+										Lihat semua kelompok
+									</Button>
+									<Link
+										href="/dashboard/penjadwalan"
+										className={cn(
+											buttonVariants(),
+											"h-11 bg-[#0517B0] px-4 text-white hover:bg-[#0517B0]/90 sm:h-9",
+										)}
+									>
+										Buat jadwal piket
+									</Link>
+								</div>
+							</div>
+						) : (
+							<ul className="divide-y divide-slate-100 border-t border-slate-100">
+								{boardData.groups.map((group) => {
+									const draft = groupDrafts[group.schedule.id];
+									const members = draft ? draft.members : group.members;
+									const isModified = draft?.isModified;
+									const count = (s: AttendanceStatus) =>
+										members.filter((m) => m.status === s).length;
+									const hadirCount = count("hadir");
+									const totalMembers = members.length;
+
+									return (
+										<li
+											key={group.schedule.id}
+											className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:gap-6 sm:px-6"
+										>
+											<div className="min-w-0 flex-1">
+												<p className="text-sm font-semibold break-words text-slate-900">
+													{group.schedule.groupName}
+												</p>
+												<p className="mt-0.5 text-xs text-slate-500">
+													Angkatan {group.schedule.cohort} ·{" "}
+													{group.schedule.dayOfWeek} · {group.schedule.room}
+													{group.schedule.startTime &&
+														group.schedule.endTime &&
+														` · ${group.schedule.startTime}–${group.schedule.endTime}`}
+												</p>
 											</div>
 
-											{/* Location & Time */}
-											<div className="flex items-center gap-3 text-xs text-slate-500 pt-1 flex-wrap">
-												<span className="flex items-center gap-1 font-medium text-slate-700">
-													<MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-													{group.schedule.room}
-												</span>
-												{group.schedule.startTime && group.schedule.endTime && (
-													<span className="flex items-center gap-1 text-slate-500">
-														<Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-														{group.schedule.startTime} -{" "}
-														{group.schedule.endTime} WIB
-													</span>
-												)}
-											</div>
-										</div>
-
-										{/* Card Body: Attendance Summary & Member List Preview */}
-										<CardContent className="p-4 sm:p-5 space-y-4 flex-1">
-											{/* Progress Bar & Ratio */}
-											<div className="space-y-1.5">
-												<div className="flex justify-between items-center text-xs font-semibold">
-													<span className="text-slate-700">
-														Kehadiran Mahasiswa
-													</span>
-													<span className="text-slate-500 font-mono text-[11px]">
-														{hadirCount}/{totalMembers} Hadir (
-														{totalMembers > 0
-															? Math.round((hadirCount / totalMembers) * 100)
-															: 0}
-														%)
-													</span>
-												</div>
-
-												<div className="w-full bg-slate-100 rounded-full h-2 flex overflow-hidden">
-													<div
-														style={{
-															width: `${totalMembers > 0 ? (hadirCount / totalMembers) * 100 : 0}%`,
-														}}
-														className="bg-emerald-500 h-full transition-all duration-300"
-													/>
-													<div
-														style={{
-															width: `${totalMembers > 0 ? (izinCount / totalMembers) * 100 : 0}%`,
-														}}
-														className="bg-amber-500 h-full transition-all duration-300"
-													/>
-													<div
-														style={{
-															width: `${totalMembers > 0 ? (sakitCount / totalMembers) * 100 : 0}%`,
-														}}
-														className="bg-blue-500 h-full transition-all duration-300"
-													/>
-													<div
-														style={{
-															width: `${totalMembers > 0 ? (alphaCount / totalMembers) * 100 : 0}%`,
-														}}
-														className="bg-rose-500 h-full transition-all duration-300"
-													/>
-												</div>
-
-												{/* Mini Status Breakdown */}
-												<div className="flex items-center gap-2 pt-1 text-[11px] font-medium flex-wrap">
-													<span className="text-emerald-700 flex items-center gap-1">
-														<span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-														{hadirCount} Hadir
-													</span>
-													<span className="text-slate-300">•</span>
-													<span className="text-amber-700 flex items-center gap-1">
-														<span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-														{izinCount} Izin
-													</span>
-													<span className="text-slate-300">•</span>
-													<span className="text-blue-700 flex items-center gap-1">
-														<span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-														{sakitCount} Sakit
-													</span>
-													<span className="text-slate-300">•</span>
-													<span className="text-rose-700 flex items-center gap-1">
-														<span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-														{alphaCount} Alpha
-													</span>
-												</div>
+											<div className="flex items-baseline justify-between gap-4 sm:block sm:w-44 sm:text-right">
+												<p className="text-sm font-medium text-slate-900 tabular-nums">
+													{hadirCount}/{totalMembers} hadir
+												</p>
+												<p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+													Izin {count("izin")} · Sakit {count("sakit")} · Tanpa
+													Keterangan {count("alpha")}
+												</p>
 											</div>
 
-											{/* Member Chips Preview */}
-											<div className="space-y-1.5 pt-1">
-												<span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-													Anggota Kelompok ({totalMembers})
-												</span>
-												<div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pr-1">
-													{members.map((m, idx) => (
-														<span
-															key={m.studentId || idx}
-															className={cn(
-																"inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors",
-																m.status === "hadir"
-																	? "bg-emerald-50 text-emerald-800 border-emerald-200"
-																	: m.status === "izin"
-																		? "bg-amber-50 text-amber-800 border-amber-200"
-																		: m.status === "sakit"
-																			? "bg-blue-50 text-blue-800 border-blue-200"
-																			: m.status === "alpha"
-																				? "bg-rose-50 text-rose-800 border-rose-200"
-																				: "bg-slate-50 text-slate-600 border-slate-200",
-															)}
-														>
-															<span
-																className={cn(
-																	"w-1.5 h-1.5 rounded-full shrink-0",
-																	m.status === "hadir"
-																		? "bg-emerald-500"
-																		: m.status === "izin"
-																			? "bg-amber-500"
-																			: m.status === "sakit"
-																				? "bg-blue-500"
-																				: m.status === "alpha"
-																					? "bg-rose-500"
-																					: "bg-slate-300",
-																)}
-															/>
-															<span className="truncate max-w-[130px]">
-																{m.name}
-															</span>
-														</span>
-													))}
-												</div>
-											</div>
-										</CardContent>
-
-										{/* Card Footer Action */}
-										<div className="p-4 border-t border-slate-100 bg-slate-50/40 flex items-center gap-2">
-											<Button
-												onClick={() => setAttendanceModalGroup(group)}
+											<p
 												className={cn(
-													"flex-1 font-semibold text-xs h-9 gap-1.5 shadow-xs transition-all",
-													group.isRecorded
-														? "bg-white hover:bg-slate-50 text-slate-800 border border-slate-200"
-														: "bg-[#0517B0] hover:bg-[#0517B0]/90 text-white",
+													"text-xs sm:w-28 sm:text-right",
+													isModified ? "text-amber-700" : "text-slate-500",
 												)}
 											>
-												{group.isRecorded ? (
-													<>
-														<Edit className="w-3.5 h-3.5 text-slate-500" />
-														Kelola & Edit Presensi
-													</>
-												) : (
-													<>
-														<ClipboardCheck className="w-3.5 h-3.5" />
-														Isi Presensi Kelompok
-													</>
+												{isModified
+													? "Belum disimpan"
+													: group.isRecorded
+														? "Tersimpan"
+														: "Belum diisi"}
+											</p>
+
+											<Button
+												variant={group.isRecorded ? "outline" : "default"}
+												onClick={() => setAttendanceModalGroup(group)}
+												className={cn(
+													"h-11 w-full shrink-0 px-4 sm:h-9 sm:w-36",
+													!group.isRecorded &&
+														"bg-[#0517B0] text-white hover:bg-[#0517B0]/90",
 												)}
+											>
+												{group.isRecorded ? "Ubah presensi" : "Isi presensi"}
 											</Button>
-										</div>
-									</Card>
-								);
-							})}
-						</div>
-					)}
-				</div>
-			)}
+										</li>
+									);
+								})}
+							</ul>
+						)}
+					</>
+				)}
 
-			{/* ========================================================================= */}
-			{/* TAB 2: RIWAYAT & REKAP PRESENSI PIKET                                     */}
-			{/* ========================================================================= */}
-			{activeTab === "history" && (
-				<div className="space-y-6">
-					{/* Filter Toolbar */}
-					<div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-						<div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
-							<Select
-								value={historyCohort}
-								onValueChange={(val) => setHistoryCohort(val || "all")}
-							>
-								<SelectTrigger className="w-[140px] h-9 text-xs bg-white border-slate-200 font-semibold text-slate-800">
-									<SelectValue placeholder="Angkatan" />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="all">Semua Angkatan</SelectItem>
-									{cohortYears.map((year) => (
-										<SelectItem key={year} value={year.toString()}>
-											Angkatan {year}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-
-							<div className="flex items-center gap-2 text-xs">
-								<Input
-									type="date"
-									placeholder="Dari Tanggal"
-									value={historyDateFrom}
-									onChange={(e) => setHistoryDateFrom(e.target.value)}
-									className="h-9 text-xs border-slate-200 bg-white w-36"
-								/>
-								<span className="text-slate-400">s/d</span>
-								<Input
-									type="date"
-									placeholder="Sampai Tanggal"
-									value={historyDateTo}
-									onChange={(e) => setHistoryDateTo(e.target.value)}
-									className="h-9 text-xs border-slate-200 bg-white w-36"
-								/>
-							</div>
-
-							{(historyDateFrom || historyDateTo) && (
-								<Button
-									variant="ghost"
-									size="sm"
-									onClick={() => {
-										setHistoryDateFrom("");
-										setHistoryDateTo("");
-									}}
-									className="h-9 text-xs text-slate-500 hover:text-slate-700"
-								>
-									Reset Tanggal
-								</Button>
-							)}
-						</div>
-
-						<div className="flex items-center gap-2 w-full md:w-auto">
-							<div className="relative w-full md:w-64">
-								<Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-								<Input
-									placeholder="Cari kelompok, ruangan, mahasiswa..."
-									value={historySearch}
-									onChange={(e) => setHistorySearch(e.target.value)}
-									className="pl-8 h-9 text-xs border-slate-200 bg-white"
-								/>
-							</div>
-
-							<Button
-								variant="outline"
-								size="icon"
-								onClick={fetchHistory}
-								className="h-9 w-9 border-slate-200 text-slate-600 hover:bg-slate-50"
-							>
-								<RefreshCw
-									className={cn(
-										"h-4 w-4",
-										isHistoryLoading && "animate-spin text-[#0517B0]",
-									)}
-								/>
-							</Button>
-						</div>
-					</div>
-
-					{/* History Table */}
-					<Card className="bg-white border-slate-200 shadow-xs">
-						<CardContent className="p-0">
-							{isHistoryLoading ? (
-								<div className="flex flex-col justify-center items-center h-64 gap-3 text-slate-500">
-									<Loader2 className="w-7 h-7 animate-spin text-[#0517B0]" />
-									<p className="text-xs font-semibold">
-										Memuat riwayat presensi piket...
-									</p>
-								</div>
-							) : historyData.length === 0 ? (
-								<div className="text-center py-12 text-slate-500 text-sm">
-									Belum ada riwayat sesi presensi piket yang tercatat.
-								</div>
-							) : (
-								<div className="overflow-x-auto">
-									<Table>
-										<TableHeader className="bg-slate-50/80">
-											<TableRow>
-												<TableHead className="text-xs font-bold text-slate-700">
-													Tanggal Piket
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700">
-													Kelompok & Ruangan
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700">
-													Angkatan
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700 text-center">
-													Total
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700 text-center">
-													Hadir
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700 text-center">
-													Izin/Sakit
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700 text-center">
-													Alpha
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700 text-center">
-													Tingkat Kehadiran
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700">
-													Pencatat
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700 text-right">
-													Aksi
-												</TableHead>
-											</TableRow>
-										</TableHeader>
-										<TableBody className="divide-y divide-slate-100 text-xs">
-											{paginatedHistory.map((session) => (
-												<TableRow
-													key={session.id}
-													className="hover:bg-slate-50/60"
-												>
-													<TableCell className="font-semibold text-slate-800">
-														{formatDateIndo(session.sessionDate)}
-														<div className="text-[11px] text-slate-400 font-normal">
-															{session.startTime} - {session.endTime} WIB
-														</div>
-													</TableCell>
-
-													<TableCell>
-														<div className="font-bold text-slate-900">
-															{session.groupName}
-														</div>
-														<div className="text-[11px] text-slate-500 flex items-center gap-1">
-															<MapPin className="w-3 h-3 text-slate-400" />
-															{session.room}
-														</div>
-													</TableCell>
-
-													<TableCell>
-														<Badge
-															variant="outline"
-															className="bg-slate-50 border-slate-200 text-slate-700 text-[11px]"
-														>
-															Angkatan {session.cohort}
-														</Badge>
-													</TableCell>
-
-													<TableCell className="text-center font-bold text-slate-700">
-														{session.stats.total}
-													</TableCell>
-
-													<TableCell className="text-center">
-														<Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 font-bold text-[11px]">
-															{session.stats.hadir}
-														</Badge>
-													</TableCell>
-
-													<TableCell className="text-center">
-														<Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 font-bold text-[11px]">
-															{session.stats.izin + session.stats.sakit}
-														</Badge>
-													</TableCell>
-
-													<TableCell className="text-center">
-														<Badge className="bg-rose-100 text-rose-800 hover:bg-rose-100 font-bold text-[11px]">
-															{session.stats.alpha}
-														</Badge>
-													</TableCell>
-
-													<TableCell className="text-center">
-														<div className="flex items-center justify-center gap-1.5 font-bold">
-															<span
-																className={cn(
-																	session.stats.attendanceRate >= 80
-																		? "text-emerald-700"
-																		: session.stats.attendanceRate >= 60
-																			? "text-amber-700"
-																			: "text-rose-700",
-																)}
-															>
-																{session.stats.attendanceRate}%
-															</span>
-														</div>
-													</TableCell>
-
-													<TableCell className="text-slate-600">
-														{session.recordedBy}
-													</TableCell>
-
-													<TableCell className="text-right">
-														<Button
-															variant="ghost"
-															size="sm"
-															onClick={() => setSelectedHistorySession(session)}
-															className="h-7 text-xs font-semibold text-[#0517B0] hover:bg-blue-50"
-														>
-															<Eye className="w-3.5 h-3.5 mr-1" />
-															Rincian
-														</Button>
-													</TableCell>
-												</TableRow>
-											))}
-										</TableBody>
-									</Table>
-								</div>
-							)}
-
-							{historyData.length > historyPageSize && (
-								<div className="p-4 border-t border-slate-100">
-									<TablePagination
-										currentPage={historyPage}
-										totalItems={historyData.length}
-										pageSize={historyPageSize}
-										totalPages={Math.ceil(historyData.length / historyPageSize)}
-										onPageChange={setHistoryPage}
+				{/* ================= TAB 2: RIWAYAT ================= */}
+				{activeTab === "history" && (
+					<>
+						<div className="flex flex-col gap-3 border-t border-slate-100 p-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+							<div className="grid grid-cols-1 gap-3 sm:flex sm:flex-wrap sm:items-center">
+								{cohortSelect("historyCohort", historyCohort, setHistoryCohort)}
+								<div className="grid grid-cols-2 items-center gap-2 sm:flex">
+									<Input
+										type="date"
+										aria-label="Dari tanggal"
+										value={historyDateFrom}
+										onChange={(e) => setHistoryDateFrom(e.target.value)}
+										className="h-11 text-sm sm:h-9 sm:w-40"
+									/>
+									<Input
+										type="date"
+										aria-label="Sampai tanggal"
+										value={historyDateTo}
+										onChange={(e) => setHistoryDateTo(e.target.value)}
+										className="h-11 text-sm sm:h-9 sm:w-40"
 									/>
 								</div>
-							)}
-						</CardContent>
-					</Card>
-				</div>
-			)}
+								{(historyDateFrom || historyDateTo) && (
+									<Button
+										variant="ghost"
+										onClick={() => {
+											setHistoryDateFrom("");
+											setHistoryDateTo("");
+										}}
+										className="h-11 px-3 text-slate-600 sm:h-9"
+									>
+										Reset tanggal
+									</Button>
+								)}
+							</div>
+							<div className="flex items-center gap-2">
+								{searchBox(
+									historySearch,
+									setHistorySearch,
+									"Cari kelompok, ruangan, mahasiswa",
+								)}
+								{refreshButton(fetchHistory, isHistoryLoading)}
+							</div>
+						</div>
 
-			{/* ========================================================================= */}
-			{/* TAB 3: MONITORING KEPATUHAN PER MAHASISWA                                  */}
-			{/* ========================================================================= */}
-			{activeTab === "students" && (
-				<div className="space-y-6">
-					{/* Toolbar */}
-					<div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-						<div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
-							<Select
-								value={studentCohort}
-								onValueChange={(val) => setStudentCohort(val || "all")}
-							>
-								<SelectTrigger className="w-[140px] h-9 text-xs bg-white border-slate-200 font-semibold text-slate-800">
-									<SelectValue placeholder="Angkatan" />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="all">Semua Angkatan</SelectItem>
-									{cohortYears.map((year) => (
-										<SelectItem key={year} value={year.toString()}>
-											Angkatan {year}
-										</SelectItem>
+						{isHistoryLoading ? (
+							loadingState("Memuat riwayat piket…")
+						) : historyData.length === 0 ? (
+							<p className="border-t border-slate-100 px-4 py-12 text-center text-sm text-slate-500">
+								Belum ada riwayat presensi piket.
+							</p>
+						) : (
+							<Table>
+								<TableHeader className="hidden bg-slate-50 md:table-header-group">
+									<TableRow className="hover:bg-transparent">
+										<TableHead className={cn(headClass, "px-4 sm:px-6")}>
+											Sesi
+										</TableHead>
+										<TableHead
+											className={cn(
+												headClass,
+												"hidden text-right lg:table-cell",
+											)}
+										>
+											Hadir
+										</TableHead>
+										<TableHead
+											className={cn(
+												headClass,
+												"hidden text-right lg:table-cell",
+											)}
+										>
+											Izin/Sakit
+										</TableHead>
+										<TableHead
+											className={cn(
+												headClass,
+												"hidden text-right lg:table-cell",
+											)}
+										>
+											Tanpa Keterangan
+										</TableHead>
+										<TableHead className={cn(headClass, "text-right")}>
+											Kehadiran
+										</TableHead>
+										<TableHead
+											className={cn(headClass, "hidden xl:table-cell")}
+										>
+											Pencatat
+										</TableHead>
+										<TableHead className="px-4 sm:px-6">
+											<span className="sr-only">Aksi</span>
+										</TableHead>
+									</TableRow>
+								</TableHeader>
+								<TableBody>
+									{paginatedHistory.map((session) => (
+										<TableRow key={session.id}>
+											<TableCell className="max-w-0 px-4 py-3 whitespace-normal sm:px-6 md:max-w-none">
+												<p className="truncate text-sm font-semibold text-slate-900">
+													{session.groupName}
+												</p>
+												<p className="mt-0.5 truncate text-xs text-slate-500">
+													{formatDateIndo(session.sessionDate)} ·{" "}
+													{session.startTime}–{session.endTime}
+												</p>
+												<p className="mt-0.5 truncate text-xs text-slate-500">
+													{session.room} · Angkatan {session.cohort}
+													<span className="lg:hidden">
+														{" "}
+														· {session.stats.hadir}/{session.stats.total} hadir
+													</span>
+												</p>
+											</TableCell>
+											<TableCell className="hidden text-right text-sm text-slate-700 tabular-nums lg:table-cell">
+												{session.stats.hadir}/{session.stats.total}
+											</TableCell>
+											<TableCell className="hidden text-right text-sm text-slate-700 tabular-nums lg:table-cell">
+												{session.stats.izin + session.stats.sakit}
+											</TableCell>
+											<TableCell className="hidden text-right text-sm text-slate-700 tabular-nums lg:table-cell">
+												{session.stats.alpha}
+											</TableCell>
+											<TableCell
+												className={cn(
+													"text-right text-base font-semibold tabular-nums",
+													rateClass(session.stats.attendanceRate),
+												)}
+											>
+												{session.stats.attendanceRate}%
+											</TableCell>
+											<TableCell className="hidden text-sm text-slate-600 xl:table-cell">
+												{session.recordedBy}
+											</TableCell>
+											<TableCell className="w-px px-4 text-right sm:px-6">
+												<Button
+													variant="outline"
+													onClick={() => setSelectedHistorySession(session)}
+													className="h-11 px-4 sm:h-8"
+												>
+													Rincian
+												</Button>
+											</TableCell>
+										</TableRow>
 									))}
-								</SelectContent>
-							</Select>
+								</TableBody>
+							</Table>
+						)}
 
-							{/* Status Filter Pills */}
-							<div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-								<button
-									type="button"
-									onClick={() => setStudentStatusFilter("all")}
-									className={cn(
-										"px-2.5 py-1 text-xs font-semibold rounded-md transition-all",
-										studentStatusFilter === "all"
-											? "bg-white text-slate-800 shadow-xs"
-											: "text-slate-600 hover:text-slate-900",
-									)}
-								>
-									Semua
-								</button>
-								<button
-									type="button"
-									onClick={() => setStudentStatusFilter("aman")}
-									className={cn(
-										"px-2.5 py-1 text-xs font-semibold rounded-md transition-all",
-										studentStatusFilter === "aman"
-											? "bg-emerald-600 text-white shadow-xs"
-											: "text-slate-600 hover:text-emerald-700",
-									)}
-								>
-									Aman (≥85%)
-								</button>
-								<button
-									type="button"
-									onClick={() => setStudentStatusFilter("perhatian")}
-									className={cn(
-										"px-2.5 py-1 text-xs font-semibold rounded-md transition-all",
-										studentStatusFilter === "perhatian"
-											? "bg-amber-500 text-white shadow-xs"
-											: "text-slate-600 hover:text-amber-700",
-									)}
-								>
-									Perlu Perhatian
-								</button>
-								<button
-									type="button"
-									onClick={() => setStudentStatusFilter("tidak_aman")}
-									className={cn(
-										"px-2.5 py-1 text-xs font-semibold rounded-md transition-all",
-										studentStatusFilter === "tidak_aman"
-											? "bg-rose-600 text-white shadow-xs"
-											: "text-slate-600 hover:text-rose-700",
-									)}
-								>
-									Tidak Aman (&lt;70%)
-								</button>
+						{historyData.length > historyPageSize && (
+							<div className="border-t border-slate-100 p-4 sm:px-6">
+								<TablePagination
+									currentPage={historyPage}
+									totalItems={historyData.length}
+									pageSize={historyPageSize}
+									totalPages={Math.ceil(historyData.length / historyPageSize)}
+									onPageChange={setHistoryPage}
+								/>
+							</div>
+						)}
+					</>
+				)}
+
+				{/* ================= TAB 3: KEPATUHAN MAHASISWA ================= */}
+				{activeTab === "students" && (
+					<>
+						<div className="flex flex-col gap-3 border-t border-slate-100 p-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+							<div className="grid grid-cols-1 gap-3 sm:flex sm:flex-wrap sm:items-center">
+								{cohortSelect("studentCohort", studentCohort, setStudentCohort)}
+								<fieldset className="m-0 min-w-0 border-0 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 sm:inline-flex">
+									<legend className="sr-only">Filter status kepatuhan</legend>
+									{statusFilters.map((f) => (
+										<button
+											key={f.key}
+											type="button"
+											aria-pressed={studentStatusFilter === f.key}
+											onClick={() => setStudentStatusFilter(f.key)}
+											className={segmentClass(studentStatusFilter === f.key)}
+										>
+											{f.label}
+										</button>
+									))}
+								</fieldset>
+							</div>
+							<div className="flex items-center gap-2">
+								{searchBox(
+									studentSearch,
+									setStudentSearch,
+									"Cari NIM atau nama",
+								)}
+								{refreshButton(fetchStudentSummary, isStudentSummaryLoading)}
 							</div>
 						</div>
 
-						<div className="flex items-center gap-2 w-full md:w-auto">
-							<div className="relative w-full md:w-64">
-								<Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-								<Input
-									placeholder="Cari NIM, nama mahasiswa..."
-									value={studentSearch}
-									onChange={(e) => setStudentSearch(e.target.value)}
-									className="pl-8 h-9 text-xs border-slate-200 bg-white"
-								/>
-							</div>
-
-							<Button
-								variant="outline"
-								size="icon"
-								onClick={fetchStudentSummary}
-								className="h-9 w-9 border-slate-200 text-slate-600 hover:bg-slate-50"
-							>
-								<RefreshCw
-									className={cn(
-										"h-4 w-4",
-										isStudentSummaryLoading && "animate-spin text-[#0517B0]",
-									)}
-								/>
-							</Button>
-						</div>
-					</div>
-
-					{/* Student Summary Table */}
-					<Card className="bg-white border-slate-200 shadow-xs">
-						<CardContent className="p-0">
-							{isStudentSummaryLoading ? (
-								<div className="flex flex-col justify-center items-center h-64 gap-3 text-slate-500">
-									<Loader2 className="w-7 h-7 animate-spin text-[#0517B0]" />
-									<p className="text-xs font-semibold">
-										Memuat data kepatuhan mahasiswa...
-									</p>
-								</div>
-							) : studentSummaryData.length === 0 ? (
-								<div className="text-center py-12 text-slate-500 text-sm">
-									Tidak ada data mahasiswa yang cocok dengan filter.
-								</div>
-							) : (
-								<div className="overflow-x-auto">
-									<Table>
-										<TableHeader className="bg-slate-50/80">
-											<TableRow>
-												<TableHead className="text-xs font-bold text-slate-700">
-													NIM & Nama Mahasiswa
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700">
-													Angkatan
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700">
-													Program & Peminatan
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700 text-center">
-													Total Jadwal
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700 text-center">
-													Total Hadir
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700 text-center">
-													Persentase (%)
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700 text-center">
-													Status Kepatuhan
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700 text-right">
-													Aksi
-												</TableHead>
-											</TableRow>
-										</TableHeader>
-										<TableBody className="divide-y divide-slate-100 text-xs">
-											{paginatedStudents.map((s) => {
-												const waUrl = formatWhatsAppUrl(s.phone);
-												return (
-													<TableRow key={s.id} className="hover:bg-slate-50/60">
-														<TableCell>
-															<div className="flex items-center gap-2.5">
-																<div className="w-7 h-7 rounded-full bg-[#0517B0]/10 text-[#0517B0] font-bold text-xs flex items-center justify-center">
-																	{s.name.substring(0, 2).toUpperCase()}
-																</div>
-																<div>
-																	<p className="font-bold text-slate-800">
-																		{s.name}
-																	</p>
-																	<p className="text-[11px] text-slate-400 font-mono">
-																		NIM: {s.nim || "-"}
-																	</p>
-																</div>
-															</div>
-														</TableCell>
-
-														<TableCell>
-															<Badge
-																variant="outline"
-																className="bg-slate-50 border-slate-200 text-slate-700 text-[11px]"
-															>
-																Angkatan {s.cohort}
-															</Badge>
-														</TableCell>
-
-														<TableCell>
-															<div className="font-medium text-slate-700">
-																{s.program || "-"}
-															</div>
-															{s.subProgram && (
-																<div className="text-[11px] text-slate-500">
-																	{s.subProgram}
-																</div>
-															)}
-														</TableCell>
-
-														<TableCell className="text-center font-semibold text-slate-700">
-															{s.totalJadwal} sesi
-														</TableCell>
-
-														<TableCell className="text-center font-bold text-emerald-700">
-															{s.totalHadir} hadir
-														</TableCell>
-
-														<TableCell className="text-center">
-															<div className="flex flex-col items-center gap-1">
-																<span className="font-bold text-slate-800">
-																	{s.attendanceRate}%
-																</span>
-																<div className="w-16 bg-slate-100 rounded-full h-1.5 overflow-hidden">
-																	<div
-																		className={cn(
-																			"h-full rounded-full",
-																			s.attendanceRate >= 85
-																				? "bg-emerald-500"
-																				: s.attendanceRate >= 70
-																					? "bg-amber-500"
-																					: "bg-rose-500",
-																		)}
-																		style={{ width: `${s.attendanceRate}%` }}
-																	/>
-																</div>
-															</div>
-														</TableCell>
-
-														<TableCell className="text-center">
-															{s.complianceStatus === "AMAN" ? (
-																<Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 font-bold text-[11px]">
-																	🟢 Aman
-																</Badge>
-															) : s.complianceStatus === "PERLU_PERHATIAN" ? (
-																<Badge className="bg-amber-50 text-amber-700 border-amber-200 font-bold text-[11px]">
-																	🟡 Perlu Perhatian
-																</Badge>
-															) : (
-																<Badge className="bg-rose-50 text-rose-700 border-rose-200 font-bold text-[11px]">
-																	🔴 Tidak Aman
-																</Badge>
-															)}
-														</TableCell>
-
-														<TableCell className="text-right space-x-1.5">
-															{waUrl && (
-																<a
-																	href={waUrl}
-																	target="_blank"
-																	rel="noreferrer"
-																	className={cn(
-																		buttonVariants({
-																			variant: "ghost",
-																			size: "icon",
-																		}),
-																		"h-7 w-7 text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700",
-																	)}
-																	title="Kirim WhatsApp"
-																>
-																	<MessageCircle className="w-3.5 h-3.5" />
-																</a>
-															)}
-
-															<Link
-																href={`/dashboard/students/${s.id}`}
+						{isStudentSummaryLoading ? (
+							loadingState("Memuat data kepatuhan…")
+						) : studentSummaryData.length === 0 ? (
+							<p className="border-t border-slate-100 px-4 py-12 text-center text-sm text-slate-500">
+								Tidak ada mahasiswa yang cocok dengan filter.
+							</p>
+						) : (
+							<Table>
+								<TableHeader className="hidden bg-slate-50 md:table-header-group">
+									<TableRow className="hover:bg-transparent">
+										<TableHead className={cn(headClass, "px-4 sm:px-6")}>
+											Mahasiswa
+										</TableHead>
+										<TableHead
+											className={cn(headClass, "hidden xl:table-cell")}
+										>
+											Program
+										</TableHead>
+										<TableHead
+											className={cn(
+												headClass,
+												"hidden text-right lg:table-cell",
+											)}
+										>
+											Hadir
+										</TableHead>
+										<TableHead className={cn(headClass, "text-right")}>
+											Kehadiran
+										</TableHead>
+										<TableHead className="px-4 sm:px-6">
+											<span className="sr-only">Aksi</span>
+										</TableHead>
+									</TableRow>
+								</TableHeader>
+								<TableBody>
+									{paginatedStudents.map((s) => {
+										const waUrl = formatWhatsAppUrl(s.phone);
+										const statusText =
+											s.complianceStatus === "AMAN"
+												? "Aman"
+												: s.complianceStatus === "PERLU_PERHATIAN"
+													? "Perlu perhatian"
+													: "Tidak aman";
+										return (
+											<TableRow key={s.id}>
+												<TableCell className="max-w-0 px-4 py-3 whitespace-normal sm:px-6 md:max-w-none">
+													<p className="truncate text-sm font-semibold text-slate-900">
+														{s.name}
+													</p>
+													<p className="mt-0.5 truncate text-xs text-slate-500">
+														{s.nim || "NIM belum ada"} · Angkatan {s.cohort}
+														<span className="xl:hidden">
+															{s.program && ` · ${s.program}`}
+														</span>
+														<span className="lg:hidden">
+															{" "}
+															· {s.totalHadir}/{s.totalJadwal} sesi
+														</span>
+													</p>
+												</TableCell>
+												<TableCell className="hidden text-sm whitespace-normal text-slate-700 xl:table-cell">
+													{s.program || "-"}
+													{s.subProgram && (
+														<p className="mt-0.5 text-xs text-slate-500">
+															{s.subProgram}
+														</p>
+													)}
+												</TableCell>
+												<TableCell className="hidden text-right text-sm text-slate-700 tabular-nums lg:table-cell">
+													{s.totalHadir}/{s.totalJadwal} sesi
+												</TableCell>
+												<TableCell className="text-right">
+													<p
+														className={cn(
+															"text-base font-semibold tabular-nums",
+															s.complianceStatus === "TIDAK_AMAN"
+																? "text-rose-600"
+																: "text-slate-900",
+														)}
+													>
+														{s.attendanceRate}%
+													</p>
+													<p
+														className={cn(
+															"mt-0.5 text-xs",
+															s.complianceStatus === "TIDAK_AMAN"
+																? "text-rose-600"
+																: "text-slate-500",
+														)}
+													>
+														{statusText}
+													</p>
+												</TableCell>
+												<TableCell className="w-px px-4 sm:px-6">
+													<div className="flex items-center justify-end gap-2">
+														{waUrl && (
+															<a
+																href={waUrl}
+																target="_blank"
+																rel="noreferrer"
+																aria-label={`Kirim WhatsApp ke ${s.name}`}
+																title="Kirim WhatsApp"
 																className={cn(
 																	buttonVariants({
-																		variant: "outline",
-																		size: "sm",
+																		variant: "ghost",
+																		size: "icon",
 																	}),
-																	"h-7 text-xs font-semibold text-slate-700 hover:bg-slate-100",
+																	"h-11 w-11 text-slate-600 sm:h-8 sm:w-8",
 																)}
 															>
-																Detail
-															</Link>
-														</TableCell>
-													</TableRow>
-												);
-											})}
-										</TableBody>
-									</Table>
-								</div>
-							)}
+																<MessageCircle
+																	className="h-4 w-4"
+																	aria-hidden="true"
+																/>
+															</a>
+														)}
+														<Link
+															href={`/dashboard/students/${s.id}`}
+															aria-label={`Lihat detail ${s.name}`}
+															className={cn(
+																buttonVariants({ variant: "outline" }),
+																"h-11 px-4 sm:h-8",
+															)}
+														>
+															Detail
+														</Link>
+													</div>
+												</TableCell>
+											</TableRow>
+										);
+									})}
+								</TableBody>
+							</Table>
+						)}
 
-							{studentSummaryData.length > studentPageSize && (
-								<div className="p-4 border-t border-slate-100">
-									<TablePagination
-										currentPage={studentPage}
-										totalItems={studentSummaryData.length}
-										pageSize={studentPageSize}
-										totalPages={Math.ceil(
-											studentSummaryData.length / studentPageSize,
-										)}
-										onPageChange={setStudentPage}
-									/>
-								</div>
-							)}
-						</CardContent>
-					</Card>
-				</div>
-			)}
+						{studentSummaryData.length > studentPageSize && (
+							<div className="border-t border-slate-100 p-4 sm:px-6">
+								<TablePagination
+									currentPage={studentPage}
+									totalItems={studentSummaryData.length}
+									pageSize={studentPageSize}
+									totalPages={Math.ceil(
+										studentSummaryData.length / studentPageSize,
+									)}
+									onPageChange={setStudentPage}
+								/>
+							</div>
+						)}
+					</>
+				)}
+			</section>
 
-			{/* Modal Detail Sesi Riwayat */}
+			{/* Modal rincian sesi riwayat */}
 			{selectedHistorySession && (
 				<Dialog
 					open={!!selectedHistorySession}
 					onOpenChange={(open) => !open && setSelectedHistorySession(null)}
 				>
-					<DialogContent className="max-w-2xl">
+					<DialogContent className="max-h-[90vh] w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-2xl">
 						<DialogHeader>
-							<DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
-								<ClipboardCheck className="w-5 h-5 text-[#0517B0]" />
-								Rincian Sesi Presensi Piket
+							<DialogTitle className="text-base font-semibold text-slate-900 sm:text-lg">
+								{selectedHistorySession.groupName}
 							</DialogTitle>
-							<DialogDescription className="text-xs text-slate-500">
-								{selectedHistorySession.groupName} —{" "}
+							<DialogDescription className="text-sm text-slate-500">
 								{formatDateIndo(selectedHistorySession.sessionDate)}
 							</DialogDescription>
 						</DialogHeader>
 
-						<div className="space-y-4 py-2">
-							{/* Session Banner */}
-							<div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs">
-								<div>
-									<span className="text-slate-400 block text-[11px]">
-										Ruangan / Area
-									</span>
-									<span className="font-bold text-slate-800">
-										{selectedHistorySession.room}
-									</span>
-								</div>
-								<div>
-									<span className="text-slate-400 block text-[11px]">
-										Waktu Piket
-									</span>
-									<span className="font-bold text-slate-800">
-										{selectedHistorySession.startTime} -{" "}
-										{selectedHistorySession.endTime} WIB
-									</span>
-								</div>
-								<div>
-									<span className="text-slate-400 block text-[11px]">
-										Angkatan
-									</span>
-									<span className="font-bold text-slate-800">
-										Angkatan {selectedHistorySession.cohort}
-									</span>
-								</div>
-								<div>
-									<span className="text-slate-400 block text-[11px]">
-										Dicatat Oleh
-									</span>
-									<span className="font-bold text-slate-800">
-										{selectedHistorySession.recordedBy}
-									</span>
-								</div>
-							</div>
+						<div className="space-y-5">
+							<dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
+								{[
+									{ label: "Ruangan", value: selectedHistorySession.room },
+									{
+										label: "Waktu",
+										value: `${selectedHistorySession.startTime}–${selectedHistorySession.endTime}`,
+									},
+									{
+										label: "Angkatan",
+										value: selectedHistorySession.cohort,
+									},
+									{
+										label: "Dicatat oleh",
+										value: selectedHistorySession.recordedBy,
+									},
+								].map((item) => (
+									<div key={item.label} className="min-w-0">
+										<dt className="text-xs text-slate-500">{item.label}</dt>
+										<dd className="mt-0.5 break-words font-medium text-slate-900">
+											{item.value || "-"}
+										</dd>
+									</div>
+								))}
+							</dl>
 
 							{selectedHistorySession.notes && (
-								<div className="p-2.5 bg-blue-50/60 border border-blue-100 rounded-lg text-xs text-blue-900">
-									<span className="font-bold block mb-0.5">Catatan Piket:</span>
-									{selectedHistorySession.notes}
+								<div className="text-sm">
+									<p className="text-xs text-slate-500">Catatan</p>
+									<p className="mt-0.5 text-slate-700">
+										{selectedHistorySession.notes}
+									</p>
 								</div>
 							)}
 
-							{/* Members Attendance Table */}
-							<div className="border border-slate-200 rounded-lg overflow-hidden">
-								<Table>
-									<TableHeader className="bg-slate-50">
-										<TableRow>
-											<TableHead className="text-xs font-bold">NIM</TableHead>
-											<TableHead className="text-xs font-bold">
-												Nama Mahasiswa
-											</TableHead>
-											<TableHead className="text-xs font-bold text-center">
-												Status
-											</TableHead>
-											<TableHead className="text-xs font-bold">
-												Keterangan
-											</TableHead>
-										</TableRow>
-									</TableHeader>
-									<TableBody className="divide-y divide-slate-100 text-xs">
-										{selectedHistorySession.records.map((r: any) => (
-											<TableRow key={r.id}>
-												<TableCell className="font-mono text-slate-500">
-													{r.student?.nim || "-"}
-												</TableCell>
-												<TableCell className="font-bold text-slate-800">
-													{r.student?.name || "-"}
-												</TableCell>
-												<TableCell className="text-center">
-													{r.status === "hadir" ? (
-														<Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 font-bold">
-															Hadir
-														</Badge>
-													) : r.status === "izin" ? (
-														<Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 font-bold">
-															Izin
-														</Badge>
-													) : r.status === "sakit" ? (
-														<Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100 font-bold">
-															Sakit
-														</Badge>
-													) : (
-														<Badge className="bg-rose-100 text-rose-800 hover:bg-rose-100 font-bold">
-															Alpha
-														</Badge>
-													)}
-												</TableCell>
-												<TableCell className="text-slate-600">
-													{r.notes || "-"}
-												</TableCell>
-											</TableRow>
-										))}
-									</TableBody>
-								</Table>
-							</div>
+							<ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+								{selectedHistorySession.records.map((r: any) => (
+									<li
+										key={r.id}
+										className="flex items-start justify-between gap-3 px-4 py-3"
+									>
+										<div className="min-w-0">
+											<p className="truncate text-sm font-medium text-slate-900">
+												{r.student?.name || "-"}
+											</p>
+											<p className="mt-0.5 text-xs break-words text-slate-500">
+												{r.student?.nim || "-"}
+												{r.notes && ` · ${r.notes}`}
+											</p>
+										</div>
+										<span
+											className={cn(
+												"shrink-0 text-sm capitalize",
+												r.status === "alpha"
+													? "text-rose-600"
+													: "text-slate-700",
+											)}
+										>
+											{r.status || "alpha"}
+										</span>
+									</li>
+								))}
+							</ul>
 						</div>
 
-						<DialogFooter>
+						<div className="flex justify-end pt-2">
 							<Button
 								variant="outline"
-								size="sm"
 								onClick={() => setSelectedHistorySession(null)}
-								className="text-xs"
+								className="h-11 w-full sm:h-9 sm:w-auto"
 							>
 								Tutup
 							</Button>
-						</DialogFooter>
+						</div>
 					</DialogContent>
 				</Dialog>
 			)}
 
-			{/* Modal Input & Kelola Presensi Harian Kelompok */}
+			{/* Modal input & kelola presensi harian kelompok */}
 			{attendanceModalGroup && (
 				<GroupAttendanceDialog
 					group={attendanceModalGroup}
@@ -1747,6 +1314,14 @@ export function KehadiranPiketDashboard({
 		</div>
 	);
 }
+
+const MEMBER_STATUSES = [
+	{ key: "hadir", label: "Hadir" },
+	{ key: "terlambat", label: "Terlambat" },
+	{ key: "izin", label: "Izin" },
+	{ key: "sakit", label: "Sakit" },
+	{ key: "alpha", label: "Tanpa Keterangan" },
+] as const;
 
 /**
  * Modal Dialog untuk Input & Kelola Detail Kehadiran Kelompok Piket
@@ -1781,7 +1356,7 @@ function GroupAttendanceDialog({
 	onStatusChange: (
 		scheduleId: number,
 		studentId: number,
-		status: "hadir" | "izin" | "sakit" | "alpha",
+		status: "hadir" | "terlambat" | "izin" | "sakit" | "alpha",
 	) => void;
 	onNotesChange: (scheduleId: number, studentId: number, notes: string) => void;
 	onSessionNotesChange: (scheduleId: number, notes: string) => void;
@@ -1793,308 +1368,168 @@ function GroupAttendanceDialog({
 		draft !== undefined ? draft.sessionNotes : group.sessionNotes || "";
 	const isModified = draft?.isModified || false;
 
-	const hadirCount = members.filter((m) => m.status === "hadir").length;
-	const izinCount = members.filter((m) => m.status === "izin").length;
-	const sakitCount = members.filter((m) => m.status === "sakit").length;
-	const alphaCount = members.filter((m) => m.status === "alpha").length;
+	const count = (s: AttendanceStatus) =>
+		members.filter((m) => m.status === s).length;
 	const unrecordedCount = members.filter((m) => !m.status).length;
 	const totalMembers = members.length;
+	const sessionNotesId = `piket-notes-${group.schedule.id}`;
 
 	return (
 		<Dialog open={true} onOpenChange={(open) => !open && onClose()}>
-			<DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto p-0 gap-0 rounded-2xl border-slate-200 shadow-2xl">
-				{/* Modal Header */}
-				<div className="p-5 sm:p-6 bg-slate-50/80 border-b border-slate-100 rounded-t-2xl">
-					<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-						<div className="space-y-1">
-							<div className="flex items-center gap-2 flex-wrap">
-								<div className="p-1.5 bg-blue-100 text-[#0517B0] rounded-md">
-									<ClipboardCheck className="w-5 h-5" />
-								</div>
-								<h2 className="text-lg font-bold text-slate-900">
-									{group.schedule.groupName}
-								</h2>
-								<Badge
-									variant="outline"
-									className="text-[11px] bg-white text-slate-700 border-slate-200"
-								>
-									Angkatan {group.schedule.cohort}
-								</Badge>
-								<Badge className="bg-blue-100 text-blue-700 border-blue-200 hover:bg-blue-100 text-[11px] font-bold">
-									{group.schedule.dayOfWeek}
-								</Badge>
-							</div>
+			<DialogContent className="flex max-h-[90vh] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+				<div className="shrink-0 border-b border-slate-100 px-4 py-4 pr-12 sm:px-6">
+					<DialogTitle className="text-base font-semibold text-slate-900 sm:text-lg">
+						{group.schedule.groupName}
+					</DialogTitle>
+					<DialogDescription className="mt-0.5 text-sm text-slate-500">
+						{boardDayName}, {formatDateIndo(boardDate)} · {group.schedule.room}
+						{group.schedule.startTime &&
+							group.schedule.endTime &&
+							` · ${group.schedule.startTime}–${group.schedule.endTime}`}{" "}
+						· Angkatan {group.schedule.cohort}
+					</DialogDescription>
+				</div>
 
-							<div className="flex items-center gap-3.5 text-xs text-slate-500 flex-wrap pt-0.5">
-								<span className="flex items-center gap-1 font-medium text-slate-700">
-									<CalendarIcon className="w-3.5 h-3.5 text-slate-400" />
-									{boardDayName}, {formatDateIndo(boardDate)}
-								</span>
-								<span className="flex items-center gap-1">
-									<MapPin className="w-3.5 h-3.5 text-slate-400" />
-									{group.schedule.room}
-								</span>
-								{group.schedule.startTime && group.schedule.endTime && (
-									<span className="flex items-center gap-1">
-										<Clock className="w-3.5 h-3.5 text-slate-400" />
-										{group.schedule.startTime} - {group.schedule.endTime} WIB
-									</span>
-								)}
-							</div>
-						</div>
-
-						{/* Quick Action: Mark All Hadir */}
+				<div className="flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6">
+					<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+						<p className="text-sm text-slate-600 tabular-nums">
+							{count("hadir")} hadir · {count("izin")} izin · {count("sakit")}{" "}
+							sakit · {count("alpha")} alpha
+							<span className="block text-xs text-slate-500">
+								{totalMembers - unrecordedCount}/{totalMembers} mahasiswa
+								tercatat
+							</span>
+						</p>
 						{canEdit && (
 							<Button
 								type="button"
-								size="sm"
+								variant="outline"
 								onClick={() => onMarkAllHadir(group.schedule.id)}
-								className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold gap-1.5 shadow-xs shrink-0 self-end sm:self-auto h-8"
+								className="h-11 w-full shrink-0 px-4 sm:h-9 sm:w-auto"
 							>
-								<Check className="w-3.5 h-3.5" />
-								Tandai Semua Hadir
+								Tandai semua hadir
 							</Button>
 						)}
 					</div>
-				</div>
 
-				{/* Modal Body */}
-				<div className="p-5 sm:p-6 space-y-5 bg-white">
-					{/* Live Progress Bar & Quick Stats */}
-					<div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 space-y-2">
-						<div className="flex justify-between items-center text-xs font-semibold">
-							<div className="flex items-center gap-3">
-								<span className="text-emerald-700 flex items-center gap-1">
-									<span className="w-2 h-2 rounded-full bg-emerald-500" />
-									{hadirCount} Hadir
-								</span>
-								<span className="text-amber-700 flex items-center gap-1">
-									<span className="w-2 h-2 rounded-full bg-amber-500" />
-									{izinCount} Izin
-								</span>
-								<span className="text-blue-700 flex items-center gap-1">
-									<span className="w-2 h-2 rounded-full bg-blue-500" />
-									{sakitCount} Sakit
-								</span>
-								<span className="text-rose-700 flex items-center gap-1">
-									<span className="w-2 h-2 rounded-full bg-rose-500" />
-									{alphaCount} Alpha
-								</span>
-							</div>
-							<span className="text-slate-500 font-mono text-[11px]">
-								{totalMembers - unrecordedCount}/{totalMembers} Mahasiswa
-								Tercatat
-							</span>
-						</div>
-
-						<div className="w-full bg-slate-200/80 rounded-full h-2 flex overflow-hidden">
-							<div
-								style={{
-									width: `${totalMembers > 0 ? (hadirCount / totalMembers) * 100 : 0}%`,
-								}}
-								className="bg-emerald-500 h-full transition-all duration-300"
-							/>
-							<div
-								style={{
-									width: `${totalMembers > 0 ? (izinCount / totalMembers) * 100 : 0}%`,
-								}}
-								className="bg-amber-500 h-full transition-all duration-300"
-							/>
-							<div
-								style={{
-									width: `${totalMembers > 0 ? (sakitCount / totalMembers) * 100 : 0}%`,
-								}}
-								className="bg-blue-500 h-full transition-all duration-300"
-							/>
-							<div
-								style={{
-									width: `${totalMembers > 0 ? (alphaCount / totalMembers) * 100 : 0}%`,
-								}}
-								className="bg-rose-500 h-full transition-all duration-300"
-							/>
-						</div>
-					</div>
-
-					{/* Member Attendance Rows */}
-					<div className="space-y-2">
-						<Label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-							Daftar Anggota Kelompok ({totalMembers} Mahasiswa)
-						</Label>
-						<div className="border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden">
-							{members.map((member, index) => (
-								<div
-									key={member.studentId || index}
-									className="p-3.5 flex flex-col sm:flex-row justify-between sm:items-center gap-3 hover:bg-slate-50/60 transition-colors"
-								>
-									{/* Student Info */}
-									<div className="flex items-center gap-3 min-w-0">
-										<div className="w-8 h-8 rounded-full bg-blue-100 text-[#0517B0] flex items-center justify-center font-bold text-xs shrink-0">
-											{member.name.substring(0, 2).toUpperCase()}
-										</div>
-										<div className="min-w-0">
-											<p className="text-sm font-bold text-slate-900 truncate">
-												{member.name}
-											</p>
-											<p className="text-xs text-slate-400 font-mono">
-												NIM: {member.nim || "-"}
-											</p>
-										</div>
-									</div>
-
-									{/* Status Buttons & Notes */}
-									<div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-										{/* Segmented Status Toggle */}
-										<div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
-											<button
-												type="button"
-												disabled={!canEdit}
-												onClick={() =>
-													onStatusChange(
-														group.schedule.id,
-														member.studentId,
-														"hadir",
-													)
-												}
-												className={cn(
-													"px-3 py-1.5 text-xs font-bold rounded-md transition-all text-center",
-													member.status === "hadir"
-														? "bg-emerald-600 text-white shadow-xs"
-														: "text-slate-600 hover:text-slate-900 hover:bg-slate-200/70",
-												)}
-											>
-												Hadir
-											</button>
-											<button
-												type="button"
-												disabled={!canEdit}
-												onClick={() =>
-													onStatusChange(
-														group.schedule.id,
-														member.studentId,
-														"izin",
-													)
-												}
-												className={cn(
-													"px-3 py-1.5 text-xs font-bold rounded-md transition-all text-center",
-													member.status === "izin"
-														? "bg-amber-500 text-white shadow-xs"
-														: "text-slate-600 hover:text-slate-900 hover:bg-slate-200/70",
-												)}
-											>
-												Izin
-											</button>
-											<button
-												type="button"
-												disabled={!canEdit}
-												onClick={() =>
-													onStatusChange(
-														group.schedule.id,
-														member.studentId,
-														"sakit",
-													)
-												}
-												className={cn(
-													"px-3 py-1.5 text-xs font-bold rounded-md transition-all text-center",
-													member.status === "sakit"
-														? "bg-blue-600 text-white shadow-xs"
-														: "text-slate-600 hover:text-slate-900 hover:bg-slate-200/70",
-												)}
-											>
-												Sakit
-											</button>
-											<button
-												type="button"
-												disabled={!canEdit}
-												onClick={() =>
-													onStatusChange(
-														group.schedule.id,
-														member.studentId,
-														"alpha",
-													)
-												}
-												className={cn(
-													"px-3 py-1.5 text-xs font-bold rounded-md transition-all text-center",
-													member.status === "alpha"
-														? "bg-rose-600 text-white shadow-xs"
-														: "text-slate-600 hover:text-slate-900 hover:bg-slate-200/70",
-												)}
-											>
-												Alpha
-											</button>
-										</div>
-
-										{/* Member Note Input */}
-										<Input
-											placeholder="Keterangan..."
-											disabled={!canEdit}
-											value={member.notes || ""}
-											onChange={(e) =>
-												onNotesChange(
-													group.schedule.id,
-													member.studentId,
-													e.target.value,
-												)
-											}
-											className="h-8 text-xs w-full sm:w-32 border-slate-200 bg-white"
-										/>
-									</div>
+					<ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+						{members.map((member, index) => (
+							<li
+								key={member.studentId || index}
+								className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between"
+							>
+								<div className="min-w-0">
+									<p className="truncate text-sm font-medium text-slate-900">
+										{member.name}
+									</p>
+									<p className="mt-0.5 text-xs text-slate-500">
+										{member.nim || "NIM belum ada"}
+									</p>
 								</div>
-							))}
-						</div>
-					</div>
 
-					{/* Group General Notes */}
+								<div className="flex flex-col gap-2 sm:flex-row sm:items-center md:shrink-0">
+									<fieldset className="m-0 min-w-0 border-0 grid grid-cols-4 gap-1 rounded-lg bg-slate-100 p-1">
+										<legend className="sr-only">{`Status kehadiran ${member.name}`}</legend>
+										{MEMBER_STATUSES.map((st) => {
+											const active = member.status === st.key;
+											return (
+												<button
+													key={st.key}
+													type="button"
+													disabled={!canEdit}
+													aria-pressed={active}
+													onClick={() =>
+														onStatusChange(
+															group.schedule.id,
+															member.studentId,
+															st.key,
+														)
+													}
+													className={cn(
+														"min-h-11 rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 disabled:cursor-not-allowed sm:min-h-8",
+														active
+															? cn(
+																	"bg-white shadow-xs",
+																	st.key === "alpha"
+																		? "text-rose-600"
+																		: "text-slate-900",
+																)
+															: "text-slate-600 hover:text-slate-900",
+													)}
+												>
+													{st.label}
+												</button>
+											);
+										})}
+									</fieldset>
+
+									<Input
+										aria-label={`Keterangan ${member.name}`}
+										placeholder="Keterangan"
+										disabled={!canEdit}
+										value={member.notes || ""}
+										onChange={(e) =>
+											onNotesChange(
+												group.schedule.id,
+												member.studentId,
+												e.target.value,
+											)
+										}
+										className="h-11 w-full text-sm sm:h-9 sm:w-36"
+									/>
+								</div>
+							</li>
+						))}
+					</ul>
+
 					<div className="space-y-1.5">
-						<Label className="text-xs font-bold text-slate-700">
-							Catatan Kebersihan / Kendala Piket (Opsional)
+						<Label
+							htmlFor={sessionNotesId}
+							className="text-xs font-medium text-slate-600"
+						>
+							Catatan kebersihan atau kendala (opsional)
 						</Label>
 						<Input
-							placeholder="Tuliskan catatan kondisi ruangan atau evaluasi kebersihan kelompok..."
+							id={sessionNotesId}
+							placeholder="Kondisi ruangan atau evaluasi kelompok"
 							disabled={!canEdit}
 							value={sessionNotes}
 							onChange={(e) =>
 								onSessionNotesChange(group.schedule.id, e.target.value)
 							}
-							className="h-9 text-xs border-slate-200 bg-white"
+							className="h-11 text-sm sm:h-9"
 						/>
 					</div>
 				</div>
 
-				{/* Modal Footer */}
-				<div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-200 flex flex-col-reverse sm:flex-row justify-between items-stretch sm:items-center gap-3 rounded-b-2xl">
-					<div className="text-xs text-slate-500 font-medium text-center sm:text-left">
-						{isModified && (
-							<span className="text-amber-600 font-semibold flex items-center gap-1 justify-center sm:justify-start">
-								<span>✏️</span> Perubahan belum disimpan permanen
-							</span>
-						)}
-					</div>
-
-					<div className="flex items-center gap-2 justify-end">
+				<div className="flex shrink-0 flex-col-reverse gap-3 border-t border-slate-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+					<p className="text-center text-xs text-amber-700 sm:text-left">
+						{isModified && "Perubahan belum disimpan"}
+					</p>
+					<div className="flex flex-col-reverse gap-2 sm:flex-row">
 						<Button
 							type="button"
 							variant="outline"
-							size="sm"
 							onClick={onClose}
 							disabled={isSaving}
-							className="h-9 px-4 text-xs font-medium border-slate-200"
+							className="h-11 px-4 sm:h-9"
 						>
 							Batal
 						</Button>
 						{canEdit && (
 							<Button
 								type="button"
-								size="sm"
 								disabled={isSaving}
 								onClick={() => onSave(group.schedule.id)}
-								className="h-9 px-5 text-xs font-bold gap-1.5 bg-[#0517B0] hover:bg-[#0517B0]/90 text-white shadow-xs"
+								className="h-11 gap-2 bg-[#0517B0] px-5 text-white hover:bg-[#0517B0]/90 sm:h-9"
 							>
-								{isSaving ? (
-									<Loader2 className="w-3.5 h-3.5 animate-spin" />
-								) : (
-									<Save className="w-3.5 h-3.5" />
+								{isSaving && (
+									<Loader2
+										className="h-4 w-4 animate-spin"
+										aria-hidden="true"
+									/>
 								)}
-								Simpan Presensi
+								Simpan presensi
 							</Button>
 						)}
 					</div>

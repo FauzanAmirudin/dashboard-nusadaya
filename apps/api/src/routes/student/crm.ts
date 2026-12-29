@@ -35,6 +35,7 @@ import {
 	vocabLogs,
 	weeklyEvents,
 } from "../../db/schema";
+import { beforeAccRevoke } from "../../lib/acc-revoke";
 import {
 	recordAuditEvent,
 	recordFileAudit,
@@ -89,6 +90,17 @@ async function cancelCrmAcc(context: any) {
 		};
 	}
 	const id = Number(params.id);
+	// Setelah direktur menyetujui hanya superadmin; dicatat & mahasiswa diberi tahu
+	const revoked = await beforeAccRevoke({
+		studentId: id,
+		panel: "crm",
+		user,
+		reason: (context.query?.alasan ?? "") as string,
+	});
+	if (revoked) {
+		set.status = revoked.status;
+		return { success: false, message: revoked.message };
+	}
 	const change = await withCrmRow(
 		id,
 		{ user, request: context.request, reason: "pembatalan ACC" },
@@ -429,12 +441,6 @@ export const crmRoutes = new Elysia()
 		const piketRate =
 			piketTotal > 0 ? Math.round((piketPresent / piketTotal) * 100) : 0;
 
-		const barisTotal = academic?.attendanceBarisTotal ?? 0;
-		const barisPresent = academic?.attendanceBarisPresent ?? 0;
-		const barisLate = academic?.attendanceBarisLate ?? 0;
-		const barisRate =
-			barisTotal > 0 ? Math.round((barisPresent / barisTotal) * 100) : 100;
-
 		const odsTotal = academic?.attendanceOdsTotal ?? 0;
 		const odsPresent = academic?.attendanceOdsPresent ?? 0;
 		const odsRate =
@@ -469,9 +475,6 @@ export const crmRoutes = new Elysia()
 					attendanceOdsPresent: 0,
 					attendancePramagangTotal: 0,
 					attendancePramagangPresent: 0,
-					attendanceBarisTotal: 0,
-					attendanceBarisPresent: 0,
-					attendanceBarisLate: 0,
 				},
 				courses: courses.map((c) => {
 					const total = c.totalMeetings || 16;
@@ -506,10 +509,6 @@ export const crmRoutes = new Elysia()
 					piketTotal,
 					piketPresent,
 					piketRate,
-					barisTotal,
-					barisPresent,
-					barisLate,
-					barisRate,
 					odsTotal,
 					odsPresent,
 					odsRate,

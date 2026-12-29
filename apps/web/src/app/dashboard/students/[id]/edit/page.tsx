@@ -1032,7 +1032,9 @@ export default function EditStudentPage() {
 
 			// Tab 2
 			schoolOrigin: form.schoolOrigin || undefined,
-			lastEducation: form.lastEducation || undefined,
+			lastEducation: (form.lastEducation || undefined) as
+				| (typeof LAST_EDUCATION_OPTIONS)[number]
+				| undefined,
 			priorCollege: form.hasStudiedCollege === "Ya" ? form.priorCollege : "",
 			schoolAddress: form.schoolAddress || undefined,
 			schoolMajor: form.schoolMajor || undefined,

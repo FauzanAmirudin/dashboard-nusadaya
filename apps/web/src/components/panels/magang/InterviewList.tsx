@@ -45,11 +45,13 @@ export function InterviewList({
 	studentId,
 	canEdit,
 	blockedReason = null,
+	onSaved,
 }: {
 	studentId: number;
 	canEdit: boolean;
 	/** Alasan wawancara baru belum boleh dicatat (prasyarat Magang belum lengkap) */
 	blockedReason?: string | null;
+	onSaved?: () => Promise<void> | void;
 }) {
 	const [items, setItems] = useState<Interview[]>([]);
 	const [isLoading, setIsLoading] = useState(true);
@@ -95,6 +97,7 @@ export function InterviewList({
 			await load(); // kembalikan ke data server
 		} else {
 			toast.success("Wawancara disimpan");
+			await onSaved?.();
 		}
 		setSavingId(null);
 	};
@@ -203,7 +206,7 @@ export function InterviewList({
 									</label>
 									<Input
 										id={`iv-partner-${it.id}`}
-										placeholder="Contoh: Grand Hyatt / Hong Ta"
+										placeholder="Contoh: Grand Hyatt Taipei"
 										className={rowInputClass}
 										value={it.partnerName ?? ""}
 										disabled={!canEdit}

@@ -1,11 +1,10 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { db } from "../../db";
 import {
 	academicAttitudeLogs,
 	academicData,
 	academicDocuments,
-	auditLogs,
 	counselingLogs,
 	courseGradeDocuments,
 	courseGrades,
@@ -14,11 +13,10 @@ import {
 	crmLogs,
 	entrepreneurshipRecords,
 	feeShareRecipients,
-	finalDecision,
 	financeData,
 	financeDocuments,
 	internalNotes,
-	internshipData,
+	type internshipData,
 	internshipDocuments,
 	paData,
 	paDocuments,
@@ -37,13 +35,35 @@ import {
 import { recordFileAudit } from "../../lib/audit.service";
 import { CRM_WAITING_MESSAGE } from "../../lib/crm-content";
 import { withCrmRow } from "../../lib/crm-store";
+import {
+	isPanelLockedByAcc,
+	magangDocFieldMap,
+} from "../../lib/document-flags";
 import { canManageInternship } from "../../lib/internship-rules";
+import {
+	invalidateMagangCaches,
+	recalculateInternshipStatus,
+	syncPmbIdentityToMagang,
+	upsertInternshipFlags,
+} from "../../lib/magang-sync";
+import {
+	isPasFotoKey,
+	isPasFotoLengkap,
+	PAS_FOTO_EXT,
+	PAS_FOTO_MIME,
+	PAS_FOTO_TYPES,
+} from "../../lib/pas-foto";
 import { hasRole } from "../../lib/permissions";
 import {
 	checkPmbItemOnUpload,
 	uncheckPmbItemIfNoFile,
 } from "../../lib/pmb-checklist";
 import { denyStudentRead } from "../../lib/student-access";
+import {
+	checkUploadContent,
+	isStudentUploadKey,
+	isStudentUploadPanel,
+} from "../../lib/student-upload-policy";
 import { fileService } from "../../modules/file/service/file.service";
 import { invalidateCrmCaches } from "./crm";
 import { invalidateFinanceCaches } from "./finance";
@@ -86,6 +106,8 @@ async function denyCrmWrite(studentId: number, set: any) {
 	}
 	return null;
 }
+
+const AGENCY_PAYMENT_DOC_KEYS = ["agen_dp", "agen_pelunasan"];
 
 export const documentsRoutes = new Elysia()
 	.get("/:id/:panel/documents", async (context) => {
@@ -145,8 +167,12 @@ export const documentsRoutes = new Elysia()
 				return { success: false, message: "Unauthorized" };
 			}
 
+			// Akun mahasiswa diperiksa terpisah di bawah (berkas milik sendiri saja)
+			const isStudentAccount =
+				user.role === "mahasiswa" && !hasRole(user, "superadmin");
+
 			// Dokumen PMB milik staf hanya boleh diunggah tim PMB
-			if (panel === "pmb" && !hasRole(user, "pmb")) {
+			if (panel === "pmb" && !isStudentAccount && !hasRole(user, "pmb")) {
 				set.status = 403;
 				return {
 					success: false,
@@ -154,9 +180,12 @@ export const documentsRoutes = new Elysia()
 				};
 			}
 
-			// Berkas Magang dan pasca-magang hanya diunggah tim Magang
+			// Berkas Magang dan pasca-magang dari staf hanya diunggah tim Magang
+			// (bukti pembayaran agensi: khusus Finance, diperiksa di bawah)
 			if (
 				(panel === "magang" || panel === "post-internship") &&
+				!isStudentAccount &&
+				!AGENCY_PAYMENT_DOC_KEYS.includes(documentKey) &&
 				!canManageInternship(user)
 			) {
 				set.status = 403;
@@ -167,9 +196,6 @@ export const documentsRoutes = new Elysia()
 			}
 
 			// Berkas CRM dari staf: hanya tim CRM, dengan jenis dokumen resmi.
-			// Akun mahasiswa diperiksa terpisah di bawah.
-			const isStudentAccount =
-				user.role === "mahasiswa" && !hasRole(user, "superadmin");
 			if (panel === "crm" && !isStudentAccount) {
 				if (!hasRole(user, "crm", "superadmin")) {
 					set.status = 403;
@@ -191,6 +217,28 @@ export const documentsRoutes = new Elysia()
 				["image/jpeg", "image/png"].includes(file?.type);
 
 			if (
+				AGENCY_PAYMENT_DOC_KEYS.includes(documentKey) &&
+				!hasRole(user, "finance", "superadmin")
+			) {
+				set.status = 403;
+				return {
+					success: false,
+					message: "Bukti pembayaran agensi hanya dapat diunggah oleh Finance",
+				};
+			}
+
+			if (isPasFotoKey(documentKey)) {
+				const okFoto =
+					PAS_FOTO_MIME.includes(file?.type) ||
+					(!file?.type && PAS_FOTO_EXT.test(file?.name ?? ""));
+				if (!okFoto || !PAS_FOTO_EXT.test(file?.name ?? "")) {
+					set.status = 400;
+					return {
+						success: false,
+						message: "Pas foto wajib berformat gambar JPG, JPEG, atau PNG",
+					};
+				}
+			} else if (
 				!isAllowedImage &&
 				file?.type !== "application/pdf" &&
 				!file?.name?.toLowerCase().endsWith(".pdf")
@@ -205,6 +253,15 @@ export const documentsRoutes = new Elysia()
 			if (file.size > 5 * 1024 * 1024) {
 				set.status = 400;
 				return { success: false, message: "Ukuran file maksimal 5MB" };
+			}
+			// Periksa isi berkas asli, supaya ekstensi yang sekadar diganti ditolak.
+			const contentError = await checkUploadContent(
+				file,
+				isPasFotoKey(documentKey) || isAllowedImage ? "image" : "pdf",
+			);
+			if (contentError) {
+				set.status = 400;
+				return { success: false, message: contentError };
 			}
 
 			let table: any;
@@ -249,56 +306,107 @@ export const documentsRoutes = new Elysia()
 						message: "Anda tidak diizinkan mengunggah dokumen mahasiswa lain",
 					};
 				}
-				// Mahasiswa hanya diizinkan upload ke panel CRM dengan documentKey tertentu
-				if (panel !== "crm") {
+				// Mahasiswa diizinkan upload ke panel CRM (dokumen tertentu) atau panel post-internship (3 berkas kepulangan)
+				if (panel === "post-internship") {
+					const postAllowedKeys = [
+						"logbook",
+						"laporan_akhir",
+						"video_portofolio",
+					];
+					if (!postAllowedKeys.includes(documentKey)) {
+						set.status = 403;
+						return {
+							success: false,
+							message: "Jenis berkas kepulangan tidak valid",
+						};
+					}
+				} else if (isStudentUploadPanel(panel)) {
+					if (!isStudentUploadKey(panel, documentKey)) {
+						set.status = 403;
+						return {
+							success: false,
+							message: "Jenis dokumen tidak diizinkan untuk diunggah mahasiswa",
+						};
+					}
+					const locked = await isPanelLockedByAcc(panel, studentId);
+					if (locked) {
+						set.status = 403;
+						return {
+							success: false,
+							message: `Panel ${panel.toUpperCase()} sudah disetujui (ACC). Berkas tidak dapat diunggah.`,
+						};
+					}
+					// Berkas versi terbaru yang sudah disetujui staf tidak bisa diganti mahasiswa.
+					const [latest] = await db
+						.select()
+						.from(table)
+						.where(
+							and(
+								eq(table.studentId, studentId),
+								eq(table.documentKey, documentKey),
+							),
+						)
+						.orderBy(desc(table.uploadedAt))
+						.limit(1);
+					if (latest?.isVerified && !latest.rejectedAt) {
+						set.status = 403;
+						return {
+							success: false,
+							message: "Berkas sudah disetujui dan tidak dapat diganti.",
+						};
+					}
+				} else if (panel !== "crm") {
 					set.status = 403;
 					return {
 						success: false,
-						message: "Anda hanya diizinkan mengunggah dokumen CRM",
-					};
-				}
-				const crmAllowedKeys = [
-					"ods_1_report",
-					"ods_2_report",
-					"ods_3_report",
-					"ods_4_report",
-					"ods_5_report",
-					"ods_report",
-					"ods_1",
-					"ods_2",
-					"ods_3",
-					"ods_4",
-					"ods_5",
-					"ods_documentation",
-					"pramagang_report",
-					"pramagang",
-					"pramagang_documentation",
-					"tri_dharma_report",
-					"tri_dharma_pkm_report",
-					"tri_dharma_penelitian_report",
-					"tri_dharma_documentation",
-				];
-				const isAllowedKey =
-					crmAllowedKeys.includes(documentKey) ||
-					documentKey.startsWith("tri_dharma");
-				if (!isAllowedKey) {
-					set.status = 403;
-					return {
-						success: false,
-						message: "Jenis dokumen tidak diizinkan untuk diupload mahasiswa",
+						message: "Anda tidak diizinkan mengunggah dokumen di panel ini",
 					};
 				}
 
-				const currentCrm = await db.query.crmData.findFirst({
-					where: eq(crmData.studentId, studentId),
-				});
-				if (currentCrm?.isAcc) {
-					set.status = 403;
-					return {
-						success: false,
-						message:
-							"Panel CRM telah disetujui resmi (ACC). Dokumen tidak dapat diunggah.",
-					};
+				if (panel === "crm") {
+					const crmAllowedKeys = [
+						"ods_1_report",
+						"ods_2_report",
+						"ods_3_report",
+						"ods_4_report",
+						"ods_5_report",
+						"ods_report",
+						"ods_1",
+						"ods_2",
+						"ods_3",
+						"ods_4",
+						"ods_5",
+						"ods_documentation",
+						"pramagang_report",
+						"pramagang",
+						"pramagang_documentation",
+						"tri_dharma_report",
+						"tri_dharma_pkm_report",
+						"tri_dharma_penelitian_report",
+						"tri_dharma_documentation",
+					];
+					const isAllowedKey =
+						crmAllowedKeys.includes(documentKey) ||
+						documentKey.startsWith("tri_dharma");
+					if (!isAllowedKey) {
+						set.status = 403;
+						return {
+							success: false,
+							message: "Jenis dokumen tidak diizinkan untuk diupload mahasiswa",
+						};
+					}
+
+					const currentCrm = await db.query.crmData.findFirst({
+						where: eq(crmData.studentId, studentId),
+					});
+					if (currentCrm?.isAcc) {
+						set.status = 403;
+						return {
+							success: false,
+							message:
+								"Panel CRM telah disetujui resmi (ACC). Dokumen tidak dapat diunggah.",
+						};
+					}
 				}
 			}
 
@@ -329,6 +437,16 @@ export const documentsRoutes = new Elysia()
 
 			// Allow multiple files per documentKey by NOT deleting the old ones
 
+			// Berkas PMB yang diunggah staf PMB langsung terverifikasi (tidak ada tombol verifikasi terpisah).
+			const studentUploader =
+				user.role === "mahasiswa" && !hasRole(user, "superadmin");
+			const autoVerify =
+				(panel === "pmb" && hasRole(user, "pmb", "superadmin")) ||
+				(panel === "magang" && hasRole(user, "magang", "superadmin")) ||
+				(panel === "akademik" && hasRole(user, "akademik", "superadmin"))
+					? { isVerified: true, verifiedAt: new Date(), verifiedBy: user.id }
+					: {};
+
 			await db.insert(table).values({
 				studentId,
 				documentKey,
@@ -337,6 +455,7 @@ export const documentsRoutes = new Elysia()
 				fileSize: file.size,
 				mimeType: file.type,
 				uploadedBy: user.id,
+				...autoVerify,
 			});
 
 			// Jika panel finance: simpan bukti bayar, dan tandai LUNAS hanya bila
@@ -542,8 +661,31 @@ export const documentsRoutes = new Elysia()
 			}
 
 			// Jika panel pmb, update field checklist terkait & invalidate cache
-			if (panel === "pmb") {
+			if (panel === "pmb" && !studentUploader) {
+				// Lewat applyPmbChecklist: riwayat checklist & ACC ikut diperbarui
 				await checkPmbItemOnUpload(studentId, documentKey, user.id);
+
+				if (PAS_FOTO_TYPES.some((p) => p.key === documentKey)) {
+					const row = await db.query.pmbData.findFirst({
+						where: eq(pmbData.studentId, studentId),
+					});
+					if (row && isPasFotoLengkap(row)) {
+						await checkPmbItemOnUpload(studentId, "pas_foto", user.id);
+					}
+				}
+
+				if (
+					[
+						"pas_foto",
+						...PAS_FOTO_TYPES.map((p) => p.key),
+						"ktp",
+						"kk",
+						"ijazah",
+					].includes(documentKey)
+				) {
+					await syncPmbIdentityToMagang(studentId);
+				}
+
 				await invalidatePmbCache(studentId);
 			}
 
@@ -566,6 +708,57 @@ export const documentsRoutes = new Elysia()
 				summary: `Mengunggah berkas "${originalName}" (${documentKey}) pada panel ${panel.toUpperCase()}`,
 				request: context.request,
 			});
+
+			// Jika panel magang: otomatis centang checklist yang sesuai dengan dokumen PDF yang diunggah
+			if (panel === "magang" && !studentUploader) {
+				const internshipUpdate: Partial<typeof internshipData.$inferInsert> = {
+					...(magangDocFieldMap[documentKey] ?? {}),
+				};
+
+				if (
+					documentKey === "asesmen_kompetensi" ||
+					documentKey === "surat_pernyataan_keberangkatan"
+				) {
+					const studentInternDocs = await db
+						.select({ documentKey: internshipDocuments.documentKey })
+						.from(internshipDocuments)
+						.where(eq(internshipDocuments.studentId, studentId));
+					const keySet = new Set(studentInternDocs.map((d) => d.documentKey));
+					if (documentKey === "surat_pernyataan_keberangkatan") {
+						internshipUpdate.asesmenPernyataanReady = true;
+					}
+					if (
+						keySet.has("asesmen_kompetensi") &&
+						keySet.has("surat_pernyataan_keberangkatan")
+					) {
+						internshipUpdate.asesmenReady = true;
+						internshipUpdate.pdtReady = true;
+					}
+				}
+
+				if (Object.keys(internshipUpdate).length > 0) {
+					await upsertInternshipFlags(studentId, internshipUpdate);
+				} else {
+					await recalculateInternshipStatus(studentId);
+				}
+			}
+
+			// Jika panel post-internship: otomatis centang checklist syarat akhir saat berkas diunggah
+			if (panel === "post-internship") {
+				const postDocFieldMap: Record<
+					string,
+					Partial<typeof internshipData.$inferInsert>
+				> = {
+					logbook: { logbookReady: true },
+					laporan_akhir: { laporanAkhirReady: true },
+					video_portofolio: { videoDokumentasiReady: true },
+				};
+
+				const postUpdate = postDocFieldMap[documentKey];
+				if (postUpdate) {
+					await upsertInternshipFlags(studentId, postUpdate);
+				}
+			}
 
 			return { success: true, message: "Dokumen berhasil diunggah", fileUrl };
 		},
@@ -616,6 +809,23 @@ export const documentsRoutes = new Elysia()
 				return { success: false, message: "Invalid panel" };
 		}
 
+		const [targetDoc] = await db
+			.select()
+			.from(table)
+			.where(and(eq(table.studentId, studentId), eq(table.id, docId)))
+			.limit(1);
+
+		const isAgencyPaymentDoc = Boolean(
+			targetDoc && AGENCY_PAYMENT_DOC_KEYS.includes(targetDoc.documentKey),
+		);
+		if (isAgencyPaymentDoc && !hasRole(user, "finance", "superadmin")) {
+			set.status = 403;
+			return {
+				success: false,
+				message: "Bukti pembayaran agensi hanya dapat dihapus oleh Finance",
+			};
+		}
+
 		if (panel === "pmb" && !hasRole(user, "pmb")) {
 			set.status = 403;
 			return {
@@ -624,8 +834,14 @@ export const documentsRoutes = new Elysia()
 			};
 		}
 
+		const isStudentAccount =
+			user.role === "mahasiswa" && !hasRole(user, "superadmin");
+		// Berkas Magang dari staf: tim Magang (bukti pembayaran agensi: Finance, di atas).
+		// Mahasiswa diperiksa di bawah (hanya berkas kepulangan miliknya).
 		if (
 			(panel === "magang" || panel === "post-internship") &&
+			!isStudentAccount &&
+			!isAgencyPaymentDoc &&
 			!canManageInternship(user)
 		) {
 			set.status = 403;
@@ -635,8 +851,6 @@ export const documentsRoutes = new Elysia()
 			};
 		}
 
-		const isStudentAccount =
-			user.role === "mahasiswa" && !hasRole(user, "superadmin");
 		if (
 			panel === "crm" &&
 			!isStudentAccount &&
@@ -651,11 +865,12 @@ export const documentsRoutes = new Elysia()
 
 		// === Guard untuk role mahasiswa saat hapus dokumen ===
 		if (isStudentAccount) {
-			if (panel !== "crm") {
+			if (panel !== "crm" && panel !== "post-internship") {
 				set.status = 403;
 				return {
 					success: false,
-					message: "Mahasiswa hanya diizinkan menghapus dokumen CRM",
+					message:
+						"Mahasiswa hanya diizinkan menghapus dokumen CRM atau berkas kepulangan magang",
 				};
 			}
 			// Verifikasi kepemilikan
@@ -735,15 +950,13 @@ export const documentsRoutes = new Elysia()
 			}
 		}
 
+		let deletedPostDocKey: string | null = null;
 		if (panel === "crm") {
 			const denied = await denyCrmWrite(studentId, set);
 			if (denied) return denied;
 		}
 
-		const [deletedDoc] = await db
-			.select()
-			.from(table)
-			.where(and(eq(table.studentId, studentId), eq(table.id, docId)));
+		const deletedDoc = targetDoc;
 		if (panel === "crm" && !deletedDoc) {
 			set.status = 404;
 			return { success: false, message: "File tidak ditemukan" };
@@ -753,6 +966,8 @@ export const documentsRoutes = new Elysia()
 		const deletedFileUrl: string | null = deletedDoc?.fileUrl ?? null;
 		if (panel === "crm" && deletedDoc) {
 			deletedCrmDocKey = deletedDoc.documentKey ?? null;
+		} else if (panel === "post-internship" && deletedDoc) {
+			deletedPostDocKey = deletedDoc.documentKey;
 		}
 
 		await db
@@ -861,6 +1076,38 @@ export const documentsRoutes = new Elysia()
 				);
 			}
 			await invalidatePmbCache(studentId);
+		}
+
+		if (panel === "post-internship") {
+			if (deletedPostDocKey) {
+				const remainingPostDocs = await db
+					.select()
+					.from(postInternshipDocs)
+					.where(
+						and(
+							eq(postInternshipDocs.studentId, studentId),
+							eq(postInternshipDocs.documentKey, deletedPostDocKey),
+						),
+					);
+				const postFlagMap: Record<
+					string,
+					Partial<typeof internshipData.$inferInsert>
+				> = {
+					logbook: { logbookReady: false },
+					laporan_akhir: { laporanAkhirReady: false },
+					video_portofolio: { videoDokumentasiReady: false },
+				};
+				if (remainingPostDocs.length === 0 && postFlagMap[deletedPostDocKey]) {
+					await upsertInternshipFlags(
+						studentId,
+						postFlagMap[deletedPostDocKey],
+					);
+				} else {
+					await invalidateMagangCaches(studentId);
+				}
+			} else {
+				await invalidateMagangCaches(studentId);
+			}
 		}
 
 		await recordFileAudit({

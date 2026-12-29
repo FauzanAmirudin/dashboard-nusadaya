@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useRealtime } from "@/hooks/useRealtime";
+import { useStudentDetail } from "@/hooks/useStudentsList";
 import { api } from "@/lib/eden";
 import { hasRole, useAuthStore } from "@/store";
 import { formatDeviceDateTime } from "@/utils/format";
@@ -92,6 +93,14 @@ interface InternshipData {
 	asesmenResult?: string | null;
 	asesmenNotes?: string | null;
 	asesmenPernyataanReady?: boolean;
+	asuransiBtnBpjsReady?: boolean;
+	asuransiBtnBpjsNo?: string | null;
+	asuransiBtnBpjsDate?: string | null;
+	asuransiPenempatanReady?: boolean;
+	asuransiPenempatanProvider?: string | null;
+	asuransiPenempatanNo?: string | null;
+	asuransiPenempatanDate?: string | null;
+	ahliWarisNotes?: string | null;
 	destinationCity: string | null;
 	internshipDuration: string | null;
 	internshipCompany: string | null;
@@ -102,7 +111,7 @@ interface InternshipData {
 	agenPeminatan: string | null;
 	mitraPenempatanNama?: string | null;
 
-	// Pencatatan Ahli Waris & Asuransi Musibah (SOP Hong Ta / Mitra Penempatan)
+	// Ahli waris untuk santunan musibah (diisi di Tab Dokumen)
 	ahliWarisNama?: string | null;
 	ahliWarisHubungan?: string | null;
 	ahliWarisNik?: string | null;
@@ -112,8 +121,6 @@ interface InternshipData {
 	ahliWarisRekening?: string | null;
 	ahliWarisAtasNama?: string | null;
 	ahliWarisReady?: boolean;
-	asuransiHongTaReady?: boolean;
-	asuransiPolisNo?: string | null;
 
 	// Syarat Akhir
 	logbookReady?: boolean;
@@ -157,7 +164,43 @@ export function InternshipPanel({
 	);
 	// Hak ubah dan ACC sama dengan server: Akademik hanya melihat
 	const canAcc = hasRole(user, "magang", "internship", "superadmin");
+	const { data: studentDetail } = useStudentDetail(studentId);
 	const [data, setData] = useState<InternshipData | null>(null);
+
+	const studentRecord = studentDetail?.student as
+		| {
+				emergencyContactName?: string | null;
+				emergencyContactRelation?: string | null;
+				emergencyContactPhone?: string | null;
+		  }
+		| undefined;
+	const firstParent = Array.isArray(studentDetail?.parents)
+		? (
+				studentDetail.parents as Array<{
+					type?: string | null;
+					name?: string | null;
+					phone?: string | null;
+				}>
+			).find((p) => Boolean(p?.name))
+		: undefined;
+	const emergencyContact = studentRecord?.emergencyContactName
+		? {
+				name: studentRecord.emergencyContactName,
+				relation: studentRecord.emergencyContactRelation || "Keluarga",
+				phone: studentRecord.emergencyContactPhone || "",
+			}
+		: firstParent?.name
+			? {
+					name: firstParent.name,
+					relation:
+						firstParent.type === "ayah"
+							? "Ayah"
+							: firstParent.type === "ibu"
+								? "Ibu"
+								: "Wali",
+					phone: firstParent.phone || "",
+				}
+			: null;
 
 	const canEdit = canAcc;
 	const canEditPostInternship = canAcc;
@@ -364,10 +407,15 @@ export function InternshipPanel({
 		setLoadingItem(field);
 		const prevVal = data ? (data as any)[field] : undefined;
 
-		// Optimistic update
-		setData((prev) =>
-			prev ? ({ ...prev, [field]: value } as InternshipData) : null,
-		);
+		// Optimistic update (cerminkan pasangan legacy lokal tanpa kirim PATCH ganda)
+		setData((prev) => {
+			if (!prev) return null;
+			const next = { ...prev, [field]: value } as InternshipData;
+			if (field === "praPasporSkma") next.praPasporLos = Boolean(value);
+			if (field === "mouReady") next.moaReady = Boolean(value);
+			if (field === "asesmenReady") next.pdtReady = Boolean(value);
+			return next;
+		});
 
 		const { error } = await trackSave(() =>
 			api.students[studentId.toString()].internship.patch({
@@ -470,14 +518,12 @@ export function InternshipPanel({
 				? "Lengkapi Pra-Paspor"
 				: "Lengkapi Dokumen Keberangkatan";
 
-	// Tab pertama yang belum lengkap dibuka otomatis
+	// Tab pertama yang belum lengkap dibuka otomatis (pra-keberangkatan)
 	const defaultTab = !req.praPaspor.ok
 		? "pra-paspor"
 		: !req.dokumen.ok
 			? "dokumen"
-			: !req.syaratAkhir.ok
-				? "syarat-akhir"
-				: "pra-paspor";
+			: "pra-paspor";
 
 	const accButton = (extraClass = "") => (
 		<Button
@@ -493,7 +539,13 @@ export function InternshipPanel({
 		</Button>
 	);
 
-	const requirementRows = [
+	const requirementRows: Array<{
+		key: string;
+		label: string;
+		ok: boolean;
+		optional?: boolean;
+		detail: string;
+	}> = [
 		{
 			key: "pra-paspor",
 			label: "Pra-Paspor",
@@ -602,13 +654,25 @@ export function InternshipPanel({
 							{requirementRows.map((r) => (
 								<li
 									key={r.key}
-									className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 ${r.ok ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-white"}`}
+									className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 ${
+										r.ok
+											? "border-emerald-200 bg-emerald-50"
+											: r.optional
+												? "border-slate-200 bg-white/80"
+												: "border-amber-200 bg-white"
+									}`}
 								>
 									<span
 										aria-hidden="true"
-										className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${r.ok ? "bg-emerald-500 text-white" : "bg-amber-100 text-amber-700"}`}
+										className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+											r.ok
+												? "bg-emerald-500 text-white"
+												: r.optional
+													? "bg-slate-100 text-slate-600"
+													: "bg-amber-100 text-amber-700"
+										}`}
 									>
-										{r.ok ? "✓" : "!"}
+										{r.ok ? "✓" : r.optional ? "•" : "!"}
 									</span>
 									<span className="min-w-0">
 										<span className="block text-sm font-semibold text-slate-900">
@@ -765,6 +829,9 @@ export function InternshipPanel({
 						handleToggleField={handleToggleField}
 						handleLocalChange={handleLocalChange}
 						handleBlurField={handleBlurField}
+						handleSaveFields={handleSaveFields}
+						onOpenPenempatan={() => setActiveTab("penempatan")}
+						emergencyContact={emergencyContact}
 						fetchInternshipData={fetchInternshipData}
 						notes={notes}
 						setNotes={(value: string) => {
@@ -804,6 +871,7 @@ export function InternshipPanel({
 						handleToggleField={handleToggleField}
 						handleLocalChange={handleLocalChange}
 						handleBlurField={handleBlurField}
+						fetchInternshipData={fetchInternshipData}
 					/>
 				</TabsContent>
 			</Tabs>

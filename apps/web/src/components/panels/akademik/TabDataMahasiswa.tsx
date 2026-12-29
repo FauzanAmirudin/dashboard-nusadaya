@@ -1,22 +1,9 @@
 "use client";
 
-import {
-	BookUser,
-	CheckCircle2,
-	Hash,
-	Loader2,
-	Lock,
-	Save,
-	Sparkles,
-	User,
-	Users2,
-	XCircle,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -29,6 +16,7 @@ import {
 import { DEFAULT_ROMBEL_OPTIONS } from "@/constants/rooms";
 import { API_URL, api, getToken } from "@/lib/eden";
 import { filterNumeric, preventNonNumericKey } from "@/utils/form-validators";
+import { FormSection } from "./FormSection";
 
 interface TabDataMahasiswaProps {
 	studentId: number;
@@ -102,6 +90,10 @@ function getStatusConfig(val: string | null | undefined) {
 		dot: "bg-slate-500",
 	};
 }
+
+const FIELD_CLASS = "h-11 border-slate-200 bg-white text-base sm:text-sm";
+const SAVE_BUTTON_CLASS =
+	"h-11 w-full bg-[#0517B0] px-6 text-sm font-semibold text-white hover:bg-blue-800 sm:w-auto";
 
 export function TabDataMahasiswa({
 	studentId,
@@ -335,493 +327,248 @@ export function TabDataMahasiswa({
 	};
 
 	return (
-		<div className="space-y-6">
-			{/* Responsive 2-Cards Per Row Grid */}
-			<div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-				{/* ── CARD 1: Status Mahasiswa ────────────────────────── */}
-				<Card className="border-slate-200/90 shadow-2xs hover:shadow-xs transition-all border-l-4 border-l-[#0517B0] flex flex-col justify-between h-full bg-white rounded-2xl overflow-hidden">
-					<CardHeader className="pb-3.5 border-b border-slate-100 bg-slate-50/40">
-						<div className="flex items-center justify-between">
-							<CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2.5">
-								<div className="p-2 bg-blue-50 text-[#0517B0] rounded-xl border border-blue-100/80 shadow-2xs">
-									<User className="w-4 h-4" />
-								</div>
-								<span>Status Mahasiswa</span>
-							</CardTitle>
-							<Badge
-								className={`${currentStatusConfig.color} border text-xs font-semibold px-2.5 py-0.5`}
-							>
+		<div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+			{/* ── Status Mahasiswa ── */}
+			<FormSection
+				title="Status Mahasiswa"
+				hint={
+					<span className="inline-flex items-center gap-1.5">
+						<span
+							className={`size-2 rounded-full ${currentStatusConfig.dot}`}
+						/>
+						{currentStatusConfig.label}
+					</span>
+				}
+			>
+				<div className="space-y-1.5">
+					<Label className="text-sm font-medium text-slate-700">
+						Pilih Status Mahasiswa
+					</Label>
+					<Select
+						value={selectedStatus}
+						onValueChange={(v) => setSelectedStatus(v || "aktif")}
+						disabled={!canEdit}
+					>
+						<SelectTrigger className={FIELD_CLASS}>
+							<span className="flex items-center gap-2 truncate text-slate-800">
 								<span
-									className={`w-2 h-2 rounded-full ${currentStatusConfig.dot} mr-1.5`}
+									className={`size-2 rounded-full ${getStatusConfig(selectedStatus).dot}`}
 								/>
-								{currentStatusConfig.label}
-							</Badge>
-						</div>
-					</CardHeader>
-
-					<CardContent className="p-5 flex flex-col justify-between flex-1 space-y-4">
-						{/* Current Status Box */}
-						<div className="flex items-center justify-between p-3 bg-slate-50/80 rounded-xl border border-slate-100">
-							<span className="text-xs font-medium text-slate-500">
-								Status Saat Ini:
+								{getStatusConfig(selectedStatus).label}
 							</span>
-							<Badge
-								className={`${currentStatusConfig.color} border text-xs font-bold px-3 py-1 shadow-2xs`}
-							>
-								<span
-									className={`w-2 h-2 rounded-full ${currentStatusConfig.dot} mr-1.5`}
-								/>
-								{currentStatusConfig.label}
-							</Badge>
-						</div>
-
-						{/* Form Control */}
-						<div className="space-y-2 flex-1 flex flex-col justify-center">
-							<Label className="text-xs font-semibold text-slate-700">
-								Pilih Status Mahasiswa
-							</Label>
-							<Select
-								value={selectedStatus}
-								onValueChange={(v) => setSelectedStatus(v || "aktif")}
-								disabled={!canEdit}
-							>
-								<SelectTrigger className="h-10 text-xs sm:text-sm font-medium bg-white border-slate-200 rounded-xl">
-									<span className="flex items-center gap-2 truncate text-slate-800">
-										<span
-											className={`w-2 h-2 rounded-full ${getStatusConfig(selectedStatus).dot}`}
-										/>
-										{getStatusConfig(selectedStatus).label}
+						</SelectTrigger>
+						<SelectContent>
+							{STATUS_OPTIONS.map((opt) => (
+								<SelectItem key={opt.value} value={opt.value}>
+									<span className="flex items-center gap-2 text-sm font-medium">
+										<span className={`size-2 rounded-full ${opt.dot}`} />
+										{opt.label}
 									</span>
-								</SelectTrigger>
-								<SelectContent>
-									{STATUS_OPTIONS.map((opt) => (
-										<SelectItem key={opt.value} value={opt.value}>
-											<span className="flex items-center gap-2 text-xs sm:text-sm font-medium">
-												<span className={`w-2 h-2 rounded-full ${opt.dot}`} />
-												{opt.label}
-											</span>
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-							<p className="text-[11px] text-slate-400">
-								Perubahan status akan mempengaruhi hak akses sistem dan absensi
-								mahasiswa.
-							</p>
-						</div>
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+					<p className="text-xs text-slate-500">
+						Mengubah status memengaruhi hak akses dan absensi mahasiswa.
+					</p>
+				</div>
+				{canEdit && (
+					<div className="flex sm:justify-end">
+						<Button
+							onClick={handleSaveStatus}
+							disabled={isSavingStatus}
+							className={SAVE_BUTTON_CLASS}
+						>
+							{isSavingStatus && (
+								<Loader2 className="mr-1.5 size-4 animate-spin" />
+							)}
+							Simpan Status
+						</Button>
+					</div>
+				)}
+			</FormSection>
 
-						{/* Action Button */}
-						{canEdit && (
+			{/* ── NIM ── */}
+			<FormSection
+				title="NIM"
+				hint={
+					isAlreadyHasNim ? (
+						<span className="font-mono text-slate-700">{studentData?.nim}</span>
+					) : (
+						"Belum terbit"
+					)
+				}
+			>
+				<p className="text-sm text-slate-600">
+					PMB {clearanceStatus.pmbCleared ? "sudah ACC" : "belum ACC"} · Finance{" "}
+					{clearanceStatus.financeCleared ? "lunas" : "belum lunas"}
+				</p>
+				{!clearanceStatus.financeCleared && (
+					<p className="text-sm text-amber-700">
+						NIM terkunci sampai pembayaran registrasi awal (DP) lunas dan
+						divalidasi Finance.
+					</p>
+				)}
+				<div className="space-y-1.5">
+					<Label className="text-sm font-medium text-slate-700">
+						{isAlreadyHasNim ? "Perbarui NIM" : "Input NIM manual"}
+					</Label>
+					<Input
+						placeholder={canEditNim ? "Contoh: 260001" : "NIM terkunci"}
+						value={nim}
+						onKeyDown={preventNonNumericKey}
+						onChange={(e) =>
+							setNim(
+								filterNumeric(
+									e.target.value,
+									20,
+									"NIM hanya boleh berupa angka numerik",
+								),
+							)
+						}
+						disabled={!canEditNim}
+						className={`${FIELD_CLASS} font-mono ${
+							!canEditNim
+								? "cursor-not-allowed bg-slate-100 text-slate-400"
+								: ""
+						}`}
+					/>
+				</div>
+				{canEdit && (
+					<div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+						{!isAlreadyHasNim && clearanceStatus.financeCleared && (
 							<Button
-								size="sm"
-								onClick={handleSaveStatus}
-								disabled={isSavingStatus}
-								className="w-full bg-[#0517B0] hover:bg-blue-800 text-white text-xs h-10 font-bold rounded-xl shadow-2xs transition-all mt-2"
+								type="button"
+								variant="outline"
+								onClick={handleAutoGenerateNim}
+								disabled={isSavingNim}
+								className="h-11 w-full border-slate-200 px-6 text-sm font-semibold text-slate-700 sm:w-auto"
 							>
-								{isSavingStatus ? (
-									<Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-								) : (
-									<Save className="w-3.5 h-3.5 mr-1.5" />
-								)}
-								Simpan Status
+								Terbitkan NIM otomatis
 							</Button>
 						)}
-					</CardContent>
-				</Card>
-
-				{/* ── CARD 2: NIM & Syarat Clearance ─────────────────── */}
-				<Card className="border-slate-200/90 shadow-2xs hover:shadow-xs transition-all border-l-4 border-l-violet-600 flex flex-col justify-between h-full bg-white rounded-2xl overflow-hidden">
-					<CardHeader className="pb-3.5 border-b border-slate-100 bg-slate-50/40">
-						<div className="flex items-center justify-between">
-							<CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2.5">
-								<div className="p-2 bg-violet-50 text-violet-600 rounded-xl border border-violet-100/80 shadow-2xs">
-									<Hash className="w-4 h-4" />
-								</div>
-								<span>NIM (Nomor Induk Mahasiswa)</span>
-							</CardTitle>
-							{isAlreadyHasNim ? (
-								<Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-xs font-semibold px-2.5 py-0.5">
-									✓ Terdaftar
-								</Badge>
-							) : clearanceStatus.financeCleared ? (
-								<Badge className="bg-blue-50 text-blue-700 border-blue-200 text-xs font-semibold px-2.5 py-0.5">
-									Siap Diinput
-								</Badge>
-							) : (
-								<Badge className="bg-rose-50 text-rose-700 border-rose-200 text-xs font-semibold px-2.5 py-0.5">
-									Terkunci
-								</Badge>
+						<Button
+							onClick={handleSaveNim}
+							disabled={isSavingNim || !canEditNim}
+							className={SAVE_BUTTON_CLASS}
+						>
+							{isSavingNim && (
+								<Loader2 className="mr-1.5 size-4 animate-spin" />
 							)}
-						</div>
-					</CardHeader>
+							{canEditNim
+								? isAlreadyHasNim
+									? "Simpan NIM"
+									: "Rilis & simpan NIM"
+								: "NIM terkunci"}
+						</Button>
+					</div>
+				)}
+			</FormSection>
 
-					<CardContent className="p-5 flex flex-col justify-between flex-1 space-y-4">
-						{/* Current NIM Box */}
-						<div className="flex items-center justify-between p-3 bg-slate-50/80 rounded-xl border border-slate-100">
-							<span className="text-xs font-medium text-slate-500">
-								NIM Terdaftar:
+			{/* ── Dosen Pembimbing Akademik (PA) ── */}
+			<FormSection
+				title="Dosen Pembimbing Akademik (PA)"
+				hint={currentPa ? currentPa.fullName : "Belum ada"}
+			>
+				<div className="space-y-1.5">
+					<Label className="text-sm font-medium text-slate-700">
+						Pilih Dosen PA
+					</Label>
+					<Select
+						value={selectedPaId || "none"}
+						onValueChange={(v) =>
+							setSelectedPaId(v === "none" ? "" : (v ?? ""))
+						}
+						disabled={!canEdit}
+					>
+						<SelectTrigger className={FIELD_CLASS}>
+							<span className="truncate text-slate-800">
+								{selectedPaId && selectedPaId !== "none"
+									? paList.find((p) => String(p.id) === selectedPaId)
+											?.fullName ||
+										(currentPa?.fullName ?? "Pilih Dosen PA...")
+									: "— Belum Ditentukan —"}
 							</span>
-							<span className="text-sm font-mono font-bold text-slate-800 bg-white px-3 py-1 rounded-lg border border-slate-200 shadow-2xs">
-								{studentData?.nim || (
-									<span className="text-slate-400 italic font-sans font-normal text-xs">
-										Belum Terbit
-									</span>
-								)}
-							</span>
-						</div>
-
-						{/* Clearance Indicator Gatekeeper */}
-						<div className="p-3 bg-slate-50/80 border border-slate-200/80 rounded-xl space-y-2 text-xs">
-							<div className="flex items-center justify-between">
-								<span className="font-semibold text-slate-700">
-									Alur Syarat Rilis NIM (Clearance):
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="none">
+								<span className="italic text-slate-400">
+									— Belum Ditentukan —
 								</span>
-								{isAlreadyHasNim ? (
-									<Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px] font-bold gap-1 px-2 py-0.5">
-										<CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />{" "}
-										NIM Aktif
-									</Badge>
-								) : clearanceStatus.financeCleared ? (
-									<Badge className="bg-emerald-100 text-emerald-700 border-emerald-200 text-[10px] font-bold animate-pulse">
-										Siap Rilis Otomatis
-									</Badge>
-								) : (
-									<Badge className="bg-rose-100 text-rose-700 border-rose-200 text-[10px] font-bold">
-										Terkunci
-									</Badge>
-								)}
-							</div>
-
-							<div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200/60">
-								<div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-slate-100 text-[11px]">
-									<span className="text-slate-600 font-medium">PMB:</span>
-									{clearanceStatus.pmbCleared ? (
-										<span className="text-emerald-600 font-bold flex items-center gap-1">
-											<CheckCircle2 className="w-3 h-3" /> ACC
-										</span>
-									) : (
-										<span className="text-rose-600 font-bold flex items-center gap-1">
-											<XCircle className="w-3 h-3" /> Belum ACC
-										</span>
-									)}
-								</div>
-
-								<div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-slate-100 text-[11px]">
-									<span className="text-slate-600 font-medium">
-										Finance (DP/Reg):
+							</SelectItem>
+							{paList.map((pa) => (
+								<SelectItem key={pa.id} value={String(pa.id)}>
+									<span className="font-medium text-slate-800">
+										{pa.fullName}
 									</span>
-									{clearanceStatus.financeCleared ? (
-										<span className="text-emerald-600 font-bold flex items-center gap-1">
-											<CheckCircle2 className="w-3 h-3" /> Lunas
-										</span>
-									) : (
-										<span className="text-rose-600 font-bold flex items-center gap-1">
-											<XCircle className="w-3 h-3" /> Belum Lunas
-										</span>
-									)}
-								</div>
-							</div>
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+				{canEdit && (
+					<div className="flex sm:justify-end">
+						<Button
+							onClick={handleSavePa}
+							disabled={isSavingPa}
+							className={SAVE_BUTTON_CLASS}
+						>
+							{isSavingPa && <Loader2 className="mr-1.5 size-4 animate-spin" />}
+							Simpan Dosen PA
+						</Button>
+					</div>
+				)}
+			</FormSection>
 
-							{!clearanceStatus.financeCleared && (
-								<p className="text-[10px] text-amber-700 bg-amber-50/80 p-2 rounded-lg border border-amber-200 leading-relaxed">
-									NIM terkunci: Pembayaran Registrasi Awal (DP) mahasiswa wajib
-									lunas dan divalidasi oleh Finance sebelum NIM dapat di-input
-									atau diedit di panel Akademik.
-								</p>
-							)}
-
-							{!isAlreadyHasNim && clearanceStatus.financeCleared && (
-								<div className="pt-1">
-									<Button
-										size="sm"
-										type="button"
-										onClick={handleAutoGenerateNim}
-										disabled={isSavingNim}
-										className="w-full text-xs h-9 font-bold rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-xs gap-1.5 cursor-pointer"
-									>
-										{isSavingNim ? (
-											<Loader2 className="w-3.5 h-3.5 animate-spin" />
-										) : (
-											<Sparkles className="w-3.5 h-3.5" />
-										)}
-										⚡ Terbitkan NIM Otomatis (Sistem)
-									</Button>
-								</div>
-							)}
-						</div>
-
-						{/* Form Control */}
-						<div className="space-y-1.5 flex-1 flex flex-col justify-center">
-							<div className="flex items-center justify-between">
-								<Label className="text-xs font-semibold text-slate-700">
-									{isAlreadyHasNim
-										? "Perbarui NIM Mahasiswa"
-										: "Input NIM Manual"}
-								</Label>
-								{clearanceStatus.financeCleared ? (
-									<span className="text-[10px] text-emerald-600 font-semibold">
-										Finance Lunas: Siap Diinput/Edit
-									</span>
-								) : (
-									<span className="text-[10px] text-rose-600 font-semibold">
-										Terkunci (DP Belum Lunas)
-									</span>
-								)}
-							</div>
-							<Input
-								placeholder={
-									canEditNim
-										? "Contoh: 260001"
-										: "NIM terkunci (menunggu pembayaran registrasi awal/DP lunas di Finance)"
-								}
-								value={nim}
-								onKeyDown={preventNonNumericKey}
-								onChange={(e) =>
-									setNim(
-										filterNumeric(
-											e.target.value,
-											20,
-											"NIM hanya boleh berupa angka numerik",
-										),
-									)
-								}
-								disabled={!canEditNim}
-								className={`h-10 text-xs sm:text-sm font-mono bg-white border-slate-200 rounded-xl ${
-									!canEditNim
-										? "bg-slate-100 text-slate-400 cursor-not-allowed"
-										: ""
-								}`}
-							/>
-						</div>
-
-						{/* Action Button */}
-						{canEdit && (
-							<Button
-								size="sm"
-								onClick={handleSaveNim}
-								disabled={isSavingNim || !canEditNim}
-								className={`w-full text-xs h-10 font-bold rounded-xl shadow-2xs transition-all mt-2 ${
-									canEditNim
-										? "bg-violet-600 hover:bg-violet-700 text-white cursor-pointer"
-										: "bg-slate-200 text-slate-400 cursor-not-allowed hover:bg-slate-200"
+			{/* ── Rombongan Belajar (Rombel) ── */}
+			<FormSection
+				title="Rombongan Belajar (Rombel)"
+				hint={studentData?.rombel || "Kelas A"}
+			>
+				<div className="space-y-2">
+					<Label className="text-sm font-medium text-slate-700">
+						Nama Rombel
+					</Label>
+					<Input
+						value={selectedRombel}
+						onChange={(e) => setSelectedRombel(e.target.value)}
+						placeholder="Cth: Kelas A, Kelas B..."
+						disabled={!canEdit}
+						className={FIELD_CLASS}
+					/>
+					<div className="flex flex-wrap gap-2">
+						{DEFAULT_ROMBEL_OPTIONS.map((opt) => (
+							<button
+								key={opt}
+								type="button"
+								onClick={() => setSelectedRombel(opt)}
+								disabled={!canEdit}
+								className={`h-11 rounded-lg border px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40 disabled:opacity-50 sm:h-9 ${
+									selectedRombel === opt
+										? "border-[#0517B0] bg-[#0517B0] text-white"
+										: "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
 								}`}
 							>
-								{isSavingNim ? (
-									<Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-								) : !canEditNim ? (
-									<Lock className="w-3.5 h-3.5 mr-1.5" />
-								) : (
-									<Save className="w-3.5 h-3.5 mr-1.5" />
-								)}
-								{canEditNim
-									? isAlreadyHasNim
-										? "Simpan Pembaruan NIM"
-										: "Rilis & Simpan NIM"
-									: "NIM Terkunci (DP Belum Lunas di Finance)"}
-							</Button>
-						)}
-					</CardContent>
-				</Card>
-
-				{/* ── CARD 3: Dosen Pembimbing Akademik (PA) ─────────── */}
-				<Card className="border-slate-200/90 shadow-2xs hover:shadow-xs transition-all border-l-4 border-l-amber-600 flex flex-col justify-between h-full bg-white rounded-2xl overflow-hidden">
-					<CardHeader className="pb-3.5 border-b border-slate-100 bg-slate-50/40">
-						<div className="flex items-center justify-between">
-							<CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2.5">
-								<div className="p-2 bg-amber-50 text-amber-600 rounded-xl border border-amber-100/80 shadow-2xs">
-									<BookUser className="w-4 h-4" />
-								</div>
-								<span>Dosen Pembimbing Akademik (PA)</span>
-							</CardTitle>
-							{currentPa ? (
-								<Badge className="bg-amber-50 text-amber-700 border-amber-200 text-xs font-semibold px-2.5 py-0.5">
-									Ditugaskan
-								</Badge>
-							) : (
-								<Badge
-									variant="outline"
-									className="text-slate-400 border-slate-200 text-xs"
-								>
-									Belum Ada
-								</Badge>
+								{opt}
+							</button>
+						))}
+					</div>
+				</div>
+				{canEdit && (
+					<div className="flex sm:justify-end">
+						<Button
+							onClick={handleSaveRombel}
+							disabled={isSavingRombel}
+							className={SAVE_BUTTON_CLASS}
+						>
+							{isSavingRombel && (
+								<Loader2 className="mr-1.5 size-4 animate-spin" />
 							)}
-						</div>
-					</CardHeader>
-
-					<CardContent className="p-5 flex flex-col justify-between flex-1 space-y-4">
-						{/* Current PA Box */}
-						<div className="flex items-center justify-between p-3 bg-slate-50/80 rounded-xl border border-slate-100">
-							<span className="text-xs font-medium text-slate-500">
-								PA Ditugaskan:
-							</span>
-							{currentPa ? (
-								<div className="flex items-center gap-2 bg-amber-100/80 border border-amber-200 px-3 py-1 rounded-lg text-xs font-bold text-amber-900 shadow-2xs">
-									<div className="w-5 h-5 rounded-full bg-amber-600 text-white font-bold text-[10px] flex items-center justify-center shrink-0">
-										{currentPa.fullName
-											? currentPa.fullName.charAt(0).toUpperCase()
-											: "P"}
-									</div>
-									<span className="truncate max-w-[200px]">
-										{currentPa.fullName}
-									</span>
-								</div>
-							) : (
-								<Badge
-									variant="outline"
-									className="text-slate-400 border-slate-200 text-xs px-2.5 py-1"
-								>
-									Belum Ditentukan
-								</Badge>
-							)}
-						</div>
-
-						{/* Form Control */}
-						<div className="space-y-2 flex-1 flex flex-col justify-center">
-							<Label className="text-xs font-semibold text-slate-700">
-								Pilih Dosen PA
-							</Label>
-							<Select
-								value={selectedPaId || "none"}
-								onValueChange={(v) =>
-									setSelectedPaId(v === "none" ? "" : (v ?? ""))
-								}
-								disabled={!canEdit}
-							>
-								<SelectTrigger className="h-10 text-xs sm:text-sm font-medium bg-white border-slate-200 rounded-xl">
-									<span className="truncate text-slate-800">
-										{selectedPaId && selectedPaId !== "none"
-											? paList.find((p) => String(p.id) === selectedPaId)
-													?.fullName ||
-												(currentPa?.fullName ?? "Pilih Dosen PA...")
-											: "— Belum Ditentukan —"}
-									</span>
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="none">
-										<span className="text-slate-400 italic">
-											— Belum Ditentukan —
-										</span>
-									</SelectItem>
-									{paList.map((pa) => (
-										<SelectItem key={pa.id} value={String(pa.id)}>
-											<span className="font-medium text-slate-800">
-												{pa.fullName}
-											</span>
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-							<p className="text-[11px] text-slate-400">
-								PA dapat memberikan bimbingan, verifikasi absensi, dan catatan
-								karakter.
-							</p>
-						</div>
-
-						{/* Action Button */}
-						{canEdit && (
-							<Button
-								size="sm"
-								onClick={handleSavePa}
-								disabled={isSavingPa}
-								className="w-full bg-amber-600 hover:bg-amber-700 text-white text-xs h-10 font-bold rounded-xl shadow-2xs transition-all mt-2"
-							>
-								{isSavingPa ? (
-									<Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-								) : (
-									<Save className="w-3.5 h-3.5 mr-1.5" />
-								)}
-								Simpan Dosen PA
-							</Button>
-						)}
-					</CardContent>
-				</Card>
-
-				{/* ── CARD 4: Rombongan Belajar (Rombel) ─────────────── */}
-				<Card className="border-slate-200/90 shadow-2xs hover:shadow-xs transition-all border-l-4 border-l-blue-600 flex flex-col justify-between h-full bg-white rounded-2xl overflow-hidden">
-					<CardHeader className="pb-3.5 border-b border-slate-100 bg-slate-50/40">
-						<div className="flex items-center justify-between">
-							<CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2.5">
-								<div className="p-2 bg-blue-50 text-blue-600 rounded-xl border border-blue-100/80 shadow-2xs">
-									<Users2 className="w-4 h-4" />
-								</div>
-								<span>Rombongan Belajar (Rombel)</span>
-							</CardTitle>
-							<Badge className="bg-blue-50 text-blue-700 border-blue-200 text-xs font-semibold px-2.5 py-0.5">
-								<Users2 className="w-3 h-3 mr-1" />
-								{studentData?.rombel || "Kelas A"}
-							</Badge>
-						</div>
-					</CardHeader>
-
-					<CardContent className="p-5 flex flex-col justify-between flex-1 space-y-4">
-						{/* Current Rombel Box */}
-						<div className="flex items-center justify-between p-3 bg-slate-50/80 rounded-xl border border-slate-100">
-							<span className="text-xs font-medium text-slate-500">
-								Rombel Saat Ini:
-							</span>
-							<Badge className="bg-blue-100/80 text-blue-800 border-blue-200 text-xs font-bold px-3 py-1 shadow-2xs">
-								<Users2 className="w-3 h-3 mr-1.5 text-blue-600" />
-								{studentData?.rombel || "Kelas A"}
-							</Badge>
-						</div>
-
-						{/* Form Control */}
-						<div className="space-y-2 flex-1 flex flex-col justify-center">
-							<div className="flex items-center justify-between">
-								<Label className="text-xs font-semibold text-slate-700">
-									Nama Rombel
-								</Label>
-								<span className="text-[10px] text-slate-400">
-									Kustom dinamis
-								</span>
-							</div>
-							<Input
-								value={selectedRombel}
-								onChange={(e) => setSelectedRombel(e.target.value)}
-								placeholder="Cth: Kelas A, Kelas B..."
-								disabled={!canEdit}
-								className="h-10 text-xs sm:text-sm font-medium bg-white border-slate-200 rounded-xl"
-							/>
-							{/* Quick preset pills */}
-							<div className="flex flex-wrap items-center gap-1.5 pt-1">
-								<span className="text-[11px] text-slate-400 mr-1">Preset:</span>
-								{DEFAULT_ROMBEL_OPTIONS.map((opt) => (
-									<button
-										key={opt}
-										type="button"
-										onClick={() => setSelectedRombel(opt)}
-										disabled={!canEdit}
-										className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition-all shadow-2xs ${
-											selectedRombel === opt
-												? "bg-[#0517B0] text-white"
-												: "bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200/60"
-										}`}
-									>
-										{opt}
-									</button>
-								))}
-							</div>
-						</div>
-
-						{/* Action Button */}
-						{canEdit && (
-							<Button
-								size="sm"
-								onClick={handleSaveRombel}
-								disabled={isSavingRombel}
-								className="w-full bg-[#0517B0] hover:bg-blue-800 text-white text-xs h-10 font-bold rounded-xl shadow-2xs transition-all mt-2"
-							>
-								{isSavingRombel ? (
-									<Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-								) : (
-									<Save className="w-3.5 h-3.5 mr-1.5" />
-								)}
-								Simpan Rombel
-							</Button>
-						)}
-					</CardContent>
-				</Card>
-			</div>
+							Simpan Rombel
+						</Button>
+					</div>
+				)}
+			</FormSection>
 		</div>
 	);
 }

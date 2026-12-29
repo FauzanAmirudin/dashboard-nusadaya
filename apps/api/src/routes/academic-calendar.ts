@@ -6,10 +6,17 @@ import {
 	academicEvents,
 	academicPeriods,
 } from "../db/schema";
+import {
+	ACADEMIC_YEAR_PATTERN,
+	INVALID_ACADEMIC_YEAR_MESSAGE,
+	isValidAcademicYear,
+} from "../lib/cohort";
+import { requireRoleForWrites } from "../middleware/rbac";
 
 export const academicCalendarRoutes = new Elysia({
 	prefix: "/academic-calendars",
 })
+	.use(requireRoleForWrites(["superadmin", "akademik"]))
 	// Check Authentication
 	.derive((context) => {
 		const user = (context as any).user;
@@ -63,8 +70,12 @@ export const academicCalendarRoutes = new Elysia({
 	// POST new calendar
 	.post(
 		"/",
-		async ({ body, user }) => {
+		async ({ body, user, set }) => {
 			const payload = body as any;
+			if (!isValidAcademicYear(payload.academicYear)) {
+				set.status = 400;
+				return { success: false, message: INVALID_ACADEMIC_YEAR_MESSAGE };
+			}
 
 			const result = await db
 				.insert(academicCalendars)
@@ -117,7 +128,7 @@ export const academicCalendarRoutes = new Elysia({
 		},
 		{
 			body: t.Object({
-				academicYear: t.String(),
+				academicYear: t.String({ pattern: ACADEMIC_YEAR_PATTERN }),
 				cohort: t.Union([t.String(), t.Number()]),
 				startDate: t.String(),
 				endDate: t.String(),
@@ -149,9 +160,16 @@ export const academicCalendarRoutes = new Elysia({
 	// PATCH update calendar
 	.patch(
 		"/:id",
-		async ({ params, body }) => {
+		async ({ params, body, set }) => {
 			const id = parseInt(params.id, 10);
 			const payload = body as any;
+			if (
+				payload.academicYear !== undefined &&
+				!isValidAcademicYear(payload.academicYear)
+			) {
+				set.status = 400;
+				return { success: false, message: INVALID_ACADEMIC_YEAR_MESSAGE };
+			}
 
 			const updateData: any = { updatedAt: new Date() };
 			if (payload.academicYear !== undefined)
@@ -173,7 +191,7 @@ export const academicCalendarRoutes = new Elysia({
 		},
 		{
 			body: t.Object({
-				academicYear: t.Optional(t.String()),
+				academicYear: t.Optional(t.String({ pattern: ACADEMIC_YEAR_PATTERN })),
 				cohort: t.Optional(t.Union([t.String(), t.Number()])),
 				startDate: t.Optional(t.String()),
 				endDate: t.Optional(t.String()),

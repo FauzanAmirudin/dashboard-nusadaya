@@ -1,23 +1,12 @@
 "use client";
 
-import {
-	ArrowLeft,
-	BookMarked,
-	BookOpen,
-	Calendar,
-	ClipboardCheck,
-	GraduationCap,
-	User,
-} from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { TabHafalan } from "@/components/panels/akademik/pa/tabs/TabHafalan";
 import { TabKehadiran } from "@/components/panels/akademik/pa/tabs/TabKehadiran";
 import { TabKonseling } from "@/components/panels/akademik/pa/tabs/TabKonseling";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { PeminatanBadge } from "@/components/ui/PeminatanBadge";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store";
 
@@ -30,26 +19,15 @@ interface Props {
 
 type ActiveTab = "kehadiran" | "konseling" | "hafalan";
 
-const TABS: { id: ActiveTab; label: string; icon: React.ElementType }[] = [
-	{ id: "kehadiran", label: "Monitoring Kehadiran", icon: ClipboardCheck },
-	{ id: "konseling", label: "Konseling & Catatan", icon: BookOpen },
-	{ id: "hafalan", label: "Setoran Hafalan", icon: BookMarked },
+const TABS: { id: ActiveTab; label: string }[] = [
+	{ id: "kehadiran", label: "Kehadiran" },
+	{ id: "konseling", label: "Konseling" },
+	{ id: "hafalan", label: "Hafalan" },
 ];
-
-function getInitials(name: string): string {
-	if (!name) return "M";
-	const parts = name
-		.replace(/^(Drs\.|Dr\.|Prof\.|Ir\.|H\.|Hj\.)\s+/i, "")
-		.split(" ")
-		.filter(Boolean);
-	if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
-	return (parts[0][0] + parts[1][0]).toUpperCase();
-}
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function PAStudentDetailView({ paId, studentId }: Props) {
-	const router = useRouter();
 	const searchParams = useSearchParams();
 	const { user } = useAuthStore();
 	const [activeTab, setActiveTab] = useState<ActiveTab>("kehadiran");
@@ -64,110 +42,57 @@ export function PAStudentDetailView({ paId, studentId }: Props) {
 		user?.role === "superadmin" ||
 		user?.role === "pa";
 
-	const initials = getInitials(studentName);
+	const meta = [
+		studentNim || "NIM belum ada",
+		studentProgram !== "-" ? studentProgram : null,
+		studentCohort !== "-" ? `Angkatan ${studentCohort}` : null,
+	].filter(Boolean);
 
 	return (
-		<div className="space-y-6 max-w-7xl mx-auto pb-12">
-			{/* Breadcrumb & Navigation */}
-			<div className="flex items-center gap-2">
-				<Button
-					variant="ghost"
-					size="sm"
-					onClick={() => router.push(`/dashboard/akademik/pa/${paId}`)}
-					className="h-8 px-2.5 text-xs text-slate-600 hover:text-[#0517B0] hover:bg-blue-50/80 gap-1.5 transition-colors"
+		<div className="space-y-6 pb-12">
+			<header className="space-y-3">
+				<Link
+					href={`/dashboard/akademik/pa/${paId}`}
+					className="-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 sm:min-h-8"
 				>
-					<ArrowLeft className="w-3.5 h-3.5" />
-					<span>Kembali ke Daftar Mahasiswa</span>
-				</Button>
-				<span className="text-slate-300">/</span>
-				<span className="text-xs font-semibold text-slate-500 truncate max-w-xs">
-					{studentName}
-				</span>
-			</div>
+					<ArrowLeft className="h-4 w-4" aria-hidden="true" />
+					Daftar mahasiswa bimbingan
+				</Link>
+				<div className="min-w-0">
+					<h1 className="text-xl font-bold break-words text-slate-900 sm:text-2xl">
+						{studentName}
+					</h1>
+					<p className="mt-1 text-sm text-slate-500">{meta.join(" · ")}</p>
+				</div>
+			</header>
 
-			{/* Student Hero Profile Card */}
-			<Card className="bg-white border border-slate-200/90 shadow-2xs rounded-2xl overflow-hidden">
-				<CardContent className="p-5 sm:p-6">
-					<div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
-						<div className="flex items-center gap-4">
-							<div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-[#0517B0] to-blue-600 text-white flex items-center justify-center font-bold text-lg sm:text-xl shrink-0 shadow-sm ring-4 ring-blue-50">
-								{initials}
-							</div>
-							<div className="space-y-1.5">
-								<div className="flex flex-wrap items-center gap-2">
-									<h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-										{studentName}
-									</h1>
-									{studentNim && (
-										<Badge
-											variant="outline"
-											className="font-mono text-xs text-slate-600 bg-slate-50 border-slate-200"
-										>
-											NIM: {studentNim}
-										</Badge>
-									)}
-								</div>
-
-								<div className="flex flex-wrap items-center gap-2">
-									<PeminatanBadge
-										peminatan={studentProgram}
-										variant="subtle"
-										size="sm"
-									/>
-									{studentCohort !== "-" && (
-										<Badge
-											variant="secondary"
-											className="bg-slate-100 text-slate-700 text-xs font-medium px-2 py-0.5 rounded-lg"
-										>
-											Angkatan {studentCohort}
-										</Badge>
-									)}
-								</div>
-							</div>
-						</div>
-
-						{/* Quick Meta Badge */}
-						<div className="flex items-center gap-2 text-xs text-slate-500 bg-slate-50 border border-slate-100 rounded-xl px-3.5 py-2 self-stretch sm:self-auto justify-center sm:justify-start">
-							<div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-							<span className="font-medium text-slate-700">
-								Status Aktif Bimbingan
-							</span>
-						</div>
-					</div>
-				</CardContent>
-			</Card>
-
-			{/* Main Segmented Tab Navigation */}
-			<div className="bg-slate-100/90 p-1.5 rounded-2xl flex gap-1.5 overflow-x-auto shadow-2xs border border-slate-200/60">
-				{TABS.map((tab) => {
-					const Icon = tab.icon;
-					const isActive = activeTab === tab.id;
-					return (
-						<button
-							key={tab.id}
-							type="button"
-							onClick={() => setActiveTab(tab.id)}
-							className={cn(
-								"flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all duration-200 min-w-fit cursor-pointer",
-								isActive
-									? "bg-white text-[#0517B0] shadow-xs ring-1 ring-black/5"
-									: "text-slate-600 hover:text-slate-900 hover:bg-white/50",
-							)}
-						>
-							<Icon
+			<div className="overflow-x-auto border-b border-slate-200 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+				<fieldset className="m-0 flex w-max min-w-0 gap-6 border-0 p-0">
+					<legend className="sr-only">Bagian monitoring</legend>
+					{TABS.map((tab) => {
+						const isActive = activeTab === tab.id;
+						return (
+							<button
+								key={tab.id}
+								type="button"
+								aria-pressed={isActive}
+								onClick={() => setActiveTab(tab.id)}
 								className={cn(
-									"w-4 h-4 shrink-0 transition-colors",
-									isActive ? "text-[#0517B0]" : "text-slate-400",
+									"-mb-px h-11 border-b-2 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40",
+									isActive
+										? "border-slate-900 text-slate-900"
+										: "border-transparent text-slate-500 hover:text-slate-900",
 								)}
-							/>
-							<span>{tab.label}</span>
-						</button>
-					);
-				})}
+							>
+								{tab.label}
+							</button>
+						);
+					})}
+				</fieldset>
 			</div>
 
 			{/* Tab Content Container */}
-			<div className="space-y-6">
+			<div>
 				{activeTab === "kehadiran" && <TabKehadiran studentId={studentId} />}
 				{activeTab === "konseling" && (
 					<TabKonseling studentId={studentId} canEdit={canEdit} />

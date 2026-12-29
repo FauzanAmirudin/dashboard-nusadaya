@@ -118,7 +118,11 @@ describe("Backup Naming & Path Resolution Unit Tests", () => {
 			join("06_Magang", "01_Pra_Paspor"),
 		);
 		expect(
-			resolvePanelAndTabSubdir("magang", "magang", "surat_ahli_waris"),
+			resolvePanelAndTabSubdir(
+				"magang",
+				"magang",
+				"surat_keterangan_ahli_waris",
+			),
 		).toBe(join("06_Magang", "02_Penempatan_dan_Ahli_Waris"));
 		expect(resolvePanelAndTabSubdir("magang", "magang", "suhan")).toBe(
 			join("06_Magang", "03_Dokumen_Keberangkatan"),
@@ -126,20 +130,17 @@ describe("Backup Naming & Path Resolution Unit Tests", () => {
 		expect(
 			resolvePanelAndTabSubdir("post-internship", "post-internship", "logbook"),
 		).toBe(join("06_Magang", "05_Syarat_Akhir_Kepulangan"));
-		expect(
-			resolvePanelAndTabSubdir("kehadiran", "selfie_absen", "baris_pagi_1_1"),
-		).toBe(join("07_Kehadiran_Selfie", "Baris_Pagi"));
 	});
 
 	it("buildClearBackupFilename menghasilkan nama file deskriptif & unik tanpa ekstensi ganda", () => {
 		const filename = buildClearBackupFilename({
 			id: "01TESTBACKUPABCDEF",
-			documentKey: "surat_ahli_waris",
+			documentKey: "surat_keterangan_ahli_waris",
 			originalName: "berkas_keluarga.pdf",
 			extension: "pdf",
 			createdAt: new Date("2026-11-24T09:15:30Z"),
 		});
-		expect(filename).toContain("Surat_Pernyataan_Ahli_Waris");
+		expect(filename).toContain("Surat_Keterangan_Ahli_Waris");
 		expect(filename).toContain("berkas_keluarga");
 		expect(filename).toContain("ABCDEF");
 		expect(filename.endsWith(".pdf")).toBe(true);
@@ -344,7 +345,7 @@ describe("Backup End-to-End Semua Panel & Tab Per Mahasiswa", () => {
 		await uploadPanelDoc("magang", "sl21", "surat_sl21");
 		await uploadPanelDoc(
 			"magang",
-			"surat_ahli_waris",
+			"surat_keterangan_ahli_waris",
 			"surat_ahli_waris_keluarga",
 		);
 		await uploadPanelDoc("magang", "suhan", "izin_suhan_taiwan");
@@ -509,7 +510,7 @@ describe("Backup End-to-End Semua Panel & Tab Per Mahasiswa", () => {
 		expect(
 			paths.some((p) =>
 				p.startsWith(
-					`${expectedFolderPrefix}/06_Magang/02_Penempatan_dan_Ahli_Waris/Surat_Pernyataan_Ahli_Waris`,
+					`${expectedFolderPrefix}/06_Magang/02_Penempatan_dan_Ahli_Waris/Surat_Keterangan_Ahli_Waris`,
 				),
 			),
 		).toBe(true);

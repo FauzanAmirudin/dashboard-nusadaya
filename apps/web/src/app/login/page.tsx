@@ -16,16 +16,15 @@ import {
 	ShieldCheck,
 } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { PasswordStrengthChecklist } from "@/components/security/PasswordStrengthChecklist";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, authFetch } from "@/lib/eden";
 import { useAuthStore } from "@/store";
-import { evaluatePasswordStrength } from "@/utils/form-validators";
 
 interface CredentialsFormProps {
 	email: string;
@@ -36,7 +35,6 @@ interface CredentialsFormProps {
 	setShowPassword: (v: boolean) => void;
 	isLoading: boolean;
 	onSubmit: (e: React.FormEvent) => void;
-	onForgotPassword: () => void;
 }
 
 function CredentialsForm({
@@ -48,7 +46,6 @@ function CredentialsForm({
 	setShowPassword,
 	isLoading,
 	onSubmit,
-	onForgotPassword,
 }: CredentialsFormProps) {
 	return (
 		<form
@@ -86,13 +83,6 @@ function CredentialsForm({
 					>
 						Password
 					</Label>
-					<button
-						type="button"
-						onClick={onForgotPassword}
-						className="text-xs font-semibold text-[#0517B0] hover:text-blue-800 hover:underline transition-colors"
-					>
-						Lupa Kata Sandi?
-					</button>
 				</div>
 				<div className="relative group">
 					<Lock className="absolute left-3.5 top-3.5 h-5 w-5 text-black z-10 pointer-events-none group-focus-within:text-[#0517B0] transition-colors" />
@@ -118,6 +108,18 @@ function CredentialsForm({
 							<Eye className="h-5 w-5" />
 						)}
 					</button>
+				</div>
+				<div className="flex justify-end">
+					<Link
+						href={
+							email
+								? `/lupa-sandi?akun=${encodeURIComponent(email)}`
+								: "/lupa-sandi"
+						}
+						className="inline-flex min-h-11 items-center text-sm font-medium text-slate-600 underline decoration-slate-300 underline-offset-4 hover:text-slate-900 hover:decoration-slate-900"
+					>
+						Lupa kata sandi?
+					</Link>
 				</div>
 			</div>
 
@@ -294,22 +296,16 @@ function OtpVerificationForm({
 }
 
 function LoginForm() {
-	const [step, setStep] = useState<
-		"credentials" | "otp" | "forgot-request" | "forgot-reset"
-	>("credentials");
+	const [step, setStep] = useState<"credentials" | "otp">("credentials");
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const [showPassword, setShowPassword] = useState(false);
 
-	// OTP & Reset Password state disimpan di memori React saja (tidak di localStorage)
+	// State OTP disimpan di memori React saja (tidak di localStorage)
 	const [tempToken, setTempToken] = useState("");
 	const [maskedEmail, setMaskedEmail] = useState("");
 	const [otpCode, setOtpCode] = useState("");
 	const [trialOtpCode, setTrialOtpCode] = useState("");
-	const [resetEmail, setResetEmail] = useState("");
-	const [resetNewPassword, setResetNewPassword] = useState("");
-	const [resetConfirmPassword, setResetConfirmPassword] = useState("");
-	const [showResetPassword, setShowResetPassword] = useState(false);
 	const [cooldown, setCooldown] = useState(0);
 	const [isResending, setIsResending] = useState(false);
 	const [successMessage, setSuccessMessage] = useState("");
@@ -538,134 +534,6 @@ function LoginForm() {
 		}
 	};
 
-	const handleForgotRequest = async (e: React.FormEvent) => {
-		e.preventDefault();
-		setError("");
-		setSuccessMessage("");
-		const cleanEmail = resetEmail.trim();
-		if (!cleanEmail || !cleanEmail.includes("@")) {
-			setError("Masukkan alamat email terdaftar yang valid.");
-			return;
-		}
-		setIsLoading(true);
-		try {
-			const res = await authFetch("/auth/forgot-password", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ email: cleanEmail }),
-			});
-			const json = (await res.json()) as any;
-			if (!res.ok || !json?.success) {
-				setError(json?.message || "Gagal memproses permintaan reset.");
-				return;
-			}
-			if (json.tempToken) {
-				setTempToken(json.tempToken);
-				setMaskedEmail(json.maskedEmail || cleanEmail);
-				setTrialOtpCode(json.otpCode || "");
-				setOtpCode("");
-				setResetNewPassword("");
-				setResetConfirmPassword("");
-				setCooldown(60);
-				setStep("forgot-reset");
-				setSuccessMessage(json.message);
-			} else {
-				setSuccessMessage(
-					json.message ||
-						"Jika alamat email terdaftar, kode verifikasi telah dikirimkan.",
-				);
-			}
-		} catch {
-			setError("Gagal menghubungi server. Silakan coba lagi.");
-		} finally {
-			setIsLoading(false);
-		}
-	};
-
-	const handleForgotResend = async () => {
-		if (cooldown > 0 || isResending || !tempToken) return;
-		setError("");
-		setSuccessMessage("");
-		setIsResending(true);
-		try {
-			const res = await authFetch("/auth/forgot-password/resend", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ tempToken }),
-			});
-			const json = (await res.json()) as any;
-			if (!res.ok || !json?.success) {
-				setError(json?.message || "Gagal mengirim ulang kode OTP.");
-				return;
-			}
-			if (json.otpCode) setTrialOtpCode(json.otpCode);
-			setCooldown(json.cooldownSeconds || 60);
-			setSuccessMessage(json.message || "Kode verifikasi baru telah dikirim.");
-		} catch {
-			setError("Gagal menghubungi server untuk kirim ulang OTP.");
-		} finally {
-			setIsResending(false);
-		}
-	};
-
-	const handleForgotResetSubmit = async (e: React.FormEvent) => {
-		e.preventDefault();
-		setError("");
-		setSuccessMessage("");
-
-		if (!otpCode || otpCode.trim().length < 6) {
-			setError("Masukkan 6 digit kode verifikasi OTP.");
-			return;
-		}
-		const strength = evaluatePasswordStrength(resetNewPassword, {
-			email: resetEmail,
-		});
-		if (!strength.valid) {
-			setError(
-				strength.errorMessage ||
-					"Kata sandi baru belum memenuhi standar keamanan.",
-			);
-			return;
-		}
-		if (resetNewPassword !== resetConfirmPassword) {
-			setError("Konfirmasi kata sandi baru tidak cocok.");
-			return;
-		}
-
-		setIsLoading(true);
-		try {
-			const res = await authFetch("/auth/reset-password", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					tempToken,
-					otp: otpCode.trim(),
-					newPassword: resetNewPassword,
-					confirmNewPassword: resetConfirmPassword,
-				}),
-			});
-			const json = (await res.json()) as any;
-			if (!res.ok || !json?.success) {
-				setError(json?.message || "Gagal memperbarui kata sandi.");
-				return;
-			}
-			setStep("credentials");
-			setTempToken("");
-			setTrialOtpCode("");
-			setOtpCode("");
-			setPassword("");
-			setEmail(resetEmail.trim());
-			setSuccessMessage(
-				json.message ||
-					"Kata sandi berhasil diperbarui. Silakan login dengan kata sandi baru.",
-			);
-		} catch {
-			setError("Gagal menghubungi server. Silakan coba lagi.");
-		} finally {
-			setIsLoading(false);
-		}
-	};
-
 	return (
 		<div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-900 font-sans p-4 sm:p-8 relative overflow-hidden">
 			{/* Decorative Background Elements */}
@@ -748,6 +616,15 @@ function LoginForm() {
 					</Alert>
 				)}
 
+				{reason === "password_reset" && step === "credentials" && (
+					<p
+						role="status"
+						className="mb-5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700"
+					>
+						Kata sandi baru sudah tersimpan. Silakan masuk.
+					</p>
+				)}
+
 				{/* Success Alert */}
 				{successMessage && (
 					<Alert className="mb-5 bg-emerald-50/90 border-emerald-200 text-emerald-800 shadow-sm rounded-xl animate-in fade-in duration-300">
@@ -798,12 +675,6 @@ function LoginForm() {
 						setShowPassword={setShowPassword}
 						isLoading={isLoading}
 						onSubmit={handleCredentialsSubmit}
-						onForgotPassword={() => {
-							setResetEmail(email);
-							setError("");
-							setSuccessMessage("");
-							setStep("forgot-request");
-						}}
 					/>
 				) : step === "otp" ? (
 					/* STEP 2: Form Verifikasi Kode OTP */
@@ -825,182 +696,7 @@ function LoginForm() {
 							setSuccessMessage("");
 						}}
 					/>
-				) : step === "forgot-request" ? (
-					<form
-						onSubmit={handleForgotRequest}
-						className="space-y-5 animate-in fade-in duration-300"
-					>
-						<p className="text-xs text-slate-600 leading-relaxed bg-blue-50/70 border border-blue-100 rounded-xl p-3.5">
-							Masukkan alamat email terdaftar akun Anda. Kami akan mengirimkan
-							kode OTP verifikasi untuk mengatur ulang kata sandi.
-						</p>
-						<div className="space-y-2">
-							<Label
-								htmlFor="resetEmail"
-								className="text-slate-700 font-semibold ml-1 text-sm"
-							>
-								Alamat Email Terdaftar
-							</Label>
-							<div className="relative group">
-								<Mail className="absolute left-3.5 top-3.5 h-5 w-5 text-slate-500 z-10 pointer-events-none" />
-								<Input
-									id="resetEmail"
-									type="email"
-									required
-									placeholder="nama@email.com"
-									value={resetEmail}
-									onChange={(e) => setResetEmail(e.target.value)}
-									className="pl-11 bg-white/60 border-slate-200/60 h-12 rounded-xl"
-								/>
-							</div>
-						</div>
-						<Button
-							type="submit"
-							disabled={isLoading}
-							className="w-full h-12 bg-gradient-to-r from-[#0517B0] to-blue-700 hover:from-blue-800 hover:to-blue-900 text-white font-bold rounded-xl"
-						>
-							{isLoading ? "Mengirim Kode..." : "Kirim Kode Verifikasi Reset"}
-						</Button>
-						<div className="text-center pt-1">
-							<button
-								type="button"
-								onClick={() => {
-									setStep("credentials");
-									setError("");
-									setSuccessMessage("");
-								}}
-								className="text-xs text-slate-500 hover:text-slate-800 font-medium inline-flex items-center gap-1.5"
-							>
-								<ArrowLeft className="h-3.5 w-3.5" />
-								<span>Kembali ke Halaman Login</span>
-							</button>
-						</div>
-					</form>
-				) : (
-					<form
-						onSubmit={handleForgotResetSubmit}
-						className="space-y-4 animate-in fade-in duration-300"
-					>
-						<div className="p-3 bg-blue-50/70 border border-blue-100 rounded-xl text-xs text-slate-600">
-							Kode reset dikirim ke{" "}
-							<strong className="text-slate-900">{maskedEmail}</strong>
-						</div>
-						<div className="space-y-1.5">
-							<Label htmlFor="resetOtp" className="text-xs font-semibold">
-								Kode OTP (6 Digit)
-							</Label>
-							<Input
-								id="resetOtp"
-								type="text"
-								inputMode="numeric"
-								maxLength={6}
-								placeholder="000000"
-								value={otpCode}
-								onChange={(e) =>
-									setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
-								}
-								required
-								className="text-center font-mono text-xl font-bold tracking-[0.3em] h-11 rounded-xl bg-white"
-							/>
-							{trialOtpCode && (
-								<div className="px-3 py-1.5 bg-blue-50/80 border border-blue-200 rounded-xl flex items-center justify-between text-xs">
-									<div className="flex items-center gap-2">
-										<span className="font-semibold text-[10px] uppercase px-1.5 py-0.5 bg-blue-100 text-[#0517B0] rounded font-mono">
-											Mode Percobaan
-										</span>
-										<span className="font-mono font-bold text-blue-950">
-											{trialOtpCode}
-										</span>
-									</div>
-									<button
-										type="button"
-										onClick={() => setOtpCode(trialOtpCode)}
-										className="text-[11px] font-semibold text-[#0517B0] hover:underline"
-									>
-										Isi Otomatis
-									</button>
-								</div>
-							)}
-						</div>
-						<div className="space-y-1.5">
-							<Label className="text-xs font-semibold">Kata Sandi Baru *</Label>
-							<div className="relative">
-								<Input
-									type={showResetPassword ? "text" : "password"}
-									required
-									placeholder="Minimal 8 karakter (A-Z, a-z, 0-9)"
-									value={resetNewPassword}
-									onChange={(e) => setResetNewPassword(e.target.value)}
-									className="pr-10 h-11 rounded-xl bg-white"
-								/>
-								<button
-									type="button"
-									onClick={() => setShowResetPassword((p) => !p)}
-									className="absolute right-3 top-3 text-slate-500"
-								>
-									{showResetPassword ? (
-										<EyeOff className="h-4 w-4" />
-									) : (
-										<Eye className="h-4 w-4" />
-									)}
-								</button>
-							</div>
-							<PasswordStrengthChecklist
-								password={resetNewPassword}
-								email={resetEmail}
-							/>
-						</div>
-						<div className="space-y-1.5">
-							<Label className="text-xs font-semibold">
-								Konfirmasi Kata Sandi Baru *
-							</Label>
-							<Input
-								type="password"
-								required
-								placeholder="Ketik ulang kata sandi baru"
-								value={resetConfirmPassword}
-								onChange={(e) => setResetConfirmPassword(e.target.value)}
-								className="h-11 rounded-xl bg-white"
-							/>
-						</div>
-						<Button
-							type="submit"
-							disabled={isLoading || otpCode.length < 6}
-							className="w-full h-11 bg-gradient-to-r from-[#0517B0] to-blue-700 hover:from-blue-800 hover:to-blue-900 text-white font-bold rounded-xl"
-						>
-							{isLoading ? "Menyimpan..." : "Simpan Kata Sandi Baru"}
-						</Button>
-						<div className="flex items-center justify-between text-xs pt-1">
-							<button
-								type="button"
-								onClick={() => {
-									setStep("credentials");
-									setTempToken("");
-									setTrialOtpCode("");
-									setError("");
-								}}
-								className="text-slate-500 hover:text-slate-800 inline-flex items-center gap-1"
-							>
-								<ArrowLeft className="h-3.5 w-3.5" />
-								Kembali
-							</button>
-							{cooldown > 0 ? (
-								<span className="text-slate-400">
-									Kirim ulang ({cooldown}d)
-								</span>
-							) : (
-								<button
-									type="button"
-									onClick={handleForgotResend}
-									disabled={isResending}
-									className="text-[#0517B0] font-semibold hover:underline"
-								>
-									{isResending ? "Mengirim..." : "Kirim Ulang Kode"}
-								</button>
-							)}
-						</div>
-					</form>
-				)}
+				) : null}
 
 				{/* Footer */}
 				<div className="mt-8 text-center text-xs font-medium text-slate-400/80">

@@ -51,9 +51,13 @@ try {
 		const form = page
 			.locator("form")
 			.filter({ has: page.getByText("Pilih Bulan:") });
-		const openForm = () =>
-			page.getByRole("button", { name: "Setor Video", exact: true }).click();
-		await openForm();
+		// Portal baru (akademik): bagian Video berbentuk buka-tutup
+		await page.locator("summary", { hasText: "Video" }).first().click();
+		await page
+			.getByRole("heading", { name: "Video konten bulanan" })
+			.locator("xpath=ancestor::div[contains(@class,'justify-between')][1]")
+			.getByRole("button", { name: "Setor", exact: true })
+			.click();
 		const fill = async (month: string, y: number, link: string) => {
 			await form.locator("select").first().selectOption(month);
 			await form.locator('input[type="number"]').fill(String(y));
@@ -82,7 +86,7 @@ try {
 		);
 
 		// Unggah lalu hapus laporan ODS sendiri
-		await page.getByRole("button", { name: "Edit Data ODS" }).click();
+		await page.getByRole("button", { name: "Unggah laporan" }).click();
 		await page
 			.locator('input[type="file"]')
 			.first()
@@ -215,7 +219,8 @@ try {
 			pra_paspor_transkrip=true, pra_paspor_ijazah=true, passport_ready=true,
 			interview_ready=true, mou_ready=true, loa_confirmed=true, contract_ready=true,
 			suhan_ready=true, mcu_ready=true, visa_ready=true, ticket_ready=true,
-			asesmen_ready=true, dokumentasi_ready=true, agen_ready=true
+			asesmen_ready=true, dokumentasi_ready=true, agen_ready=true,
+			asuransi_btn_bpjs_ready=true, asuransi_penempatan_ready=true, ahli_waris_ready=true
 			where student_id=${sid};
 	`);
 	const decide = await admin.request(
@@ -318,7 +323,8 @@ try {
 	await akademik.page.goto(`${WEB}/dashboard/students/${sid}?tab=akademik`);
 	await akademik.page
 		.locator("main")
-		.getByRole("button", { name: "Manajemen Kehadiran" })
+		.getByRole("tab", { name: /Kehadiran/ })
+		.first()
 		.click();
 	for (const tab of ["One Day Service", "Pra-Magang"]) {
 		await akademik.page.getByRole("tab", { name: tab }).first().click();

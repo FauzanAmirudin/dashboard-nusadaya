@@ -25,7 +25,13 @@ const nextConfig: NextConfig = {
 		];
 	},
 	experimental: {
-		optimizePackageImports: ["lucide-react", "recharts", "@base-ui/react"],
+		turbopackFileSystemCacheForDev: false,
+		optimizePackageImports: [
+			"lucide-react",
+			"recharts",
+			"@base-ui/react",
+			"date-fns",
+		],
 	},
 };
 

@@ -2,30 +2,17 @@
 
 import {
 	ArrowLeft,
-	BookOpen,
 	Calendar,
 	Camera,
 	Check,
-	CheckCircle,
-	CheckSquare,
-	ChevronDown,
-	ClipboardCheck,
-	Edit,
-	FileText,
-	GraduationCap,
 	Info,
-	Layers,
 	Loader2,
-	Paperclip,
-	Plus,
 	Save,
 	Search,
-	Sparkles,
 	Trash2,
 	UserCheck,
 	UserPlus,
 	Users,
-	Wrench,
 	X,
 } from "lucide-react";
 import Link from "next/link";
@@ -72,6 +59,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PeminatanBadge } from "@/components/ui/PeminatanBadge";
+import { StatItem } from "@/components/ui/StatItem";
 import {
 	Select,
 	SelectContent,
@@ -90,14 +78,23 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { API_URL, api, getToken } from "@/lib/eden";
-import { useAuthStore } from "@/store";
+import { hasRole, useAuthStore } from "@/store";
 import { TabAnggaranPraktik } from "./TabAnggaranPraktik";
+import { TabNilaiAkhir } from "./TabNilaiAkhir";
 
 type CourseDetail = {
 	id: number;
 	code: string;
 	name: string;
 	sks?: number;
+	meetingCount?: number;
+	gradeWeights?: {
+		attendance: number;
+		theory: number;
+		practical: number;
+		uts: number;
+		uas: number;
+	} | null;
 	rombel?: string;
 	peminatan: string | null;
 	cohort: number;
@@ -159,6 +156,7 @@ type CustomEnrollment = {
 	courseId: number;
 	studentId: number;
 	notes: string | null;
+	source?: string;
 	createdAt: string;
 	student: {
 		id: number;
@@ -192,7 +190,6 @@ export default function MataKuliahDetailPage() {
 	const [course, setCourse] = useState<CourseDetail | null>(null);
 	const [meetings, setMeetings] = useState<MeetingData[]>([]);
 	const [students, setStudents] = useState<StudentRecord[]>([]);
-	const [cohortStudents, setCohortStudents] = useState<StudentRecord[]>([]);
 	const [enrollments, setEnrollments] = useState<CustomEnrollment[]>([]);
 	const [isLoading, setIsLoading] = useState(true);
 
@@ -246,11 +243,14 @@ export default function MataKuliahDetailPage() {
 	const [generateStartDate, setGenerateStartDate] = useState("");
 	const [isGeneratingDates, setIsGeneratingDates] = useState(false);
 
-	// Hitung berapa sesi dari 16 pertemuan yang sudah bertanggal
+	// AKD-044/106: jumlah pertemuan mengikuti pengaturan mata kuliah (16, 30, dst.)
+	const totalMeetings = course?.meetingCount ?? 16;
+	const utsMeeting = Math.floor(totalMeetings / 2);
+
+	// Hitung berapa sesi yang sudah bertanggal
 	const sessionsWithDateCount = useMemo(() => {
 		return meetings.filter(
-			(m) =>
-				m.meetingNumber >= 1 && m.meetingNumber <= 16 && Boolean(m.meetingDate),
+			(m) => m.meetingNumber >= 1 && Boolean(m.meetingDate),
 		).length;
 	}, [meetings]);
 
@@ -259,17 +259,18 @@ export default function MataKuliahDetailPage() {
 		if (!generateStartDate) return [];
 		const items: { label: string; date: string }[] = [];
 
-		for (let i = 1; i <= 16; i++) {
+		for (let i = 1; i <= totalMeetings; i++) {
 			const d = new Date(generateStartDate + "T00:00:00Z");
 			d.setUTCDate(d.getUTCDate() + (i - 1) * 7);
-			const tag = i === 8 ? " (UTS)" : i === 16 ? " (UAS)" : "";
+			const tag =
+				i === utsMeeting ? " (UTS)" : i === totalMeetings ? " (UAS)" : "";
 			items.push({
 				label: `Pertemuan ${i}${tag}`,
 				date: d.toISOString().split("T")[0],
 			});
 		}
 		return items;
-	}, [generateStartDate]);
+	}, [generateStartDate, totalMeetings, utsMeeting]);
 
 	const fetchApi = (endpoint: string, options: RequestInit = {}) => {
 		const token = getToken();
@@ -304,7 +305,7 @@ export default function MataKuliahDetailPage() {
 				await api.courses[courseId].meetings.get();
 			if (!mErr && mData?.success) {
 				meets = ((mData.data as any[]) || []).filter(
-					(m: any) => m.meetingNumber >= 1 && m.meetingNumber <= 16,
+					(m: any) => m.meetingNumber >= 1,
 				);
 				meets.sort((a, b) => (a.meetingNumber ?? 0) - (b.meetingNumber ?? 0));
 				setMeetings(meets);
@@ -338,42 +339,6 @@ export default function MataKuliahDetailPage() {
 				}));
 			}
 
-			// 3. Get students in this cohort
-			let cohortList: StudentRecord[] = [];
-			if (courseInfo?.cohort) {
-				const { data: sData, error: sErr } = await api.students.get({
-					$query: { cohort: courseInfo.cohort.toString(), all: "true" },
-				});
-				if (!sErr && sData?.data) {
-					cohortList = (sData.data as any[]).map((item) => item.student);
-					// Filter students by rombel if course is for a specific rombel
-					if (
-						courseInfo.rombel &&
-						courseInfo.rombel.trim().toLowerCase() !== "gabungan"
-					) {
-						const targetRombel = courseInfo.rombel.trim().toLowerCase();
-						cohortList = cohortList.filter(
-							(s) =>
-								!s.rombel || s.rombel.trim().toLowerCase() === targetRombel,
-						);
-					}
-					// Filter students by peminatan if course is for a specific peminatan
-					if (
-						courseInfo.peminatan &&
-						courseInfo.peminatan.trim().toLowerCase() !== "umum" &&
-						courseInfo.peminatan.trim().toLowerCase() !== "semua"
-					) {
-						const targetPem = courseInfo.peminatan.trim().toLowerCase();
-						cohortList = cohortList.filter(
-							(s) =>
-								s.subProgram && s.subProgram.trim().toLowerCase() === targetPem,
-						);
-					}
-					cohortList.sort((a, b) => a.name.localeCompare(b.name));
-					setCohortStudents(cohortList);
-				}
-			}
-
 			// 4. Get custom enrollments (peserta tambahan lintas angkatan/rombel)
 			let customList: CustomEnrollment[] = [];
 			const res = await fetchApi(`/courses/${courseId}/enrollments`);
@@ -385,20 +350,9 @@ export default function MataKuliahDetailPage() {
 				}
 			}
 
-			// 5. Combine students from cohort + custom enrollments + meeting attendees (de-duplicate by studentId)
+			// 5. AKD-091: peserta kelas = mahasiswa yang KRS-nya disetujui
+			//    (course_enrollments aktif). Tidak lagi ditebak dari angkatan/rombel.
 			const studentMap = new Map<number, StudentRecord>();
-			for (const s of cohortList) {
-				studentMap.set(s.id, {
-					id: s.id,
-					nim: s.nim || "-",
-					name: s.name,
-					cohort: s.cohort,
-					rombel: s.rombel,
-					program: s.program,
-					subProgram: s.subProgram,
-					studentStatus: s.studentStatus,
-				});
-			}
 			for (const e of customList) {
 				if (e.student) {
 					studentMap.set(e.student.id, {
@@ -414,7 +368,7 @@ export default function MataKuliahDetailPage() {
 				}
 			}
 
-			// Daftar peserta kelas murni gabungan sah antara peserta reguler (cohortStudents) dan mahasiswa tambahan (enrollments)
+			// Daftar peserta kelas = semua pendaftaran aktif (hasil KRS + tambahan manual)
 			const combined = Array.from(studentMap.values()).sort((a, b) =>
 				a.name.localeCompare(b.name),
 			);
@@ -693,7 +647,7 @@ export default function MataKuliahDetailPage() {
 		try {
 			const targetMeet = meetings.find((m) => m.id === meetingId);
 			const isExamMeet =
-				targetMeet?.meetingNumber === 8 || targetMeet?.meetingNumber === 16;
+				targetMeet?.meetingType === "uts" || targetMeet?.meetingType === "uas";
 
 			const meetingAtt = attendanceData[meetingId] || {};
 			const payload = students.map((s) => {
@@ -771,37 +725,15 @@ export default function MataKuliahDetailPage() {
 		}
 	};
 
-	const getSessionTypeBadge = (type: string | null | undefined) => {
-		switch (type) {
-			case "teori":
-				return (
-					<Badge className="bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100 font-medium">
-						<BookOpen className="w-3 h-3 mr-1 inline" /> Teori
-					</Badge>
-				);
-			case "praktik":
-				return (
-					<Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 font-medium">
-						<Wrench className="w-3 h-3 mr-1 inline" /> Praktik
-					</Badge>
-				);
-			case "keduanya":
-				return (
-					<Badge className="bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100 font-medium">
-						<Layers className="w-3 h-3 mr-1 inline" /> Teori & Praktik
-					</Badge>
-				);
-			default:
-				return (
-					<Badge
-						variant="outline"
-						className="text-slate-400 border-slate-300 font-normal"
-					>
-						Sesi Belum Diatur
-					</Badge>
-				);
-		}
+	const sessionTypeLabel = (type: string | null | undefined) => {
+		if (type === "teori") return "Teori";
+		if (type === "praktik") return "Praktik";
+		if (type === "keduanya") return "Teori & Praktik";
+		return "Jenis sesi belum diatur";
 	};
+
+	const manualParticipants = enrollments.filter((e) => e.source === "manual");
+	const krsParticipants = enrollments.filter((e) => e.source !== "manual");
 
 	if (!hasHydrated || isLoading) {
 		return (
@@ -819,141 +751,61 @@ export default function MataKuliahDetailPage() {
 		);
 
 	return (
-		<div className="p-6 max-w-7xl mx-auto space-y-6">
-			{/* Header */}
-			<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-				<div className="flex items-center gap-3">
+		<div className="mx-auto max-w-7xl space-y-6 py-6 sm:px-6">
+			{/* Judul + 1 tombol utama */}
+			<header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+				<div className="flex min-w-0 items-start gap-3">
 					<Button
 						variant="outline"
 						size="icon"
+						aria-label="Kembali ke daftar mata kuliah"
 						onClick={() => router.push("/dashboard/mata-kuliah")}
-						className="h-10 w-10 border-slate-200 text-slate-600 hover:bg-slate-50"
+						className="h-11 w-11 shrink-0 border-slate-200 text-slate-600 hover:bg-slate-50"
 					>
 						<ArrowLeft className="h-5 w-5" />
 					</Button>
-					<div>
-						<div className="flex items-center gap-2">
-							<h1 className="text-2xl font-bold text-slate-800">
-								{course.name}
-							</h1>
-							<Badge className="bg-blue-50 text-blue-700 border-blue-200 font-semibold">
-								{course.code}
-							</Badge>
-							<Badge
-								variant="outline"
-								className="bg-indigo-50 text-indigo-700 border-indigo-200 font-semibold"
-							>
-								{course.sks || 2} SKS
-							</Badge>
-							<Badge
-								variant="outline"
-								className="bg-purple-50 text-purple-700 border-purple-200 font-semibold"
-							>
-								{course.rombel || "Kelas A"}
-							</Badge>
-							{course.peminatan && (
-								<Badge
-									variant="secondary"
-									className="bg-slate-100 text-slate-700"
-								>
-									{course.peminatan}
-								</Badge>
-							)}
-						</div>
-						<p className="text-sm text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
-							<span>Dosen Pengampu:</span>
+					<div className="min-w-0">
+						<h1 className="break-words text-xl font-bold text-slate-900 sm:text-2xl">
+							{course.name}
+						</h1>
+						<p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+							{course.code} · {course.sks || 2} SKS ·{" "}
+							{course.rombel || "Kelas A"} · Angkatan {course.cohort} ·{" "}
+							<span className="capitalize">{course.type}</span>
+							{course.peminatan ? ` · ${course.peminatan}` : ""}
+						</p>
+						<p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+							Dosen pengampu:{" "}
 							<span className="font-semibold text-slate-700">
 								{course.dosen.fullName}
 							</span>
 							{course.dosenPendamping && (
 								<>
-									<span className="text-slate-400">•</span>
-									<span>Dosen Pendamping:</span>
-									<span className="font-semibold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200/60 text-xs">
-										+ {course.dosenPendamping.fullName}
+									{" · "}Pendamping:{" "}
+									<span className="font-semibold text-slate-700">
+										{course.dosenPendamping.fullName}
 									</span>
 								</>
 							)}
 						</p>
 					</div>
 				</div>
-				<div className="flex flex-wrap items-center gap-2">
-					<Button
-						variant="outline"
-						onClick={() => setIsGenerateDatesOpen(true)}
-						className="border-blue-200 text-blue-700 bg-blue-50/50 hover:bg-blue-100 shadow-sm"
-					>
-						<Calendar className="mr-2 h-4 w-4 text-blue-600" />
-						Generate Tanggal Sesi
-					</Button>
-				</div>
-			</div>
+				<Button
+					onClick={() => setIsGenerateDatesOpen(true)}
+					className="h-11 w-full bg-[#0517B0] text-white hover:bg-[#0517B0]/90 sm:w-auto"
+				>
+					<Calendar className="mr-2 h-4 w-4" />
+					Generate Tanggal Sesi
+				</Button>
+			</header>
 
-			{/* Stat Cards */}
-			<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-				<Card className="border-slate-200 shadow-sm hover:shadow transition-shadow">
-					<CardContent className="p-4 flex flex-col items-center justify-center text-center space-y-1">
-						<div className="p-2.5 rounded-full bg-blue-50 text-blue-600 mb-1">
-							<GraduationCap className="h-5 w-5" />
-						</div>
-						<p className="text-xs text-slate-500 font-semibold uppercase tracking-wider">
-							Angkatan
-						</p>
-						<p className="text-xl font-bold text-slate-800">{course.cohort}</p>
-					</CardContent>
-				</Card>
-				<Card className="border-slate-200 shadow-sm hover:shadow transition-shadow">
-					<CardContent className="p-4 flex flex-col items-center justify-center text-center space-y-1">
-						<div className="p-2.5 rounded-full bg-emerald-50 text-emerald-600 mb-1">
-							<BookOpen className="h-5 w-5" />
-						</div>
-						<p className="text-xs text-slate-500 font-semibold uppercase tracking-wider">
-							Kategori MK
-						</p>
-						<p className="text-xl font-bold text-slate-800 capitalize">
-							{course.type}
-						</p>
-					</CardContent>
-				</Card>
-				<Card className="border-slate-200 shadow-sm hover:shadow transition-shadow">
-					<CardContent className="p-4 flex flex-col items-center justify-center text-center space-y-1">
-						<div className="p-2.5 rounded-full bg-purple-50 text-purple-600 mb-1">
-							<Users className="h-5 w-5" />
-						</div>
-						<p className="text-xs text-slate-500 font-semibold uppercase tracking-wider">
-							Peserta Aktif
-						</p>
-						<p className="text-xl font-bold text-slate-800">
-							{students.length} Mahasiswa
-						</p>
-					</CardContent>
-				</Card>
-				<Card className="border-slate-200 shadow-sm hover:shadow transition-shadow">
-					<CardContent className="p-4 flex flex-col items-center justify-center text-center space-y-1">
-						<div className="p-2.5 rounded-full bg-amber-50 text-amber-600 mb-1">
-							<Calendar className="h-5 w-5" />
-						</div>
-						<p className="text-xs text-slate-500 font-semibold uppercase tracking-wider">
-							Jadwal Sesi 1–16
-						</p>
-						<p className="text-xl font-bold text-slate-800">
-							{sessionsWithDateCount} / 16 Sesi
-						</p>
-						<span
-							className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-								sessionsWithDateCount === 16
-									? "bg-emerald-50 text-emerald-700"
-									: sessionsWithDateCount > 0
-										? "bg-amber-50 text-amber-700"
-										: "bg-slate-100 text-slate-500"
-							}`}
-						>
-							{sessionsWithDateCount === 16
-								? "Lengkap Bertanggal"
-								: `${16 - sessionsWithDateCount} sesi belum diatur`}
-						</span>
-					</CardContent>
-				</Card>
+			{/* Ringkasan angka */}
+			<div className="grid grid-cols-2 gap-3">
+				<StatItem label="Peserta aktif" value={students.length} />
+				<StatItem
+					label={`Sesi bertanggal dari ${totalMeetings}`}
+					value={sessionsWithDateCount}
+				/>
 			</div>
 
 			{/* Main Content Tabs */}
@@ -967,32 +819,34 @@ export default function MataKuliahDetailPage() {
 				}}
 				className="w-full"
 			>
-				<TabsList className="mb-4 bg-slate-100 p-1 rounded-xl border border-slate-200 flex flex-wrap h-auto gap-1">
+				<TabsList className="mb-4 flex h-auto w-full flex-nowrap justify-start gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-slate-100 p-1">
 					<TabsTrigger
 						value="jadwal"
-						className="data-[state=active]:bg-white data-[state=active]:shadow-sm font-semibold text-sm px-5 py-2"
+						className="min-h-11 shrink-0 whitespace-nowrap px-4 text-sm font-semibold data-[state=active]:bg-white"
 					>
-						<Calendar className="w-4 h-4 mr-2 text-blue-600 inline" />
 						Jadwal & Input Nilai
 					</TabsTrigger>
 					<TabsTrigger
 						value="peserta"
-						className="data-[state=active]:bg-white data-[state=active]:shadow-sm font-semibold text-sm px-5 py-2"
+						className="min-h-11 shrink-0 whitespace-nowrap px-4 text-sm font-semibold data-[state=active]:bg-white"
 					>
-						<Users className="w-4 h-4 mr-2 text-purple-600 inline" />
-						Daftar Peserta Kelas ({students.length})
-						{enrollments.length > 0 && (
-							<Badge className="ml-2 bg-amber-100 text-amber-800 border-amber-300 text-[10px] py-0 px-1.5 font-bold">
-								+{enrollments.length} Tambahan
-							</Badge>
-						)}
+						Daftar Peserta Kelas ({students.length}
+						{manualParticipants.length > 0
+							? `, +${manualParticipants.length} tambahan`
+							: ""}
+						)
+					</TabsTrigger>
+					<TabsTrigger
+						value="nilai-akhir"
+						className="min-h-11 shrink-0 whitespace-nowrap px-4 text-sm font-semibold data-[state=active]:bg-white"
+					>
+						Nilai akhir & remedial
 					</TabsTrigger>
 					{course.type === "praktik" && (
 						<TabsTrigger
 							value="anggaran"
-							className="data-[state=active]:bg-white data-[state=active]:shadow-sm font-semibold text-sm px-5 py-2"
+							className="min-h-11 shrink-0 whitespace-nowrap px-4 text-sm font-semibold data-[state=active]:bg-white"
 						>
-							<Wrench className="w-4 h-4 mr-2 text-emerald-600 inline" />
 							Anggaran Praktik
 						</TabsTrigger>
 					)}
@@ -1004,7 +858,7 @@ export default function MataKuliahDetailPage() {
 						<CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50">
 							<div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
 								<div>
-									<CardTitle className="text-xl text-slate-800">
+									<CardTitle className="text-base font-semibold text-slate-900">
 										Manajemen Perkuliahan & Penilaian Per Pertemuan
 									</CardTitle>
 									<CardDescription className="text-slate-500">
@@ -1013,21 +867,28 @@ export default function MataKuliahDetailPage() {
 										dihitung secara otomatis.
 									</CardDescription>
 								</div>
-								<Badge
-									variant="outline"
-									className="bg-white border-blue-200 text-blue-700 self-start md:self-auto font-medium"
-								>
-									Pertemuan 1–16 • UTS (P8) • UAS (P16)
-								</Badge>
+								<p className="self-start text-xs text-slate-500 md:self-auto">
+									{totalMeetings} pertemuan · UTS pertemuan {utsMeeting} · UAS
+									pertemuan {totalMeetings}
+								</p>
 							</div>
 						</CardHeader>
-						<CardContent className="p-4">
+						<CardContent className="p-2 sm:p-4">
 							<Accordion type="single" collapsible className="w-full space-y-3">
 								{meetings.map((meet) => {
 									const isEditingInfo = editingMeeting === meet.id;
-									const isUts = meet.meetingNumber === 8;
-									const isUas = meet.meetingNumber === 16;
+									const isUts = meet.meetingNumber === utsMeeting;
+									const isUas = meet.meetingNumber === totalMeetings;
 									const isExam = isUts || isUas;
+									const teachingNote = meet.isTeamTeachingAttended
+										? "Team teaching"
+										: course?.dosenPendampingId &&
+												meet.dosenPengajarId === course.dosenPendampingId
+											? `Diajar ${course.dosenPendamping?.fullName?.split(" ")[0] || "pendamping"}`
+											: course?.dosenPendampingId &&
+													meet.dosenPengajarId === course.dosenId
+												? `Diajar ${course.dosen?.fullName?.split(" ")[0] || "pengampu"}`
+												: null;
 
 									// Only count 'hadir' / 'mengikuti ujian' for students currently enrolled in the course
 									const presentCount = students.filter((s) => {
@@ -1048,68 +909,19 @@ export default function MataKuliahDetailPage() {
 										<AccordionItem
 											value={`meet-${meet.id}`}
 											key={meet.id}
-											className={`rounded-xl px-4 py-1.5 transition-all ${
-												isUts
-													? "border-2 border-amber-300 bg-amber-50/20 data-[state=open]:border-amber-500 data-[state=open]:shadow-md"
-													: isUas
-														? "border-2 border-rose-300 bg-rose-50/20 data-[state=open]:border-rose-500 data-[state=open]:shadow-md"
-														: "border border-slate-200 bg-white data-[state=open]:border-blue-300 data-[state=open]:shadow-md"
+											className={`rounded-xl border px-3 py-1 sm:px-4 data-[state=open]:border-[#0517B0]/40 ${
+												isExam
+													? "border-slate-300 bg-slate-50"
+													: "border-slate-200 bg-white"
 											}`}
 										>
-											<AccordionTrigger className="hover:no-underline py-2.5">
-												<div className="flex items-center gap-3 w-full justify-between pr-4">
-													<div className="text-left">
-														<div className="flex items-center gap-2 flex-wrap">
-															<p
-																className={`font-bold text-base ${
-																	isUts
-																		? "text-amber-950 font-extrabold"
-																		: isUas
-																			? "text-rose-950 font-extrabold"
-																			: "text-slate-800"
-																}`}
-															>
-																{meet.meetingLabel}
-															</p>
-															{isUts ? (
-																<Badge className="bg-amber-100 text-amber-900 border-amber-300 font-bold px-2.5 py-0.5 text-xs shadow-2xs">
-																	<GraduationCap className="w-3.5 h-3.5 mr-1 inline" />
-																	UJIAN TENGAH SEMESTER (UTS)
-																</Badge>
-															) : isUas ? (
-																<Badge className="bg-rose-100 text-rose-900 border-rose-300 font-bold px-2.5 py-0.5 text-xs shadow-2xs">
-																	<GraduationCap className="w-3.5 h-3.5 mr-1 inline" />
-																	UJIAN AKHIR SEMESTER (UAS)
-																</Badge>
-															) : (
-																getSessionTypeBadge(meet.sessionType)
-															)}
-
-															{/* Indikator Dosen Pengajar / Team Teaching (DSN-01) */}
-															{meet.isTeamTeachingAttended ? (
-																<Badge className="bg-purple-100 text-purple-800 border-purple-300 font-semibold px-2 py-0.5 text-xs shadow-2xs">
-																	<Users className="w-3 h-3 mr-1 inline" /> Team
-																	Teaching
-																</Badge>
-															) : course?.dosenPendampingId &&
-																meet.dosenPengajarId ===
-																	course.dosenPendampingId ? (
-																<Badge className="bg-sky-100 text-sky-800 border-sky-300 font-medium px-2 py-0.5 text-xs">
-																	<UserCheck className="w-3 h-3 mr-1 inline" />{" "}
-																	{course.dosenPendamping?.fullName?.split(
-																		" ",
-																	)[0] || "Dosen Pendamping"}
-																</Badge>
-															) : course?.dosenPendampingId &&
-																meet.dosenPengajarId === course.dosenId ? (
-																<Badge className="bg-slate-100 text-slate-700 border-slate-200 font-medium px-2 py-0.5 text-xs">
-																	<UserCheck className="w-3 h-3 mr-1 inline" />{" "}
-																	{course.dosen?.fullName?.split(" ")[0] ||
-																		"Dosen Utama"}
-																</Badge>
-															) : null}
-														</div>
-														<p className="text-xs text-slate-500 font-normal mt-0.5">
+											<AccordionTrigger className="min-h-11 min-w-0 py-2.5 hover:no-underline">
+												<div className="flex min-w-0 flex-1 flex-col items-start gap-1 pr-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+													<div className="min-w-0 text-left">
+														<p className="truncate text-sm font-semibold text-slate-900 sm:text-base">
+															{meet.meetingLabel}
+														</p>
+														<p className="mt-0.5 text-xs font-normal text-slate-500">
 															{meet.meetingDate
 																? new Date(meet.meetingDate).toLocaleDateString(
 																		"id-ID",
@@ -1120,57 +932,65 @@ export default function MataKuliahDetailPage() {
 																			year: "numeric",
 																		},
 																	)
-																: "Tanggal perkuliahan belum diatur"}
+																: "Tanggal belum diatur"}
+															{" · "}
+															{isExam
+																? "Ujian"
+																: sessionTypeLabel(meet.sessionType)}
+															{teachingNote ? ` · ${teachingNote}` : ""}
 														</p>
 													</div>
-													<div className="flex items-center gap-2 shrink-0">
-														{isExam ? (
-															<Badge
-																variant="secondary"
-																className={`font-semibold text-xs px-2.5 py-1 ${
-																	examScoreCount === students.length &&
-																	students.length > 0
-																		? "bg-emerald-50 text-emerald-700 border border-emerald-300 font-bold"
-																		: examScoreCount > 0
-																			? "bg-amber-50 text-amber-800 border border-amber-300 font-bold"
-																			: "bg-slate-100 text-slate-600"
-																}`}
-															>
-																{examScoreCount} / {students.length} Nilai
-																Terisi
-															</Badge>
-														) : (
-															<Badge
-																variant="secondary"
-																className={`font-semibold text-xs px-2.5 py-1 ${
-																	presentCount > 0
-																		? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-																		: "bg-slate-100 text-slate-600"
-																}`}
-															>
-																{presentCount} / {students.length} Hadir
-															</Badge>
-														)}
-													</div>
+													<span
+														className={`shrink-0 text-xs font-semibold ${
+															(isExam ? examScoreCount : presentCount) ===
+																students.length && students.length > 0
+																? "text-emerald-700"
+																: (isExam ? examScoreCount : presentCount) > 0
+																	? "text-amber-700"
+																	: "text-slate-500"
+														}`}
+													>
+														{isExam
+															? `${examScoreCount}/${students.length} nilai`
+															: `${presentCount}/${students.length} hadir`}
+													</span>
 												</div>
 											</AccordionTrigger>
 
 											<AccordionContent className="pt-3 pb-4 space-y-6">
-												{/* Info Pertemuan & Jenis Sesi Card */}
-												<div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-4">
-													<div className="flex justify-between items-center border-b border-slate-200 pb-3">
-														<div className="flex items-center gap-2">
-															<span className="font-bold text-slate-700 text-sm">
-																Informasi & Pengaturan Sesi Pertemuan
-															</span>
-															{meet.sessionType &&
-																getSessionTypeBadge(meet.sessionType)}
+												{/* Info Pertemuan & Jenis Sesi */}
+												<section
+													aria-label="Sesi pertemuan"
+													className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
+												>
+													<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+														<div className="min-w-0">
+															<h4 className="font-semibold text-slate-900">
+																Sesi pertemuan
+															</h4>
+															{(meet.sessionType || meet.meetingDate) && (
+																<p className="mt-0.5 text-sm text-slate-500">
+																	{[
+																		meet.sessionType &&
+																			sessionTypeLabel(meet.sessionType),
+																		meet.meetingDate &&
+																			new Date(
+																				meet.meetingDate,
+																			).toLocaleDateString("id-ID", {
+																				day: "numeric",
+																				month: "short",
+																				year: "numeric",
+																			}),
+																	]
+																		.filter(Boolean)
+																		.join(" · ")}
+																</p>
+															)}
 														</div>
 														{!isEditingInfo ? (
 															<Button
 																variant="outline"
-																size="sm"
-																className="h-8 border-slate-300 bg-white text-slate-700 hover:bg-slate-100 shadow-sm"
+																className="h-11 w-full shrink-0 cursor-pointer px-4 sm:h-9 sm:w-auto"
 																onClick={() => {
 																	setMeetingForm({
 																		label: meet.meetingLabel,
@@ -1186,44 +1006,23 @@ export default function MataKuliahDetailPage() {
 																	setEditingMeeting(meet.id);
 																}}
 															>
-																<Edit className="h-3.5 w-3.5 mr-1.5 text-blue-600" />{" "}
-																Edit Sesi
+																Ubah sesi
 															</Button>
-														) : (
-															<div className="flex gap-2">
-																<Button
-																	variant="ghost"
-																	size="sm"
-																	className="h-8 text-slate-600"
-																	onClick={() => setEditingMeeting(null)}
-																>
-																	Batal
-																</Button>
-																<Button
-																	size="sm"
-																	className="h-8 bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
-																	disabled={isSavingInfo === meet.id}
-																	onClick={() => saveMeetingInfo(meet.id)}
-																>
-																	{isSavingInfo === meet.id ? (
-																		<Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-																	) : (
-																		<Save className="h-3.5 w-3.5 mr-1.5" />
-																	)}
-																	Simpan Sesi
-																</Button>
-															</div>
-														)}
+														) : null}
 													</div>
 
 													{isEditingInfo ? (
-														<div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+														<div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
 															<div className="space-y-1.5">
-																<Label className="text-xs font-semibold text-slate-700">
-																	Judul / Label Pertemuan
+																<Label
+																	htmlFor={`meet-${meet.id}-label`}
+																	className="text-sm font-medium text-slate-700"
+																>
+																	Judul pertemuan
 																</Label>
 																<Input
-																	className="border-slate-300 bg-white h-9 text-sm"
+																	id={`meet-${meet.id}-label`}
+																	className="h-11 text-sm sm:h-9"
 																	value={meetingForm.label}
 																	onChange={(e) =>
 																		setMeetingForm({
@@ -1234,8 +1033,11 @@ export default function MataKuliahDetailPage() {
 																/>
 															</div>
 															<div className="space-y-1.5">
-																<Label className="text-xs font-semibold text-slate-700">
-																	Jenis Sesi Pembelajaran
+																<Label
+																	htmlFor={`meet-${meet.id}-type`}
+																	className="text-sm font-medium text-slate-700"
+																>
+																	Jenis sesi
 																</Label>
 																<Select
 																	value={meetingForm.sessionType || "teori"}
@@ -1246,10 +1048,17 @@ export default function MataKuliahDetailPage() {
 																		})
 																	}
 																>
-																	<SelectTrigger className="border-slate-300 bg-white h-9 text-sm">
-																		<SelectValue placeholder="Pilih jenis sesi..." />
+																	<SelectTrigger
+																		id={`meet-${meet.id}-type`}
+																		className="h-11 w-full text-sm sm:h-9"
+																	>
+																		<SelectValue placeholder="Pilih jenis sesi">
+																			{sessionTypeLabel(
+																				meetingForm.sessionType || "teori",
+																			)}
+																		</SelectValue>
 																	</SelectTrigger>
-																	<SelectContent>
+																	<SelectContent className="w-auto min-w-(--anchor-width)">
 																		<SelectItem value="teori">Teori</SelectItem>
 																		<SelectItem value="praktik">
 																			Praktik
@@ -1261,12 +1070,16 @@ export default function MataKuliahDetailPage() {
 																</Select>
 															</div>
 															<div className="space-y-1.5">
-																<Label className="text-xs font-semibold text-slate-700">
-																	Tanggal Perkuliahan
+																<Label
+																	htmlFor={`meet-${meet.id}-date`}
+																	className="text-sm font-medium text-slate-700"
+																>
+																	Tanggal
 																</Label>
 																<Input
+																	id={`meet-${meet.id}-date`}
 																	type="date"
-																	className="border-slate-300 bg-white h-9 text-sm"
+																	className="h-11 text-sm sm:h-9"
 																	value={meetingForm.date}
 																	onChange={(e) =>
 																		setMeetingForm({
@@ -1278,13 +1091,16 @@ export default function MataKuliahDetailPage() {
 															</div>
 
 															<div className="space-y-1.5 sm:col-span-3">
-																<Label className="text-xs font-semibold text-slate-700">
-																	Deskripsi / Rencana Pembelajaran Sesi Ini
-																	(Silabus)
+																<Label
+																	htmlFor={`meet-${meet.id}-desc`}
+																	className="text-sm font-medium text-slate-700"
+																>
+																	Topik silabus
 																</Label>
 																<Input
-																	className="border-slate-300 bg-white h-9 text-sm"
-																	placeholder="Topik materi kuliah, capaian pembelajaran, atau silabus..."
+																	id={`meet-${meet.id}-desc`}
+																	className="h-11 text-sm sm:h-9"
+																	placeholder="Topik materi, capaian pembelajaran, atau silabus"
 																	value={meetingForm.desc}
 																	onChange={(e) =>
 																		setMeetingForm({
@@ -1295,80 +1111,90 @@ export default function MataKuliahDetailPage() {
 																/>
 															</div>
 
-															<div className="sm:col-span-3 bg-purple-50/70 border border-purple-200/80 rounded-lg p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
-																<div className="flex items-center gap-2 text-purple-900 font-medium">
-																	<UserCheck className="w-4 h-4 text-purple-600 shrink-0" />
-																	<span>
-																		Absensi mengajar dosen & jurnal perkuliahan
-																		dipusatkan di menu{" "}
-																		<strong>
-																			{user?.role === "dosen"
-																				? "Presensi"
-																				: "Absensi Dosen"}
-																		</strong>
-																		.
-																	</span>
+															{/* AKD-101/G7: tombol simpan di bawah form; G9: keterangan presensi mengajar */}
+															<div className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:col-span-3 sm:flex-row sm:items-center sm:justify-between">
+																<p className="text-sm text-slate-500">
+																	Kehadiran mengajar Anda tercatat otomatis saat
+																	menyimpan sesi atau absen mahasiswa. Rekap ada
+																	di{" "}
+																	<Link
+																		href={
+																			user?.role === "dosen"
+																				? "/dashboard/mata-kuliah/rekap-dosen"
+																				: "/dashboard/akademik/absensi-dosen"
+																		}
+																		className="font-medium text-slate-900 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-900"
+																	>
+																		{user?.role === "dosen"
+																			? "Presensi"
+																			: "Rekap Presensi Dosen"}
+																	</Link>
+																	.
+																</p>
+																<div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
+																	<Button
+																		variant="outline"
+																		className="h-11 cursor-pointer sm:h-9"
+																		onClick={() => setEditingMeeting(null)}
+																	>
+																		Batal
+																	</Button>
+																	<Button
+																		className="h-11 cursor-pointer bg-[#0517B0] text-white hover:bg-[#0517B0]/90 sm:h-9"
+																		disabled={isSavingInfo === meet.id}
+																		onClick={() => saveMeetingInfo(meet.id)}
+																	>
+																		{isSavingInfo === meet.id ? (
+																			<Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+																		) : null}
+																		Simpan sesi
+																	</Button>
 																</div>
-																<Link
-																	href={
-																		user?.role === "dosen"
-																			? "/dashboard/mata-kuliah/rekap-dosen"
-																			: "/dashboard/akademik/absensi-dosen"
-																	}
-																	className="inline-flex items-center gap-1 font-bold text-purple-700 hover:text-purple-900 shrink-0 underline"
-																>
-																	{user?.role === "dosen"
-																		? "Buka Presensi Mengajar →"
-																		: "Monitoring Absensi Dosen →"}
-																</Link>
 															</div>
 														</div>
 													) : (
-														<div className="space-y-2">
-															<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">
-																<div className="flex items-center gap-2">
-																	<span className="font-semibold text-slate-700">
-																		Topik Silabus:
+														<div className="mt-3 space-y-2">
+															<p
+																className={
+																	meet.description
+																		? "text-sm text-slate-700"
+																		: "text-sm text-slate-400"
+																}
+															>
+																{meet.description || "Belum ada topik silabus."}
+															</p>
+															<p className="flex flex-wrap items-center gap-x-2 text-sm text-slate-500">
+																<span>
+																	Mengajar:{" "}
+																	<span className="font-medium text-slate-700 capitalize">
+																		{meet.isTeamTeachingAttended
+																			? "Team Teaching"
+																			: meet.teachingStatus || "Belum diisi"}
 																	</span>
-																	<span className="italic text-slate-600">
-																		{meet.description ||
-																			"Belum ada rincian materi silabus untuk sesi ini."}
-																	</span>
-																</div>
+																</span>
+																<span aria-hidden>·</span>
 																<Link
 																	href={
 																		user?.role === "dosen"
 																			? "/dashboard/mata-kuliah/rekap-dosen"
 																			: "/dashboard/akademik/absensi-dosen"
 																	}
-																	className="text-[11px] text-purple-700 hover:text-purple-900 font-medium flex items-center gap-1.5 bg-purple-50 hover:bg-purple-100 px-2.5 py-1 rounded border border-purple-200/70 transition-colors"
+																	className="inline-flex min-h-11 items-center font-medium text-slate-900 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-900 sm:min-h-0"
 																>
-																	<UserCheck className="w-3.5 h-3.5 text-purple-600" />
-																	<span>
-																		Status Mengajar:{" "}
-																		<strong className="capitalize">
-																			{meet.isTeamTeachingAttended
-																				? "Team Teaching"
-																				: meet.teachingStatus || "Belum Diisi"}
-																		</strong>
-																	</span>
-																	<span className="underline font-bold ml-1">
-																		{user?.role === "dosen"
-																			? "Buka Presensi →"
-																			: "Monitoring →"}
-																	</span>
+																	{user?.role === "dosen"
+																		? "Buka presensi mengajar"
+																		: "Lihat absensi dosen"}
 																</Link>
-															</div>
+															</p>
 														</div>
 													)}
-												</div>
+												</section>
 
 												{/* Presensi & Input Nilai Card */}
 												<div className="space-y-3">
 													<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
 														<div>
-															<h4 className="font-bold text-slate-800 text-sm flex items-center gap-2">
-																<ClipboardCheck className="w-4 h-4 text-blue-600" />
+															<h4 className="font-semibold text-slate-900 text-sm flex items-center gap-2">
 																Presensi Kehadiran & Nilai Mahasiswa Sesi Ini
 															</h4>
 															<p className="text-xs text-slate-500">
@@ -1383,49 +1209,15 @@ export default function MataKuliahDetailPage() {
 																				: "Fokus input Nilai Teori (0-100)"}
 															</p>
 														</div>
-														<Button
-															size="sm"
-															className="bg-blue-600 hover:bg-blue-700 text-white font-bold h-8 text-xs shadow-sm"
-															disabled={isSavingAttendance === meet.id}
-															onClick={() => saveAttendances(meet.id)}
-														>
-															{isSavingAttendance === meet.id ? (
-																<Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-															) : (
-																<Save className="h-3.5 w-3.5 mr-1.5" />
-															)}
-															Simpan Presensi & Nilai
-														</Button>
 													</div>
 
 													{isExam && (
-														<div
-															className={`p-3.5 rounded-xl border flex items-start gap-3 ${
-																isUts
-																	? "bg-amber-50/80 border-amber-200 text-amber-900"
-																	: "bg-rose-50/80 border-rose-200 text-rose-900"
-															}`}
-														>
-															<GraduationCap
-																className={`w-5 h-5 shrink-0 mt-0.5 ${
-																	isUts ? "text-amber-700" : "text-rose-700"
-																}`}
-															/>
-															<div className="text-xs">
-																<p className="font-bold text-sm">
-																	{isUts
-																		? "Sesi Evaluasi Ujian Tengah Semester (UTS)"
-																		: "Sesi Evaluasi Ujian Akhir Semester (UAS)"}
-																</p>
-																<p className="mt-0.5 opacity-90">
-																	Sesi ini merupakan agenda evaluasi formal
-																	perkuliahan. Input nilai ujian mahasiswa
-																	(0–100) dan verifikasi status kehadiran ujian.
-																	Mahasiswa yang berhalangan dapat ditandai
-																	dengan status <strong>Ujian Susulan</strong>.
-																</p>
-															</div>
-														</div>
+														<p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+															Sesi evaluasi {isUts ? "UTS" : "UAS"}: isi nilai
+															ujian (0–100) dan verifikasi kehadiran ujian.
+															Mahasiswa yang berhalangan ditandai{" "}
+															<strong>Ujian Susulan</strong>.
+														</p>
 													)}
 
 													{students.length === 0 ? (
@@ -1440,329 +1232,122 @@ export default function MataKuliahDetailPage() {
 															</p>
 														</div>
 													) : (
-														<div className="border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-															<Table>
-																<TableHeader className="bg-slate-100">
-																	<TableRow>
-																		<TableHead className="w-12 text-center text-xs font-bold text-slate-700">
-																			No
-																		</TableHead>
-																		<TableHead className="w-28 text-xs font-bold text-slate-700">
-																			NIM
-																		</TableHead>
-																		<TableHead className="text-xs font-bold text-slate-700">
-																			Nama Mahasiswa
-																		</TableHead>
-																		<TableHead className="w-44 text-xs font-bold text-slate-700">
-																			{isExam ? "Kehadiran Ujian" : "Kehadiran"}
-																		</TableHead>
-																		<TableHead className="w-36 text-center text-xs font-bold text-slate-700">
-																			Bukti Kehadiran
-																		</TableHead>
-																		{isExam ? (
-																			<TableHead className="w-32 text-xs font-bold text-slate-700">
-																				{isUts ? "Nilai UTS" : "Nilai UAS"}
+														<>
+															<p className="text-[11px] text-slate-500 sm:hidden">
+																Geser tabel ke samping untuk mengisi kehadiran
+																dan nilai →
+															</p>
+															<div className="overflow-x-auto rounded-xl border border-slate-200">
+																<Table>
+																	<TableHeader className="bg-slate-50">
+																		<TableRow>
+																			<TableHead className="hidden w-12 text-center text-xs font-bold text-slate-700 sm:table-cell">
+																				No
 																			</TableHead>
-																		) : (
-																			<>
-																				{(!meet.sessionType ||
-																					meet.sessionType === "teori" ||
-																					meet.sessionType === "keduanya") && (
-																					<TableHead className="w-28 text-xs font-bold text-slate-700">
-																						Nilai Teori
-																					</TableHead>
-																				)}
-																				{(!meet.sessionType ||
-																					meet.sessionType === "praktik" ||
-																					meet.sessionType === "keduanya") && (
-																					<TableHead className="w-28 text-xs font-bold text-slate-700">
-																						Nilai Praktik
-																					</TableHead>
-																				)}
-																			</>
-																		)}
-																		<TableHead className="text-xs font-bold text-slate-700">
-																			Catatan
-																		</TableHead>
-																	</TableRow>
-																</TableHeader>
-																<TableBody className="divide-y divide-slate-100">
-																	{students.map((s, idx) => {
-																		const currentEntry = attendanceData[
-																			meet.id
-																		]?.[s.id] || {
-																			status: null,
-																			theoryScore: "",
-																			practicalScore: "",
-																			notes: "",
-																		};
+																			<TableHead className="hidden w-28 text-xs font-bold text-slate-700 sm:table-cell">
+																				NIM
+																			</TableHead>
+																			<TableHead className="text-xs font-bold text-slate-700">
+																				Nama Mahasiswa
+																			</TableHead>
+																			<TableHead className="w-44 text-xs font-bold text-slate-700">
+																				{isExam
+																					? "Kehadiran Ujian"
+																					: "Kehadiran"}
+																			</TableHead>
+																			<TableHead className="w-36 text-center text-xs font-bold text-slate-700">
+																				Bukti Kehadiran
+																			</TableHead>
+																			{isExam ? (
+																				<TableHead className="w-32 text-xs font-bold text-slate-700">
+																					{isUts ? "Nilai UTS" : "Nilai UAS"}
+																				</TableHead>
+																			) : (
+																				<>
+																					{(!meet.sessionType ||
+																						meet.sessionType === "teori" ||
+																						meet.sessionType ===
+																							"keduanya") && (
+																						<TableHead className="w-28 text-xs font-bold text-slate-700">
+																							Nilai Teori
+																						</TableHead>
+																					)}
+																					{(!meet.sessionType ||
+																						meet.sessionType === "praktik" ||
+																						meet.sessionType ===
+																							"keduanya") && (
+																						<TableHead className="w-28 text-xs font-bold text-slate-700">
+																							Nilai Praktik
+																						</TableHead>
+																					)}
+																				</>
+																			)}
+																			<TableHead className="text-xs font-bold text-slate-700">
+																				Catatan
+																			</TableHead>
+																		</TableRow>
+																	</TableHeader>
+																	<TableBody className="divide-y divide-slate-100">
+																		{students.map((s, idx) => {
+																			const currentEntry = attendanceData[
+																				meet.id
+																			]?.[s.id] || {
+																				status: null,
+																				theoryScore: "",
+																				practicalScore: "",
+																				notes: "",
+																			};
 
-																		return (
-																			<TableRow
-																				key={s.id}
-																				className="hover:bg-slate-50/70"
-																			>
-																				<TableCell className="text-center text-xs font-medium text-slate-500">
-																					{idx + 1}
-																				</TableCell>
-																				<TableCell className="text-xs font-mono font-medium text-slate-600">
-																					{s.nim || "-"}
-																				</TableCell>
-																				<TableCell className="text-xs font-bold text-slate-900">
-																					<div className="flex items-center gap-2">
-																						<span>{s.name}</span>
-																						{enrollments.some(
-																							(e) => e.studentId === s.id,
-																						) ? (
-																							<Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[10px] px-1.5 py-0 font-semibold">
-																								Peserta Tambahan
-																								{s.cohort &&
-																								s.cohort !== course.cohort
-																									? ` • Angkatan ${s.cohort}`
-																									: ""}
-																							</Badge>
-																						) : s.cohort &&
-																							s.cohort !== course.cohort ? (
-																							<Badge className="bg-amber-50 text-amber-700 border-amber-200 text-[10px] px-1.5 py-0 font-medium">
-																								Angkatan {s.cohort}
-																							</Badge>
-																						) : null}
-																					</div>
-																				</TableCell>
-																				<TableCell>
-																					<Select
-																						value={
-																							currentEntry.status ||
-																							"unselected"
-																						}
-																						onValueChange={(val) => {
-																							const realVal =
-																								val === "unselected"
-																									? null
-																									: val;
-																							setAttendanceData((prev) => {
-																								const meetMap =
-																									prev[meet.id] || {};
-																								return {
-																									...prev,
-																									[meet.id]: {
-																										...meetMap,
-																										[s.id]: {
-																											...currentEntry,
-																											status: realVal,
-																										},
-																									},
-																								};
-																							});
-																						}}
-																					>
-																						<SelectTrigger
-																							className={`h-8 text-xs border ${
-																								currentEntry.status === "hadir"
-																									? "border-emerald-300 bg-emerald-50/70 text-emerald-800 font-bold"
-																									: currentEntry.status ===
-																											"susulan"
-																										? "border-amber-300 bg-amber-50/70 text-amber-800 font-bold"
-																										: currentEntry.status ===
-																												"izin"
-																											? "border-blue-300 bg-blue-50/70 text-blue-800 font-bold"
-																											: currentEntry.status ===
-																													"sakit"
-																												? "border-purple-300 bg-purple-50/70 text-purple-800 font-bold"
-																												: currentEntry.status ===
-																														"alpha"
-																													? "border-red-300 bg-red-50/70 text-red-800 font-bold"
-																													: "border-slate-300 bg-white text-slate-400"
-																							}`}
-																						>
-																							<SelectValue placeholder="Pilih status" />
-																						</SelectTrigger>
-																						<SelectContent>
-																							<SelectItem
-																								value="unselected"
-																								className="text-slate-400 text-xs"
-																							>
-																								- Belum Diisi -
-																							</SelectItem>
-																							{isExam ? (
-																								<>
-																									<SelectItem
-																										value="hadir"
-																										className="text-emerald-700 font-bold text-xs"
-																									>
-																										✓ Mengikuti Ujian
-																									</SelectItem>
-																									<SelectItem
-																										value="susulan"
-																										className="text-amber-700 font-bold text-xs"
-																									>
-																										⏳ Ujian Susulan
-																									</SelectItem>
-																									<SelectItem
-																										value="izin"
-																										className="text-blue-700 font-bold text-xs"
-																									>
-																										ℹ Izin
-																									</SelectItem>
-																									<SelectItem
-																										value="sakit"
-																										className="text-purple-700 font-bold text-xs"
-																									>
-																										✚ Sakit
-																									</SelectItem>
-																									<SelectItem
-																										value="alpha"
-																										className="text-red-700 font-bold text-xs"
-																									>
-																										✕ Tidak Hadir
-																									</SelectItem>
-																								</>
-																							) : (
-																								<>
-																									<SelectItem
-																										value="hadir"
-																										className="text-emerald-700 font-bold text-xs"
-																									>
-																										✓ Hadir
-																									</SelectItem>
-																									<SelectItem
-																										value="izin"
-																										className="text-blue-700 font-bold text-xs"
-																									>
-																										ℹ Izin
-																									</SelectItem>
-																									<SelectItem
-																										value="sakit"
-																										className="text-amber-700 font-bold text-xs"
-																									>
-																										✚ Sakit
-																									</SelectItem>
-																									<SelectItem
-																										value="alpha"
-																										className="text-red-700 font-bold text-xs"
-																									>
-																										✕ Alpha
-																									</SelectItem>
-																								</>
-																							)}
-																						</SelectContent>
-																					</Select>
-																				</TableCell>
-
-																				{/* Kolom Bukti Kehadiran (Selfie GPS) */}
-																				<TableCell className="text-center">
-																					{(() => {
-																						const att = (
-																							meet.attendances || []
-																						).find(
-																							(a: any) => a.studentId === s.id,
-																						);
-																						if (!att?.selfieUrl) {
-																							return (
-																								<span className="text-[11px] text-slate-400 italic">
-																									Tanpa Bukti
+																			return (
+																				<TableRow
+																					key={s.id}
+																					className="hover:bg-slate-50/70"
+																				>
+																					<TableCell className="hidden text-center text-xs font-medium text-slate-500 sm:table-cell">
+																						{idx + 1}
+																					</TableCell>
+																					<TableCell className="hidden text-xs font-mono font-medium text-slate-600 sm:table-cell">
+																						{s.nim || "-"}
+																					</TableCell>
+																					<TableCell className="text-xs font-bold text-slate-900">
+																						<div className="flex items-center gap-2">
+																							<span>
+																								{s.name}
+																								<span className="block font-mono text-[11px] font-normal text-slate-500 sm:hidden">
+																									{s.nim || "-"}
 																								</span>
-																							);
-																						}
-																						return (
-																							<Button
-																								type="button"
-																								variant="outline"
-																								size="sm"
-																								onClick={() =>
-																									setSelectedSelfieRecord({
-																										id: att.id || 0,
-																										attendanceType: "kuliah",
-																										title: `${course.name} - ${meet.meetingLabel}`,
-																										student: {
-																											id: s.id,
-																											name: s.name,
-																											nim: s.nim,
-																											cohort: s.cohort,
-																										},
-																										status:
-																											currentEntry.status ||
-																											att.status ||
-																											"hadir",
-																										selfieUrl:
-																											att.selfieUrl ||
-																											undefined,
-																										latitude:
-																											att.latitude || undefined,
-																										longitude:
-																											att.longitude ||
-																											undefined,
-																										gpsAccuracy:
-																											att.gpsAccuracy ||
-																											undefined,
-																										locationName:
-																											att.locationName ||
-																											undefined,
-																										distanceFromCheckpoint:
-																											att.distanceFromCheckpoint ||
-																											undefined,
-																										isWithinRadius:
-																											att.isWithinRadius ??
-																											true,
-																										selfieTakenAt:
-																											att.selfieTakenAt ||
-																											undefined,
-																										verificationStatus:
-																											att.verificationStatus ||
-																											"auto_approved",
-																									})
-																								}
-																								className="h-7 px-2.5 text-xs text-blue-700 border-blue-200 bg-blue-50/70 hover:bg-blue-100 font-semibold gap-1.5 rounded-lg shadow-2xs inline-flex items-center cursor-pointer"
-																								title="Lihat foto selfie & peta lokasi GPS mahasiswa"
-																							>
-																								<Camera className="w-3.5 h-3.5 text-blue-600" />
-																								<span>Lihat Bukti</span>
-																							</Button>
-																						);
-																					})()}
-																				</TableCell>
-
-																				{isExam ? (
+																							</span>
+																							{manualParticipants.some(
+																								(e) => e.studentId === s.id,
+																							) ? (
+																								<span className="text-[11px] font-medium text-slate-500">
+																									{" "}
+																									Peserta tambahan
+																									{s.cohort &&
+																									s.cohort !== course.cohort
+																										? ` • Angkatan ${s.cohort}`
+																										: ""}
+																								</span>
+																							) : s.cohort &&
+																								s.cohort !== course.cohort ? (
+																								<span className="text-[11px] font-medium text-slate-500">
+																									{" "}
+																									Angkatan {s.cohort}{" "}
+																								</span>
+																							) : null}
+																						</div>
+																					</TableCell>
 																					<TableCell>
-																						<Input
-																							type="number"
-																							min={0}
-																							max={100}
-																							placeholder="0 - 100"
-																							className={`border-slate-300 bg-white h-8 text-xs w-28 font-mono font-bold ${
-																								isUts
-																									? "text-amber-800 focus:border-amber-500"
-																									: "text-rose-800 focus:border-rose-500"
-																							}`}
+																						<Select
 																							value={
-																								currentEntry.theoryScore !==
-																									undefined &&
-																								currentEntry.theoryScore !==
-																									null
-																									? currentEntry.theoryScore
-																									: ""
+																								currentEntry.status ||
+																								"unselected"
 																							}
-																							onKeyDown={(e) => {
-																								if (
-																									e.key === "-" ||
-																									e.key === "e" ||
-																									e.key === "E"
-																								)
-																									e.preventDefault();
-																							}}
-																							onChange={(e) => {
-																								const val =
-																									e.target.value === ""
-																										? ""
-																										: Math.max(
-																												0,
-																												Math.min(
-																													100,
-																													Number(
-																														e.target.value,
-																													) || 0,
-																												),
-																											);
+																							onValueChange={(val) => {
+																								const realVal =
+																									val === "unselected"
+																										? null
+																										: val;
 																								setAttendanceData((prev) => {
 																									const meetMap =
 																										prev[meet.id] || {};
@@ -1772,8 +1357,392 @@ export default function MataKuliahDetailPage() {
 																											...meetMap,
 																											[s.id]: {
 																												...currentEntry,
-																												theoryScore: val,
-																												practicalScore: "",
+																												status: realVal,
+																											},
+																										},
+																									};
+																								});
+																							}}
+																						>
+																							<SelectTrigger
+																								className={`h-11 sm:h-9 border-slate-300 bg-white text-base sm:text-sm ${
+																									currentEntry.status
+																										? "font-semibold text-slate-900"
+																										: "text-slate-400"
+																								}`}
+																							>
+																								<SelectValue placeholder="Pilih status">
+																									{currentEntry.status
+																										? (
+																												{
+																													hadir: isExam
+																														? "Mengikuti Ujian"
+																														: "Hadir",
+																													susulan:
+																														"Ujian Susulan",
+																													izin: "Izin",
+																													sakit: "Sakit",
+																													alpha:
+																														"Tanpa Keterangan",
+																												} as Record<
+																													string,
+																													string
+																												>
+																											)[currentEntry.status] ||
+																											currentEntry.status
+																										: "Belum diisi"}
+																								</SelectValue>
+																							</SelectTrigger>
+																							<SelectContent>
+																								<SelectItem
+																									value="unselected"
+																									className="text-slate-400 text-xs"
+																								>
+																									- Belum Diisi -
+																								</SelectItem>
+																								{isExam ? (
+																									<>
+																										<SelectItem
+																											value="hadir"
+																											className="text-emerald-700 font-bold text-xs"
+																										>
+																											✓ Mengikuti Ujian
+																										</SelectItem>
+																										<SelectItem
+																											value="susulan"
+																											className="text-amber-700 font-bold text-xs"
+																										>
+																											⏳ Ujian Susulan
+																										</SelectItem>
+																										<SelectItem
+																											value="izin"
+																											className="text-blue-700 font-bold text-xs"
+																										>
+																											ℹ Izin
+																										</SelectItem>
+																										<SelectItem
+																											value="sakit"
+																											className="text-purple-700 font-bold text-xs"
+																										>
+																											✚ Sakit
+																										</SelectItem>
+																										<SelectItem
+																											value="alpha"
+																											className="text-red-700 font-bold text-xs"
+																										>
+																											✕ Tidak Hadir
+																										</SelectItem>
+																									</>
+																								) : (
+																									<>
+																										<SelectItem
+																											value="hadir"
+																											className="text-emerald-700 font-bold text-xs"
+																										>
+																											✓ Hadir
+																										</SelectItem>
+																										<SelectItem
+																											value="izin"
+																											className="text-blue-700 font-bold text-xs"
+																										>
+																											ℹ Izin
+																										</SelectItem>
+																										<SelectItem
+																											value="sakit"
+																											className="text-amber-700 font-bold text-xs"
+																										>
+																											✚ Sakit
+																										</SelectItem>
+																										<SelectItem
+																											value="alpha"
+																											className="text-red-700 font-bold text-xs"
+																										>
+																											✕ Tanpa Keterangan
+																										</SelectItem>
+																									</>
+																								)}
+																							</SelectContent>
+																						</Select>
+																					</TableCell>
+
+																					{/* Kolom Bukti Kehadiran (Selfie GPS) */}
+																					<TableCell className="text-center">
+																						{(() => {
+																							const att = (
+																								meet.attendances || []
+																							).find(
+																								(a: any) =>
+																									a.studentId === s.id,
+																							);
+																							if (!att?.selfieUrl) {
+																								return (
+																									<span className="text-[11px] text-slate-400 italic">
+																										Tanpa Bukti
+																									</span>
+																								);
+																							}
+																							return (
+																								<Button
+																									type="button"
+																									variant="outline"
+																									size="sm"
+																									onClick={() =>
+																										setSelectedSelfieRecord({
+																											id: att.id || 0,
+																											attendanceType: "kuliah",
+																											title: `${course.name} - ${meet.meetingLabel}`,
+																											student: {
+																												id: s.id,
+																												name: s.name,
+																												nim: s.nim,
+																												cohort: s.cohort,
+																											},
+																											status:
+																												currentEntry.status ||
+																												att.status ||
+																												"hadir",
+																											selfieUrl:
+																												att.selfieUrl ||
+																												undefined,
+																											latitude:
+																												att.latitude ||
+																												undefined,
+																											longitude:
+																												att.longitude ||
+																												undefined,
+																											gpsAccuracy:
+																												att.gpsAccuracy ||
+																												undefined,
+																											locationName:
+																												att.locationName ||
+																												undefined,
+																											distanceFromCheckpoint:
+																												att.distanceFromCheckpoint ||
+																												undefined,
+																											isWithinRadius:
+																												att.isWithinRadius ??
+																												true,
+																											selfieTakenAt:
+																												att.selfieTakenAt ||
+																												undefined,
+																											verificationStatus:
+																												att.verificationStatus ||
+																												"auto_approved",
+																										})
+																									}
+																									className="h-9 gap-1.5 rounded-lg border-slate-200 px-2.5 text-xs font-semibold text-[#0517B0] hover:bg-slate-50 inline-flex items-center cursor-pointer"
+																									title="Lihat foto selfie & peta lokasi GPS mahasiswa"
+																								>
+																									<Camera className="w-3.5 h-3.5" />
+																									<span>Lihat Bukti</span>
+																								</Button>
+																							);
+																						})()}
+																					</TableCell>
+
+																					{isExam ? (
+																						<TableCell>
+																							<Input
+																								type="number"
+																								min={0}
+																								max={100}
+																								placeholder="0 - 100"
+																								className="h-11 sm:h-9 w-28 border-slate-300 bg-white font-mono text-base sm:text-sm font-semibold text-slate-900"
+																								value={
+																									currentEntry.theoryScore !==
+																										undefined &&
+																									currentEntry.theoryScore !==
+																										null
+																										? currentEntry.theoryScore
+																										: ""
+																								}
+																								onKeyDown={(e) => {
+																									if (
+																										e.key === "-" ||
+																										e.key === "e" ||
+																										e.key === "E"
+																									)
+																										e.preventDefault();
+																								}}
+																								onChange={(e) => {
+																									const val =
+																										e.target.value === ""
+																											? ""
+																											: Math.max(
+																													0,
+																													Math.min(
+																														100,
+																														Number(
+																															e.target.value,
+																														) || 0,
+																													),
+																												);
+																									setAttendanceData((prev) => {
+																										const meetMap =
+																											prev[meet.id] || {};
+																										return {
+																											...prev,
+																											[meet.id]: {
+																												...meetMap,
+																												[s.id]: {
+																													...currentEntry,
+																													theoryScore: val,
+																													practicalScore: "",
+																												},
+																											},
+																										};
+																									});
+																								}}
+																							/>
+																						</TableCell>
+																					) : (
+																						<>
+																							{(!meet.sessionType ||
+																								meet.sessionType === "teori" ||
+																								meet.sessionType ===
+																									"keduanya") && (
+																								<TableCell>
+																									<Input
+																										type="number"
+																										min={0}
+																										max={100}
+																										placeholder="0 - 100"
+																										className="h-11 sm:h-9 w-24 border-slate-300 bg-white font-mono text-base sm:text-sm font-semibold text-slate-900"
+																										value={
+																											currentEntry.theoryScore !==
+																												undefined &&
+																											currentEntry.theoryScore !==
+																												null
+																												? currentEntry.theoryScore
+																												: ""
+																										}
+																										onKeyDown={(e) => {
+																											if (
+																												e.key === "-" ||
+																												e.key === "e" ||
+																												e.key === "E"
+																											)
+																												e.preventDefault();
+																										}}
+																										onChange={(e) => {
+																											const val =
+																												e.target.value === ""
+																													? ""
+																													: Math.max(
+																															0,
+																															Math.min(
+																																100,
+																																Number(
+																																	e.target
+																																		.value,
+																																) || 0,
+																															),
+																														);
+																											setAttendanceData(
+																												(prev) => {
+																													const meetMap =
+																														prev[meet.id] || {};
+																													return {
+																														...prev,
+																														[meet.id]: {
+																															...meetMap,
+																															[s.id]: {
+																																...currentEntry,
+																																theoryScore:
+																																	val,
+																															},
+																														},
+																													};
+																												},
+																											);
+																										}}
+																									/>
+																								</TableCell>
+																							)}
+
+																							{(!meet.sessionType ||
+																								meet.sessionType ===
+																									"praktik" ||
+																								meet.sessionType ===
+																									"keduanya") && (
+																								<TableCell>
+																									<Input
+																										type="number"
+																										min={0}
+																										max={100}
+																										placeholder="0 - 100"
+																										className="h-11 sm:h-9 w-24 border-slate-300 bg-white font-mono text-base sm:text-sm font-semibold text-slate-900"
+																										value={
+																											currentEntry.practicalScore !==
+																												undefined &&
+																											currentEntry.practicalScore !==
+																												null
+																												? currentEntry.practicalScore
+																												: ""
+																										}
+																										onKeyDown={(e) => {
+																											if (
+																												e.key === "-" ||
+																												e.key === "e" ||
+																												e.key === "E"
+																											)
+																												e.preventDefault();
+																										}}
+																										onChange={(e) => {
+																											const val =
+																												e.target.value === ""
+																													? ""
+																													: Math.max(
+																															0,
+																															Math.min(
+																																100,
+																																Number(
+																																	e.target
+																																		.value,
+																																) || 0,
+																															),
+																														);
+																											setAttendanceData(
+																												(prev) => {
+																													const meetMap =
+																														prev[meet.id] || {};
+																													return {
+																														...prev,
+																														[meet.id]: {
+																															...meetMap,
+																															[s.id]: {
+																																...currentEntry,
+																																practicalScore:
+																																	val,
+																															},
+																														},
+																													};
+																												},
+																											);
+																										}}
+																									/>
+																								</TableCell>
+																							)}
+																						</>
+																					)}
+
+																					<TableCell>
+																						<Input
+																							placeholder="Catatan keaktifan/kinerja..."
+																							className="h-11 sm:h-9 border-slate-300 bg-white text-base sm:text-sm"
+																							value={currentEntry.notes || ""}
+																							onChange={(e) => {
+																								const noteVal = e.target.value;
+																								setAttendanceData((prev) => {
+																									const meetMap =
+																										prev[meet.id] || {};
+																									return {
+																										...prev,
+																										[meet.id]: {
+																											...meetMap,
+																											[s.id]: {
+																												...currentEntry,
+																												notes: noteVal,
 																											},
 																										},
 																									};
@@ -1781,163 +1750,27 @@ export default function MataKuliahDetailPage() {
 																							}}
 																						/>
 																					</TableCell>
-																				) : (
-																					<>
-																						{(!meet.sessionType ||
-																							meet.sessionType === "teori" ||
-																							meet.sessionType ===
-																								"keduanya") && (
-																							<TableCell>
-																								<Input
-																									type="number"
-																									min={0}
-																									max={100}
-																									placeholder="0 - 100"
-																									className="border-slate-300 bg-white h-8 text-xs w-24 font-mono font-semibold text-blue-700"
-																									value={
-																										currentEntry.theoryScore !==
-																											undefined &&
-																										currentEntry.theoryScore !==
-																											null
-																											? currentEntry.theoryScore
-																											: ""
-																									}
-																									onKeyDown={(e) => {
-																										if (
-																											e.key === "-" ||
-																											e.key === "e" ||
-																											e.key === "E"
-																										)
-																											e.preventDefault();
-																									}}
-																									onChange={(e) => {
-																										const val =
-																											e.target.value === ""
-																												? ""
-																												: Math.max(
-																														0,
-																														Math.min(
-																															100,
-																															Number(
-																																e.target.value,
-																															) || 0,
-																														),
-																													);
-																										setAttendanceData(
-																											(prev) => {
-																												const meetMap =
-																													prev[meet.id] || {};
-																												return {
-																													...prev,
-																													[meet.id]: {
-																														...meetMap,
-																														[s.id]: {
-																															...currentEntry,
-																															theoryScore: val,
-																														},
-																													},
-																												};
-																											},
-																										);
-																									}}
-																								/>
-																							</TableCell>
-																						)}
-
-																						{(!meet.sessionType ||
-																							meet.sessionType === "praktik" ||
-																							meet.sessionType ===
-																								"keduanya") && (
-																							<TableCell>
-																								<Input
-																									type="number"
-																									min={0}
-																									max={100}
-																									placeholder="0 - 100"
-																									className="border-slate-300 bg-white h-8 text-xs w-24 font-mono font-semibold text-emerald-700"
-																									value={
-																										currentEntry.practicalScore !==
-																											undefined &&
-																										currentEntry.practicalScore !==
-																											null
-																											? currentEntry.practicalScore
-																											: ""
-																									}
-																									onKeyDown={(e) => {
-																										if (
-																											e.key === "-" ||
-																											e.key === "e" ||
-																											e.key === "E"
-																										)
-																											e.preventDefault();
-																									}}
-																									onChange={(e) => {
-																										const val =
-																											e.target.value === ""
-																												? ""
-																												: Math.max(
-																														0,
-																														Math.min(
-																															100,
-																															Number(
-																																e.target.value,
-																															) || 0,
-																														),
-																													);
-																										setAttendanceData(
-																											(prev) => {
-																												const meetMap =
-																													prev[meet.id] || {};
-																												return {
-																													...prev,
-																													[meet.id]: {
-																														...meetMap,
-																														[s.id]: {
-																															...currentEntry,
-																															practicalScore:
-																																val,
-																														},
-																													},
-																												};
-																											},
-																										);
-																									}}
-																								/>
-																							</TableCell>
-																						)}
-																					</>
-																				)}
-
-																				<TableCell>
-																					<Input
-																						placeholder="Catatan keaktifan/kinerja..."
-																						className="border-slate-300 bg-white h-8 text-xs"
-																						value={currentEntry.notes || ""}
-																						onChange={(e) => {
-																							const noteVal = e.target.value;
-																							setAttendanceData((prev) => {
-																								const meetMap =
-																									prev[meet.id] || {};
-																								return {
-																									...prev,
-																									[meet.id]: {
-																										...meetMap,
-																										[s.id]: {
-																											...currentEntry,
-																											notes: noteVal,
-																										},
-																									},
-																								};
-																							});
-																						}}
-																					/>
-																				</TableCell>
-																			</TableRow>
-																		);
-																	})}
-																</TableBody>
-															</Table>
-														</div>
+																				</TableRow>
+																			);
+																		})}
+																	</TableBody>
+																</Table>
+															</div>
+															<div className="flex justify-end pt-1">
+																<Button
+																	className="h-11 w-full bg-[#0517B0] text-white hover:bg-[#0517B0]/90 sm:w-auto"
+																	disabled={isSavingAttendance === meet.id}
+																	onClick={() => saveAttendances(meet.id)}
+																>
+																	{isSavingAttendance === meet.id ? (
+																		<Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+																	) : (
+																		<Save className="mr-1.5 h-4 w-4" />
+																	)}
+																	Simpan Presensi & Nilai
+																</Button>
+															</div>
+														</>
 													)}
 												</div>
 											</AccordionContent>
@@ -1950,324 +1783,251 @@ export default function MataKuliahDetailPage() {
 				</TabsContent>
 
 				{/* TAB 2: DAFTAR PESERTA KELAS */}
+				{/* AKD-122/124/125: bobot, remedial & catatan akhir semester */}
+				<TabsContent value="nilai-akhir">
+					<TabNilaiAkhir
+						courseId={course.id}
+						courseType={course.type}
+						gradeWeights={course.gradeWeights}
+						canEdit={
+							hasRole(user, "akademik", "superadmin") ||
+							course.dosenId === user?.id ||
+							course.dosenPendampingId === user?.id
+						}
+						onSaved={() => fetchData(true)}
+					/>
+				</TabsContent>
+
 				<TabsContent value="peserta" className="space-y-6">
-					{/* Header Peserta & Actions */}
-					<Card className="border-slate-200 shadow-sm overflow-hidden bg-white">
-						<CardHeader className="bg-slate-50/70 border-b border-slate-200 p-5">
-							<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-								<div>
-									<CardTitle className="text-lg font-bold text-slate-800 flex items-center gap-2">
-										<Users className="w-5 h-5 text-[#0517B0]" />
-										Peserta Mata Kuliah: {course.name}
-									</CardTitle>
-									<CardDescription className="text-xs sm:text-sm text-slate-500 mt-1">
-										Daftar seluruh mahasiswa yang terdaftar di kelas ini.
-									</CardDescription>
-								</div>
-								{(user?.role === "superadmin" ||
-									user?.role === "akademik" ||
-									user?.role === "dosen") && (
-									<Button
-										onClick={() => {
-											setSelectedCandidates([]);
-											setEnrollNotes("");
-											setEnrollSearchQuery("");
-											setCandidateStudents([]);
-											setIsAddEnrollOpen(true);
-											searchCandidates("");
-										}}
-										className="bg-[#0517B0] hover:bg-blue-800 text-white font-bold text-xs gap-1.5 h-9 shadow-xs shrink-0"
-									>
-										<UserPlus className="w-4 h-4" />
-										Tambah Mahasiswa
-									</Button>
-								)}
+					{/* Peserta kelas diambil dari KRS yang disetujui PA (AKD-091); tambahan manual terpisah */}
+					<section className="rounded-xl border border-slate-200 bg-white">
+						<div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+							<div className="min-w-0">
+								<h2 className="text-base font-semibold text-slate-900">
+									Peserta {course.name}
+								</h2>
+								<p className="text-xs text-slate-500 sm:text-sm">
+									{krsParticipants.length} dari KRS yang disetujui
+									{manualParticipants.length > 0
+										? `, ${manualParticipants.length} tambahan manual`
+										: ""}
+									.
+								</p>
 							</div>
-						</CardHeader>
-						<CardContent className="p-5 space-y-6">
-							{/* Stat Mini Cards */}
-							<div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-								<div className="p-4 rounded-xl bg-blue-50/60 border border-blue-100 flex items-center gap-3">
-									<div className="p-2.5 rounded-lg bg-blue-600 text-white">
-										<Users className="w-5 h-5" />
-									</div>
-									<div>
-										<p className="text-xs text-blue-700 font-semibold">
-											Total Seluruh Peserta
-										</p>
-										<p className="text-xl font-bold text-slate-900">
-											{students.length}{" "}
-											<span className="text-xs font-normal text-slate-500">
-												Mahasiswa
-											</span>
-										</p>
-									</div>
-								</div>
+							{(user?.role === "superadmin" ||
+								user?.role === "akademik" ||
+								user?.role === "dosen") && (
+								<Button
+									onClick={() => {
+										setSelectedCandidates([]);
+										setEnrollNotes("");
+										setEnrollSearchQuery("");
+										setCandidateStudents([]);
+										setIsAddEnrollOpen(true);
+										searchCandidates("");
+									}}
+									className="h-11 w-full gap-1.5 bg-[#0517B0] text-white hover:bg-[#0517B0]/90 sm:w-auto"
+								>
+									<UserPlus className="h-4 w-4" />
+									Tambah Mahasiswa
+								</Button>
+							)}
+						</div>
 
-								<div className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-100 flex items-center gap-3">
-									<div className="p-2.5 rounded-lg bg-emerald-600 text-white">
-										<GraduationCap className="w-5 h-5" />
-									</div>
-									<div>
-										<p className="text-xs text-emerald-700 font-semibold">
-											Peserta Reguler (Angkatan {course.cohort})
-										</p>
-										<p className="text-xl font-bold text-slate-900">
-											{cohortStudents.length}{" "}
-											<span className="text-xs font-normal text-slate-500">
-												Mahasiswa
-											</span>
-										</p>
-									</div>
-								</div>
-
-								<div className="p-4 rounded-xl bg-amber-50/60 border border-amber-100 flex items-center gap-3">
-									<div className="p-2.5 rounded-lg bg-amber-600 text-white">
-										<Sparkles className="w-5 h-5" />
-									</div>
-									<div>
-										<p className="text-xs text-amber-700 font-semibold">
-											Mahasiswa Tambahan
-										</p>
-										<p className="text-xl font-bold text-slate-900">
-											{enrollments.length}{" "}
-											<span className="text-xs font-normal text-slate-500">
-												Mahasiswa
-											</span>
-										</p>
-									</div>
-								</div>
+						<div className="space-y-3 border-t border-slate-200 p-4 sm:p-5">
+							<div className="relative w-full sm:max-w-xs">
+								<Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+								<Input
+									placeholder="Cari nama atau NIM..."
+									value={pesertaQuery}
+									onChange={(e) => setPesertaQuery(e.target.value)}
+									className="h-11 border-slate-200 bg-white pl-9 text-base sm:h-10 sm:text-sm"
+								/>
 							</div>
 
-							{/* Section 1: Peserta Tambahan */}
-							<div className="space-y-3">
-								<div className="flex items-center justify-between">
-									<h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-										<Sparkles className="w-4 h-4 text-amber-600" />
-										Mahasiswa Tambahan ({enrollments.length})
-									</h3>
-								</div>
-
-								{enrollments.length === 0 ? (
-									<div className="p-6 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
-										<UserCheck className="w-7 h-7 text-slate-300 mx-auto mb-1.5" />
-										<p className="text-xs font-semibold text-slate-600">
-											Belum ada mahasiswa tambahan yang didaftarkan secara
-											manual
-										</p>
-										<p className="text-[11px] text-slate-400 mt-0.5">
-											Klik tombol "+ Tambah Mahasiswa" di atas untuk menambahkan
-											mahasiswa ke kelas ini.
-										</p>
-									</div>
-								) : (
-									<div className="border border-amber-200 rounded-xl overflow-hidden bg-amber-50/20 shadow-2xs">
-										<Table>
-											<TableHeader className="bg-amber-50/80">
-												<TableRow>
-													<TableHead className="w-12 text-center text-xs font-bold text-slate-700">
-														No
-													</TableHead>
-													<TableHead className="w-32 text-xs font-bold text-slate-700">
-														NIM
-													</TableHead>
-													<TableHead className="text-xs font-bold text-slate-700">
-														Nama Mahasiswa
-													</TableHead>
-													<TableHead className="w-28 text-xs font-bold text-slate-700">
-														Angkatan
-													</TableHead>
-													<TableHead className="w-36 text-xs font-bold text-slate-700">
-														Peminatan
-													</TableHead>
-													<TableHead className="text-xs font-bold text-slate-700">
-														Catatan / Keterangan
-													</TableHead>
-													<TableHead className="w-36 text-xs font-bold text-slate-700">
-														Didaftarkan Oleh
-													</TableHead>
-													<TableHead className="w-16 text-right text-xs font-bold text-slate-700">
-														Aksi
-													</TableHead>
+							<div className="overflow-x-auto rounded-xl border border-slate-200">
+								<Table>
+									<TableHeader className="bg-slate-50">
+										<TableRow>
+											<TableHead className="w-12 text-center text-xs font-bold text-slate-700">
+												No
+											</TableHead>
+											<TableHead className="w-32 text-xs font-bold text-slate-700">
+												NIM
+											</TableHead>
+											<TableHead className="text-xs font-bold text-slate-700">
+												Nama Mahasiswa
+											</TableHead>
+											<TableHead className="w-24 text-xs font-bold text-slate-700">
+												Angkatan
+											</TableHead>
+											<TableHead className="w-36 text-xs font-bold text-slate-700">
+												Peminatan
+											</TableHead>
+											<TableHead className="w-28 text-xs font-bold text-slate-700">
+												Keikutsertaan
+											</TableHead>
+										</TableRow>
+									</TableHeader>
+									<TableBody className="divide-y divide-slate-100">
+										{krsParticipants
+											.filter((e) => {
+												if (!pesertaQuery) return true;
+												const q = pesertaQuery.toLowerCase();
+												return (
+													(e.student?.name || "").toLowerCase().includes(q) ||
+													(e.student?.nim || "").toLowerCase().includes(q)
+												);
+											})
+											.map((e, idx) => (
+												<TableRow key={e.id} className="hover:bg-slate-50/70">
+													<TableCell className="text-center text-xs font-medium text-slate-500">
+														{idx + 1}
+													</TableCell>
+													<TableCell className="font-mono text-xs font-medium text-slate-700">
+														{e.student?.nim || "-"}
+													</TableCell>
+													<TableCell className="text-xs font-semibold text-slate-900">
+														{e.student?.name}
+													</TableCell>
+													<TableCell className="text-xs text-slate-700">
+														{e.student?.cohort}
+													</TableCell>
+													<TableCell>
+														{e.student?.subProgram ? (
+															<PeminatanBadge
+																subProgram={e.student.subProgram}
+																size="xs"
+															/>
+														) : (
+															<span className="text-xs text-slate-400">-</span>
+														)}
+													</TableCell>
+													<TableCell className="text-xs text-slate-600">
+														{e.source === "mengulang" ? "Mengulang" : "Paket"}
+													</TableCell>
 												</TableRow>
-											</TableHeader>
-											<TableBody className="divide-y divide-amber-100 bg-white">
-												{enrollments.map((enr, idx) => (
-													<TableRow
-														key={enr.id}
-														className="hover:bg-amber-50/40"
-													>
-														<TableCell className="text-center text-xs font-medium text-slate-500">
-															{idx + 1}
-														</TableCell>
-														<TableCell className="text-xs font-mono font-medium text-slate-700">
-															{enr.student?.nim || "-"}
-														</TableCell>
-														<TableCell className="text-xs font-bold text-slate-900">
-															<div className="flex items-center gap-2">
-																<span>{enr.student?.name}</span>
-																<Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[10px] px-1.5 py-0 font-semibold">
-																	Peserta Tambahan
-																</Badge>
-															</div>
-														</TableCell>
-														<TableCell className="text-xs font-semibold text-slate-700">
-															Angkatan {enr.student?.cohort}
-														</TableCell>
-														<TableCell>
-															{enr.student?.subProgram ? (
-																<PeminatanBadge
-																	subProgram={enr.student.subProgram}
-																	size="xs"
-																/>
-															) : (
-																<span className="text-slate-400 text-xs">
-																	-
-																</span>
-															)}
-														</TableCell>
-														<TableCell className="text-xs text-slate-600 italic">
-															{enr.notes || "-"}
-														</TableCell>
-														<TableCell className="text-xs text-slate-600">
-															<span className="font-medium text-slate-800">
-																{enr.addedBy?.fullName ||
-																	enr.addedBy?.username ||
-																	"Admin"}
-															</span>
-															<span className="block text-[10px] text-slate-400">
-																{new Date(enr.createdAt).toLocaleDateString(
-																	"id-ID",
-																	{
-																		day: "numeric",
-																		month: "short",
-																		year: "numeric",
-																	},
-																)}
-															</span>
-														</TableCell>
-														<TableCell className="text-right">
-															{(user?.role === "superadmin" ||
-																user?.role === "akademik" ||
-																user?.role === "dosen") && (
-																<Button
-																	variant="ghost"
-																	size="icon"
-																	onClick={() => {
-																		setEnrollToDelete(enr);
-																		setDeleteEnrollConfirmOpen(true);
-																	}}
-																	className="h-7 w-7 text-red-500 hover:text-red-700 hover:bg-red-50"
-																	title="Hapus Mahasiswa dari Mata Kuliah Ini"
-																>
-																	<Trash2 className="w-3.5 h-3.5" />
-																</Button>
-															)}
-														</TableCell>
-													</TableRow>
-												))}
-											</TableBody>
-										</Table>
-									</div>
-								)}
-							</div>
-
-							{/* Section 2: Peserta Reguler Angkatan Kohort */}
-							<div className="space-y-3 pt-4 border-t border-slate-200">
-								<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-									<h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-										<GraduationCap className="w-4 h-4 text-emerald-600" />
-										Daftar Peserta Reguler (Angkatan {course.cohort})
-									</h3>
-									<div className="relative w-full sm:w-64">
-										<Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-										<Input
-											placeholder="Cari nama atau NIM..."
-											value={pesertaQuery}
-											onChange={(e) => setPesertaQuery(e.target.value)}
-											className="pl-8 h-8 text-xs border-slate-200 bg-slate-50/60 focus:bg-white"
-										/>
-									</div>
-								</div>
-
-								<div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs">
-									<Table>
-										<TableHeader className="bg-slate-50">
+											))}
+										{krsParticipants.length === 0 && (
 											<TableRow>
-												<TableHead className="w-12 text-center text-xs font-bold text-slate-700">
-													No
-												</TableHead>
-												<TableHead className="w-32 text-xs font-bold text-slate-700">
-													NIM
-												</TableHead>
-												<TableHead className="text-xs font-bold text-slate-700">
-													Nama Mahasiswa
-												</TableHead>
-												<TableHead className="w-36 text-xs font-bold text-slate-700">
-													Peminatan
-												</TableHead>
-												<TableHead className="w-28 text-center text-xs font-bold text-slate-700">
-													Status
-												</TableHead>
-												<TableHead className="w-44 text-xs font-bold text-slate-700">
-													Tipe Keikutsertaan
-												</TableHead>
+												<TableCell
+													colSpan={6}
+													className="py-8 text-center text-sm text-slate-500"
+												>
+													Belum ada mahasiswa dengan KRS disetujui untuk kelas
+													ini.
+												</TableCell>
 											</TableRow>
-										</TableHeader>
-										<TableBody className="divide-y divide-slate-100">
-											{cohortStudents
-												.filter((s) => {
-													if (!pesertaQuery) return true;
-													const q = pesertaQuery.toLowerCase();
-													return (
-														s.name.toLowerCase().includes(q) ||
-														(s.nim && s.nim.toLowerCase().includes(q))
-													);
-												})
-												.map((s, idx) => (
-													<TableRow key={s.id} className="hover:bg-slate-50/70">
-														<TableCell className="text-center text-xs font-medium text-slate-500">
-															{idx + 1}
-														</TableCell>
-														<TableCell className="text-xs font-mono font-medium text-slate-700">
-															{s.nim || "-"}
-														</TableCell>
-														<TableCell className="text-xs font-bold text-slate-900">
-															{s.name}
-														</TableCell>
-														<TableCell>
-															{s.subProgram ? (
-																<PeminatanBadge
-																	subProgram={s.subProgram}
-																	size="xs"
-																/>
-															) : (
-																<span className="text-slate-400 text-xs">
-																	-
-																</span>
-															)}
-														</TableCell>
-														<TableCell className="text-center">
-															<Badge
-																variant="outline"
-																className="text-[10px] capitalize px-2 py-0 border-slate-200 text-slate-600 bg-slate-50 font-medium"
-															>
-																{s.studentStatus || "Aktif"}
-															</Badge>
-														</TableCell>
-														<TableCell>
-															<Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] px-2 py-0.5 font-medium">
-																Reguler Angkatan {course.cohort}
-															</Badge>
-														</TableCell>
-													</TableRow>
-												))}
-										</TableBody>
-									</Table>
-								</div>
+										)}
+									</TableBody>
+								</Table>
 							</div>
-						</CardContent>
-					</Card>
+						</div>
+					</section>
+
+					<section className="rounded-xl border border-slate-200 bg-white">
+						<div className="p-4 sm:p-5">
+							<h2 className="text-base font-semibold text-slate-900">
+								Peserta tambahan ({manualParticipants.length})
+							</h2>
+							<p className="text-xs text-slate-500 sm:text-sm">
+								Mahasiswa yang ditambahkan manual di luar KRS (mis. lintas
+								angkatan).
+							</p>
+						</div>
+						{manualParticipants.length === 0 ? (
+							<p className="border-t border-slate-200 px-4 py-6 text-center text-sm text-slate-500 sm:px-5">
+								Belum ada peserta tambahan.
+							</p>
+						) : (
+							<div className="overflow-x-auto border-t border-slate-200">
+								<Table>
+									<TableHeader className="bg-slate-50">
+										<TableRow>
+											<TableHead className="w-12 text-center text-xs font-bold text-slate-700">
+												No
+											</TableHead>
+											<TableHead className="w-32 text-xs font-bold text-slate-700">
+												NIM
+											</TableHead>
+											<TableHead className="text-xs font-bold text-slate-700">
+												Nama Mahasiswa
+											</TableHead>
+											<TableHead className="w-24 text-xs font-bold text-slate-700">
+												Angkatan
+											</TableHead>
+											<TableHead className="text-xs font-bold text-slate-700">
+												Catatan
+											</TableHead>
+											<TableHead className="w-40 text-xs font-bold text-slate-700">
+												Didaftarkan oleh
+											</TableHead>
+											<TableHead className="w-16 text-right text-xs font-bold text-slate-700">
+												Aksi
+											</TableHead>
+										</TableRow>
+									</TableHeader>
+									<TableBody className="divide-y divide-slate-100">
+										{manualParticipants.map((enr, idx) => (
+											<TableRow key={enr.id} className="hover:bg-slate-50/70">
+												<TableCell className="text-center text-xs font-medium text-slate-500">
+													{idx + 1}
+												</TableCell>
+												<TableCell className="font-mono text-xs font-medium text-slate-700">
+													{enr.student?.nim || "-"}
+												</TableCell>
+												<TableCell className="text-xs font-semibold text-slate-900">
+													{enr.student?.name}
+												</TableCell>
+												<TableCell className="text-xs text-slate-700">
+													{enr.student?.cohort}
+												</TableCell>
+												<TableCell className="text-xs text-slate-600">
+													{enr.notes || "-"}
+												</TableCell>
+												<TableCell className="text-xs text-slate-600">
+													<span className="font-medium text-slate-800">
+														{enr.addedBy?.fullName ||
+															enr.addedBy?.username ||
+															"Admin"}
+													</span>
+													<span className="block text-[11px] text-slate-400">
+														{new Date(enr.createdAt).toLocaleDateString(
+															"id-ID",
+															{
+																day: "numeric",
+																month: "short",
+																year: "numeric",
+															},
+														)}
+													</span>
+												</TableCell>
+												<TableCell className="text-right">
+													{(user?.role === "superadmin" ||
+														user?.role === "akademik" ||
+														user?.role === "dosen") && (
+														<Button
+															variant="ghost"
+															size="icon"
+															onClick={() => {
+																setEnrollToDelete(enr);
+																setDeleteEnrollConfirmOpen(true);
+															}}
+															aria-label="Hapus mahasiswa dari mata kuliah ini"
+															className="h-11 w-11 text-red-600 hover:bg-red-50 hover:text-red-700"
+															title="Hapus Mahasiswa dari Mata Kuliah Ini"
+														>
+															<Trash2 className="h-4 w-4" />
+														</Button>
+													)}
+												</TableCell>
+											</TableRow>
+										))}
+									</TableBody>
+								</Table>
+							</div>
+						)}
+					</section>
 				</TabsContent>
 
 				{/* TAB 3: ANGGARAN PRAKTIK */}

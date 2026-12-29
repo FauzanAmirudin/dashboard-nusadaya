@@ -88,6 +88,19 @@ export const practicumSchedules = pgTable(
 	],
 );
 
+/** AKD-050: daftar ruangan/area piket yang dikelola Akademik. */
+// Data master ruangan Penjadwalan. Nama tabel tetap "duty_areas" (asal: area
+// piket); kind membedakan ruang kelas, lab, dan area piket.
+export const dutyAreas = pgTable("duty_areas", {
+	id: serial("id").primaryKey(),
+	name: text("name").notNull().unique(),
+	kind: text("kind")
+		.$type<"kelas" | "lab" | "piket">()
+		.notNull()
+		.default("piket"),
+	createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const dutySchedules = pgTable(
 	"duty_schedules",
 	{

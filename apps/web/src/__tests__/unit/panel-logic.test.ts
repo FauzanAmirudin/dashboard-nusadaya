@@ -23,6 +23,7 @@ import {
 	getMagangDashboardStatus,
 	getMagangPrerequisites,
 	getPenempatanLabel,
+	hasLowGpa,
 	INTERNSHIP_MAIN_KEYS,
 	isTaiwanDestination,
 	PRA_PASPOR_ACC_KEYS,
@@ -579,6 +580,15 @@ describe("Tahap 3 — Panel Business Logic", () => {
 			});
 		});
 
+		describe("AKD-173 — hasLowGpa()", () => {
+			it("peringatan hanya bila IPK ada dan di bawah 2,00", () => {
+				expect(hasLowGpa(199)).toBe(true);
+				expect(hasLowGpa(200)).toBe(false);
+				expect(hasLowGpa(0)).toBe(false); // belum ada IPK
+				expect(hasLowGpa(null)).toBe(false);
+			});
+		});
+
 		describe("Task 3.8 — Akademik getGpaGrade()", () => {
 			it("should return 'A' for GPA 3.70 (370 scaled)", () => {
 				expect(getGpaGrade(370)).toBe("A");
@@ -827,17 +837,20 @@ describe("Tahap 3 — Panel Business Logic", () => {
 					asesmenReady: true,
 					dokumentasiReady: true,
 					agenReady: true,
+					asuransiBtnBpjsReady: true,
+					asuransiPenempatanReady: true,
+					ahliWarisReady: true,
 				};
 				const res = calculateInternshipDokumenChecklist(allReady, "Taiwan");
 				expect(res.isInternshipReady).toBe(true);
-				expect(res.completedCount).toBe(12);
+				expect(res.completedCount).toBe(15);
 
-				// Non-Taiwan: Suhan tidak dihitung (11 item)
+				// Non-Taiwan: Suhan tidak dihitung (14 item)
 				const nonTaiwan = calculateInternshipDokumenChecklist(
 					{ ...allReady, suhanReady: false },
 					"Indonesia",
 				);
-				expect(nonTaiwan.totalCount).toBe(11);
+				expect(nonTaiwan.totalCount).toBe(14);
 				expect(nonTaiwan.isInternshipReady).toBe(true);
 			});
 		});
@@ -871,33 +884,35 @@ describe("Tahap 3 — Panel Business Logic", () => {
 			pdtReady: true,
 			dokumentasiReady: true,
 			agenReady: true,
+			asuransiBtnBpjsReady: true,
+			asuransiPenempatanReady: true,
+			ahliWarisReady: true,
 			logbookReady: true,
 			laporanAkhirReady: true,
 			videoDokumentasiReady: true,
 		});
 
-		it("counts 13 + 12 = 25 and accepts LOS in place of SKMA", () => {
+		it("counts 13 + 15 = 28 pre-departure items, keeps syaratAkhir non-blocking, and accepts LOS in place of SKMA", () => {
 			const r = getInternshipAccRequirements(allDone(), false, "Taiwan");
 			expect(r.praPaspor).toEqual({ done: 13, total: 13, ok: true });
-			expect(r.dokumen.total).toBe(12);
-			expect(r.syaratAkhir.total).toBe(3);
-			expect(r.total).toBe(25);
+			expect(r.dokumen.total).toBe(15);
+			expect(r.syaratAkhir).toEqual({ done: 3, total: 3, ok: true });
+			expect(r.total).toBe(28);
 			expect(r.ok).toBe(true);
-		});
 
-		it("berkas kepulangan tidak menghalangi ACC (siap berangkat)", () => {
-			const r = getInternshipAccRequirements(
-				{
-					...allDone(),
-					logbookReady: false,
-					laporanAkhirReady: false,
-					videoDokumentasiReady: false,
-				},
+			const preDepartureOnly = {
+				...allDone(),
+				logbookReady: false,
+				laporanAkhirReady: false,
+				videoDokumentasiReady: false,
+			};
+			const rPre = getInternshipAccRequirements(
+				preDepartureOnly,
 				false,
 				"Taiwan",
 			);
-			expect(r.ok).toBe(true);
-			expect(r.syaratAkhir).toEqual({ done: 0, total: 3, ok: false });
+			expect(rPre.syaratAkhir).toEqual({ done: 0, total: 3, ok: false });
+			expect(rPre.ok).toBe(true);
 		});
 
 		it("adds Gap Year item only for gap-year students", () => {
@@ -915,8 +930,32 @@ describe("Tahap 3 — Panel Business Logic", () => {
 				false,
 			);
 			const nonTaiwan = getInternshipAccRequirements(data, false, "Indonesia");
-			expect(nonTaiwan.dokumen.total).toBe(11);
+			expect(nonTaiwan.dokumen.total).toBe(14);
 			expect(nonTaiwan.ok).toBe(true);
+		});
+
+		it("mewajibkan asuransi BTN BPJS TK, asuransi penempatan, dan ahli waris untuk ACC", () => {
+			expect(
+				getInternshipAccRequirements(
+					{ ...allDone(), asuransiBtnBpjsReady: false },
+					false,
+					"Taiwan",
+				).ok,
+			).toBe(false);
+			expect(
+				getInternshipAccRequirements(
+					{ ...allDone(), asuransiPenempatanReady: false },
+					false,
+					"Taiwan",
+				).ok,
+			).toBe(false);
+			expect(
+				getInternshipAccRequirements(
+					{ ...allDone(), ahliWarisReady: false },
+					false,
+					"Taiwan",
+				).ok,
+			).toBe(false);
 		});
 
 		it("ignores languageCertReady (not an ACC requirement)", () => {
@@ -936,7 +975,7 @@ describe("Tahap 3 — Panel Business Logic", () => {
 			expect(zero.blockers[0]).toContain("Piket");
 
 			const low = checkPembiasaanEligible([
-				{ label: "Baris Pagi", total: 10, rate: 70 },
+				{ label: "Piket", total: 10, rate: 70 },
 			]);
 			expect(low.ok).toBe(false);
 			expect(low.blockers[0]).toContain("70%");
@@ -1181,10 +1220,11 @@ describe("Tahap 3 — Panel Business Logic", () => {
 		});
 
 		it("progres daftar sama dengan syarat ACC", () => {
+			// 13 pra-paspor + 15 dokumen (termasuk BTN/BPJS, asuransi penempatan, ahli waris)
 			const p = getInternshipProgress({ praPasporLos: true }, false, "Taiwan");
-			expect(p.total).toBe(25);
+			expect(p.total).toBe(28);
 			expect(p.items.find((i) => i.name === "SKMA / LOS")?.done).toBe(true);
-			expect(getInternshipProgress(null, true, "Malaysia").total).toBe(25);
+			expect(getInternshipProgress(null, true, "Malaysia").total).toBe(28);
 		});
 
 		it("returns ACC when isAcc regardless of checklist", () => {

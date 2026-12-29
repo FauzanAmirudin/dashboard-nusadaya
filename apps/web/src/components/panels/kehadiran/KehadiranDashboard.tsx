@@ -1,22 +1,9 @@
 "use client";
 
-import {
-	Award,
-	CalendarDays,
-	ClipboardCheck,
-	Clock,
-	Download,
-	GraduationCap,
-	Loader2,
-	RotateCcw,
-	Search,
-	ShieldCheck,
-	X,
-} from "lucide-react";
+import { Loader2, Search, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -30,7 +17,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { API_URL, api, getToken } from "@/lib/eden";
 import { TabAllServiceMatrix } from "./tabs/TabAllServiceMatrix";
 import { TabKehadiranPiket } from "./tabs/TabKehadiranPiket";
-import { TabKepatuhanBarisPagi } from "./tabs/TabKepatuhanBarisPagi";
 import { TabPresensiKuliah } from "./tabs/TabPresensiKuliah";
 import type { AllServiceStudentItem, KehadiranTabKey } from "./types";
 
@@ -45,12 +31,7 @@ export function KehadiranDashboard({
 	const searchParams = useSearchParams();
 
 	const tabQuery = searchParams.get("tab") as KehadiranTabKey | null;
-	const allowedTabs: KehadiranTabKey[] = [
-		"all-service",
-		"kuliah",
-		"piket",
-		"baris-pagi",
-	];
+	const allowedTabs: KehadiranTabKey[] = ["all-service", "kuliah", "piket"];
 	const initialTab: KehadiranTabKey =
 		tabQuery && allowedTabs.includes(tabQuery) ? tabQuery : defaultTab;
 
@@ -233,10 +214,7 @@ export function KehadiranDashboard({
 				"Kuliah Rate (%)": `${item.kuliah.rate}%`,
 				"Piket Hadir / Total": `${item.piket.presentCount} / ${item.piket.totalSessions}`,
 				"Piket Rate (%)": `${item.piket.rate}%`,
-				"Baris Tepat Waktu (≤06.22) / Total": `${item.barisPagi.tepatWaktuCount} / ${item.barisPagi.totalSessions}`,
-				"Baris Terlambat (>06.22)": item.barisPagi.terlambatCount,
-				"Baris Rate (%)": `${item.barisPagi.rate}%`,
-				"Indeks All-Service (50% Kuliah + 25% Piket + 25% Baris)": `${item.allServiceScore}%`,
+				"Indeks All-Service": `${item.allServiceScore}%`,
 				"Status Kedisiplinan": item.allServiceStatus,
 			}));
 
@@ -286,25 +264,6 @@ export function KehadiranDashboard({
 				};
 			});
 
-			// Sheet 4: Baris Pagi (06.22)
-			const dataBarisPagi = filteredStudents.map((item: any) => {
-				const s = item.student;
-				const acad = item.academic || {};
-				const total = acad.attendanceBarisTotal || 0;
-				const tepat = acad.attendanceBarisPresent || 0;
-				const late = acad.attendanceBarisLate || 0;
-				const rate = total > 0 ? Math.round((tepat / total) * 100) : 100;
-				return {
-					NIM: s.nim || "-",
-					Nama: s.name,
-					Angkatan: `Angkatan ${s.cohort}`,
-					"Total Sesi Baris Pagi": total,
-					"Tepat Waktu (≤06.22)": tepat,
-					"Terlambat (>06.22)": late,
-					"Persentase Kepatuhan (%)": `${rate}%`,
-				};
-			});
-
 			// Sheet 5: ODS & Pra-Magang
 			const dataOds = filteredStudents.map((item: any) => {
 				const s = item.student;
@@ -331,13 +290,11 @@ export function KehadiranDashboard({
 			const wsAllService = XLSX.utils.json_to_sheet(dataAllService);
 			const wsPerkuliahan = XLSX.utils.json_to_sheet(dataPerkuliahan);
 			const wsPiket = XLSX.utils.json_to_sheet(dataPiket);
-			const wsBaris = XLSX.utils.json_to_sheet(dataBarisPagi);
 			const wsOds = XLSX.utils.json_to_sheet(dataOds);
 
 			XLSX.utils.book_append_sheet(wb, wsAllService, "Matriks All-Service");
 			XLSX.utils.book_append_sheet(wb, wsPerkuliahan, "Presensi Kuliah");
 			XLSX.utils.book_append_sheet(wb, wsPiket, "Piket Harian");
-			XLSX.utils.book_append_sheet(wb, wsBaris, "Baris Pagi (06.22)");
 			XLSX.utils.book_append_sheet(wb, wsOds, "ODS & Pra-Magang");
 
 			const fileName = `Rekap_All_Service_Kehadiran_${cohortFilter === "all" ? "Semua_Angkatan" : `Angkatan_${cohortFilter}`}_${new Date().toISOString().split("T")[0]}.xlsx`;
@@ -355,198 +312,170 @@ export function KehadiranDashboard({
 	const hasActiveFilter =
 		cohortFilter !== "all" || rombelFilter !== "all" || searchQuery !== "";
 
+	const controlClass = "h-11 w-full bg-white text-sm sm:h-9";
+
 	return (
-		<div className="space-y-6 max-w-7xl mx-auto pb-12">
-			{/* Executive Header Card */}
-			<div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs">
-				<div className="flex items-center gap-4">
-					<div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#0517B0] to-blue-600 text-white flex items-center justify-center shadow-xs ring-4 ring-blue-50 shrink-0">
-						<ClipboardCheck className="w-6 h-6" />
-					</div>
-					<div>
-						<div className="flex items-center gap-2.5 flex-wrap">
-							<h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-								Manajemen Kehadiran & All-Service
-							</h1>
-							<Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100 border border-amber-300 font-bold text-xs px-2.5 py-0.5 rounded-full">
-								<Clock className="w-3.5 h-3.5 mr-1 text-amber-700" />
-								Baris 06.22
-							</Badge>
-							<Badge
-								variant="secondary"
-								className="bg-blue-50 text-[#0517B0] text-xs font-semibold px-2.5 py-0.5 rounded-full border border-blue-200/60"
-							>
-								Panel Akademik
-							</Badge>
-						</div>
-					</div>
+		<div className="space-y-6 pb-12">
+			<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+				<div className="min-w-0">
+					<h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
+						Manajemen Kehadiran
+					</h1>
+					<p className="mt-1 text-sm text-slate-500">
+						Rekap kehadiran kuliah dan piket per mahasiswa.
+					</p>
 				</div>
+				<Button
+					variant="outline"
+					onClick={handleExport}
+					disabled={isExporting}
+					className="h-11 w-full shrink-0 gap-2 px-4 sm:h-9 sm:w-auto"
+				>
+					{isExporting && (
+						<Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+					)}
+					Export Excel
+				</Button>
+			</header>
 
-				<div className="flex items-center gap-2 self-stretch sm:self-auto justify-end">
-					<Button
-						variant="outline"
-						size="sm"
-						onClick={handleExport}
-						disabled={isExporting}
-						className="h-9 px-3.5 text-xs text-slate-700 border-slate-200 hover:bg-slate-50 font-semibold gap-2 transition-all shadow-2xs"
-					>
-						{isExporting ? (
-							<Loader2 className="w-4 h-4 animate-spin text-[#0517B0]" />
-						) : (
-							<Download className="w-4 h-4 text-[#0517B0]" />
-						)}
-						<span>Export Excel (Multi-Sheet)</span>
-					</Button>
-				</div>
-			</div>
-
-			{/* Main Content Tabs: 4 Dimension Tabs */}
 			<Tabs
 				value={activeTab}
 				onValueChange={handleTabChange}
-				className="w-full space-y-5"
+				className="w-full space-y-6"
 			>
-				{/* Top Switcher & Filter Bar */}
-				<div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
-					<TabsList className="bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/60 shadow-2xs flex flex-wrap max-w-full h-auto gap-1">
-						<TabsTrigger
-							value="all-service"
-							className="data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-xs rounded-xl py-2 px-3 text-xs sm:text-sm font-semibold cursor-pointer gap-2 transition-all"
-						>
-							<Award className="w-4 h-4 text-amber-500 shrink-0" />
-							<span className="truncate">Semua</span>
-						</TabsTrigger>
-						<TabsTrigger
-							value="kuliah"
-							className="data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-xs rounded-xl py-2 px-3 text-xs sm:text-sm font-semibold cursor-pointer gap-2 transition-all"
-						>
-							<GraduationCap className="w-4 h-4 text-blue-600 shrink-0" />
-							<span className="truncate">Kuliah</span>
-						</TabsTrigger>
-						<TabsTrigger
-							value="piket"
-							className="data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-xs rounded-xl py-2 px-3 text-xs sm:text-sm font-semibold cursor-pointer gap-2 transition-all"
-						>
-							<CalendarDays className="w-4 h-4 text-emerald-600 shrink-0" />
-							<span className="truncate">Piket</span>
-						</TabsTrigger>
-						<TabsTrigger
-							value="baris-pagi"
-							className="data-[state=active]:bg-white data-[state=active]:text-[#0517B0] data-[state=active]:shadow-xs rounded-xl py-2 px-3 text-xs sm:text-sm font-semibold cursor-pointer gap-2 transition-all"
-						>
-							<ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
-							<span className="truncate">Baris Pagi</span>
-						</TabsTrigger>
-					</TabsList>
-
-					{/* Filters (relevant when inspecting All-Service or Perkuliahan) */}
-					{(activeTab === "all-service" || activeTab === "kuliah") && (
-						<div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1 lg:max-w-xl justify-end">
-							<Select
-								value={cohortFilter}
-								onValueChange={(v) => setCohortFilter(v || "all")}
+				<section className="rounded-xl border border-slate-200 bg-white">
+					<div className="flex flex-col gap-3 p-4 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+						<TabsList className="grid h-auto w-full grid-cols-3 sm:inline-flex sm:w-fit">
+							<TabsTrigger
+								value="all-service"
+								className="min-h-11 px-4 text-sm sm:min-h-0"
 							>
-								<SelectTrigger className="h-9 text-xs bg-slate-50/70 border-slate-200 font-medium w-full sm:w-36">
-									<SelectValue placeholder="Angkatan" />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="all">Semua Angkatan</SelectItem>
-									{availableCohorts.map((c: any) => (
-										<SelectItem key={c} value={c.toString()}>
-											Angkatan {c}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-
-							<Select
-								value={rombelFilter}
-								onValueChange={(v) => setRombelFilter(v || "all")}
+								Semua
+							</TabsTrigger>
+							<TabsTrigger
+								value="kuliah"
+								className="min-h-11 px-4 text-sm sm:min-h-0"
 							>
-								<SelectTrigger className="h-9 text-xs bg-slate-50/70 border-slate-200 font-medium w-full sm:w-32">
-									<SelectValue placeholder="Rombel" />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="all">Semua Rombel</SelectItem>
-									<SelectItem value="Kelas A">Kelas A</SelectItem>
-									<SelectItem value="Kelas B">Kelas B</SelectItem>
-								</SelectContent>
-							</Select>
+								Kuliah
+							</TabsTrigger>
+							<TabsTrigger
+								value="piket"
+								className="min-h-11 px-4 text-sm sm:min-h-0"
+							>
+								Piket
+							</TabsTrigger>
+						</TabsList>
 
-							<div className="relative flex-1 sm:w-56">
-								<Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-								<Input
-									placeholder="Cari nama, NIM..."
-									className="pl-8 pr-7 h-9 text-xs bg-slate-50/70 border-slate-200"
-									value={searchQuery}
-									onChange={(e) => setSearchQuery(e.target.value)}
-								/>
-								{searchQuery && (
-									<button
-										type="button"
-										onClick={() => setSearchQuery("")}
-										className="absolute right-2 top-2.5 text-slate-400 hover:text-slate-600"
+						{(activeTab === "all-service" || activeTab === "kuliah") && (
+							<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:max-w-2xl lg:flex-1 lg:items-center lg:justify-end">
+								<Select
+									value={cohortFilter}
+									onValueChange={(v) => setCohortFilter(v || "all")}
+								>
+									<SelectTrigger
+										aria-label="Filter angkatan"
+										className={`${controlClass} lg:w-auto lg:min-w-40`}
 									>
-										<X className="w-3.5 h-3.5" />
-									</button>
+										<SelectValue placeholder="Angkatan">
+											{cohortFilter === "all"
+												? "Semua Angkatan"
+												: `Angkatan ${cohortFilter}`}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent className="w-auto min-w-(--anchor-width)">
+										<SelectItem value="all">Semua Angkatan</SelectItem>
+										{availableCohorts.map((c: any) => (
+											<SelectItem key={c} value={c.toString()}>
+												Angkatan {c}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+
+								<Select
+									value={rombelFilter}
+									onValueChange={(v) => setRombelFilter(v || "all")}
+								>
+									<SelectTrigger
+										aria-label="Filter rombel"
+										className={`${controlClass} lg:w-auto lg:min-w-40`}
+									>
+										<SelectValue placeholder="Rombel">
+											{rombelFilter === "all" ? "Semua Rombel" : rombelFilter}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent className="w-auto min-w-(--anchor-width)">
+										<SelectItem value="all">Semua Rombel</SelectItem>
+										<SelectItem value="Kelas A">Kelas A</SelectItem>
+										<SelectItem value="Kelas B">Kelas B</SelectItem>
+									</SelectContent>
+								</Select>
+
+								<div className="relative sm:col-span-2 lg:w-60 lg:flex-none">
+									<Search
+										className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+										aria-hidden="true"
+									/>
+									<Input
+										type="search"
+										aria-label="Cari nama atau NIM"
+										placeholder="Cari nama atau NIM"
+										className="h-11 pr-10 pl-9 text-sm sm:h-9"
+										value={searchQuery}
+										onChange={(e) => setSearchQuery(e.target.value)}
+									/>
+									{searchQuery && (
+										<button
+											type="button"
+											aria-label="Hapus pencarian"
+											onClick={() => setSearchQuery("")}
+											className="absolute top-1/2 right-1 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+										>
+											<X className="h-4 w-4" aria-hidden="true" />
+										</button>
+									)}
+								</div>
+
+								{hasActiveFilter && (
+									<Button
+										variant="ghost"
+										onClick={() => {
+											setCohortFilter("all");
+											setRombelFilter("all");
+											setSearchQuery("");
+										}}
+										className="h-11 shrink-0 px-3 text-slate-600 sm:col-span-2 sm:h-9 lg:col-span-1"
+									>
+										Reset
+									</Button>
 								)}
 							</div>
+						)}
+					</div>
 
-							{hasActiveFilter && (
-								<Button
-									variant="ghost"
-									size="sm"
-									onClick={() => {
-										setCohortFilter("all");
-										setRombelFilter("all");
-										setSearchQuery("");
-									}}
-									className="h-9 px-2.5 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 font-medium gap-1.5 shrink-0"
-								>
-									<RotateCcw className="w-3.5 h-3.5" />
-									<span>Reset</span>
-								</Button>
-							)}
-						</div>
-					)}
-				</div>
+					<TabsContent
+						value="all-service"
+						className="border-t border-slate-100 focus-visible:outline-hidden"
+					>
+						<TabAllServiceMatrix
+							allServiceList={allServiceList}
+							isLoading={isLoadingAllService}
+						/>
+					</TabsContent>
 
-				{/* TAB 1: MATRIKS ALL-SERVICE */}
-				<TabsContent
-					value="all-service"
-					className="space-y-4 focus-visible:outline-hidden"
-				>
-					<TabAllServiceMatrix
-						allServiceList={allServiceList}
-						isLoading={isLoadingAllService}
-					/>
-				</TabsContent>
+					<TabsContent
+						value="kuliah"
+						className="border-t border-slate-100 focus-visible:outline-hidden"
+					>
+						<TabPresensiKuliah
+							students={filteredStudents}
+							isLoading={isLoading}
+						/>
+					</TabsContent>
+				</section>
 
-				{/* TAB 2: RINCIAN PERKULIAHAN */}
-				<TabsContent
-					value="kuliah"
-					className="space-y-4 focus-visible:outline-hidden"
-				>
-					<TabPresensiKuliah
-						students={filteredStudents}
-						isLoading={isLoading}
-					/>
-				</TabsContent>
-
-				{/* TAB 3: KEHADIRAN PIKET */}
-				<TabsContent
-					value="piket"
-					className="space-y-4 focus-visible:outline-hidden"
-				>
+				<TabsContent value="piket" className="focus-visible:outline-hidden">
 					<TabKehadiranPiket />
-				</TabsContent>
-
-				{/* TAB 4: KEPATUHAN BARIS PAGI */}
-				<TabsContent
-					value="baris-pagi"
-					className="space-y-4 focus-visible:outline-hidden"
-				>
-					<TabKepatuhanBarisPagi />
 				</TabsContent>
 			</Tabs>
 		</div>

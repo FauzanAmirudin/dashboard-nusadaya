@@ -2,7 +2,12 @@
 
 import { ArrowLeft, Award, Download, Loader2, Printer } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import {
+	useParams,
+	usePathname,
+	useRouter,
+	useSearchParams,
+} from "next/navigation";
 import QRCode from "qrcode";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -52,6 +57,8 @@ function StudentTranscriptPrintContent() {
 	const studentId = Number(params.id);
 	const from = searchParams.get("from"); // "magang" | "akademik"
 	const autoPrint = searchParams.get("autoPrint") === "true";
+	// Halaman ini juga dipakai portal mahasiswa (/mahasiswa/kuliah/[id]/...).
+	const isPortal = usePathname().startsWith("/mahasiswa");
 
 	const [isLoading, setIsLoading] = useState(true);
 	const [summaryData, setSummaryData] = useState<TranscriptData | null>(null);
@@ -162,13 +169,17 @@ function StudentTranscriptPrintContent() {
 		toast.success("Dokumen Transkrip berhasil diexport ke CSV");
 	};
 
-	const backHref =
-		from === "magang"
+	const backHref = isPortal
+		? "/mahasiswa/kuliah"
+		: from === "magang"
 			? `/dashboard/students/${studentId}?tab=magang&subtab=khs-transkrip&from=/dashboard/magang`
 			: `/dashboard/students/${studentId}?tab=akademik&subtab=nilai-khs`;
 
-	const backLabel =
-		from === "magang" ? "Kembali ke Panel Magang" : "Kembali ke Panel Akademik";
+	const backLabel = isPortal
+		? "Kembali ke Kuliah"
+		: from === "magang"
+			? "Kembali ke Panel Magang"
+			: "Kembali ke Panel Akademik";
 
 	return (
 		<div className="min-h-screen bg-slate-100/70 p-4 sm:p-6 lg:p-8 print:p-0 print:bg-white text-black font-sans">

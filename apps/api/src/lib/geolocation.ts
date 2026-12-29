@@ -113,7 +113,7 @@ export function detectGpsSpoofingRisk(
  * Mengambil konfigurasi checkpoint yang aktif untuk tipe sesi absensi
  */
 export async function getCheckpointForSession(
-	sessionType: "baris_pagi" | "kuliah" | "piket" | "ods" | string,
+	sessionType: "kuliah" | "piket" | "ods" | string,
 	cohort?: number | null,
 ): Promise<CheckpointInfo> {
 	try {

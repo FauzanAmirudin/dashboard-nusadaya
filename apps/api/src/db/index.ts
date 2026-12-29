@@ -1,5 +1,6 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
+import { runAkademikAlurBaruSteps } from "./migrate_akademik_alur_baru";
 import * as schema from "./schema";
 
 const connectionString =
@@ -221,7 +222,18 @@ export async function ensureDatabaseSchema() {
 			  ADD COLUMN IF NOT EXISTS referral_contact_phone TEXT,
 			  ADD COLUMN IF NOT EXISTS recommended_by TEXT,
 			  ADD COLUMN IF NOT EXISTS recommender_name TEXT,
-			  ADD COLUMN IF NOT EXISTS pas_foto BOOLEAN DEFAULT FALSE;
+			  ADD COLUMN IF NOT EXISTS pas_foto BOOLEAN DEFAULT FALSE,
+			  ADD COLUMN IF NOT EXISTS pas_foto_merah BOOLEAN DEFAULT FALSE,
+			  ADD COLUMN IF NOT EXISTS pas_foto_putih BOOLEAN DEFAULT FALSE,
+			  ADD COLUMN IF NOT EXISTS pas_foto_badan BOOLEAN DEFAULT FALSE,
+			  ADD COLUMN IF NOT EXISTS pas_foto_senyum BOOLEAN DEFAULT FALSE;
+
+			CREATE TABLE IF NOT EXISTS pas_foto_examples (
+			  type_key TEXT PRIMARY KEY,
+			  file_id TEXT NOT NULL,
+			  updated_by INTEGER REFERENCES users(id),
+			  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+			);
 
 			ALTER TABLE students
 			  ADD COLUMN IF NOT EXISTS emergency_contact_name TEXT,
@@ -453,12 +465,8 @@ export async function ensureDatabaseSchema() {
 			CREATE INDEX IF NOT EXISTS idx_course_meetings_dosen_pengajar_id ON course_meetings(dosen_pengajar_id);
 			CREATE INDEX IF NOT EXISTS idx_course_meetings_date ON course_meetings(meeting_date);
 
-			DO $$
-			BEGIN
-				IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'courses_code_unique') THEN
-					ALTER TABLE courses ADD CONSTRAINT courses_code_unique UNIQUE (code);
-				END IF;
-			END $$;
+			-- Kode MK tidak lagi unik global (AKD-046): constraint baru dipasang
+			-- di migrasi alur baru akademik (migrate_akademik_alur_baru.ts).
 
 			-- AKD-06: Perhitungan Nilai Otomatis & Sinkronisasi KHS ke Magang
 			ALTER TABLE course_grades
@@ -821,10 +829,6 @@ export async function ensureDatabaseSchema() {
 
 			-- Default seedings (Idempotent)
 			INSERT INTO attendance_checkpoint_config (type, label, latitude, longitude, radius_meters, is_active, notes)
-			SELECT 'baris_pagi', 'Kampus Nusadaya Academy Bandar Lampung', -5.40145, 105.2114, 150, true, 'Jl. Raden Imba Kusuma Ratu, Langkapura, Kec. Langkapura, Kota Bandar Lampung, Lampung 35116'
-			WHERE NOT EXISTS (SELECT 1 FROM attendance_checkpoint_config WHERE type = 'baris_pagi' AND cohort IS NULL);
-
-			INSERT INTO attendance_checkpoint_config (type, label, latitude, longitude, radius_meters, is_active, notes)
 			SELECT 'kuliah', 'Kampus Nusadaya Academy Bandar Lampung', -5.40145, 105.2114, 150, true, 'Jl. Raden Imba Kusuma Ratu, Langkapura, Kec. Langkapura, Kota Bandar Lampung, Lampung 35116'
 			WHERE NOT EXISTS (SELECT 1 FROM attendance_checkpoint_config WHERE type = 'kuliah' AND cohort IS NULL);
 
@@ -835,10 +839,6 @@ export async function ensureDatabaseSchema() {
 			INSERT INTO attendance_checkpoint_config (type, label, latitude, longitude, radius_meters, is_active, notes)
 			SELECT 'ods', 'Kampus Nusadaya Academy Bandar Lampung', -5.40145, 105.2114, 150, true, 'Jl. Raden Imba Kusuma Ratu, Langkapura, Kec. Langkapura, Kota Bandar Lampung, Lampung 35116'
 			WHERE NOT EXISTS (SELECT 1 FROM attendance_checkpoint_config WHERE type = 'ods' AND cohort IS NULL);
-
-			INSERT INTO morning_assembly_schedule_config (cohort, day_of_week, target_time, check_in_window_start, check_in_window_end, location, rombel, is_active)
-			SELECT 16, 1, '06:22', '05:30', '07:00', 'Lapangan Utama Kampus', 'Semua', true
-			WHERE NOT EXISTS (SELECT 1 FROM morning_assembly_schedule_config WHERE cohort = 17);
 
 			-- FIN-02: 4 Termin Baku Biaya & Pemisahan Kontrak vs Suhan
 			ALTER TABLE finance_data ADD COLUMN IF NOT EXISTS mandiri_semester_paid_date TIMESTAMP;
@@ -878,6 +878,55 @@ export async function ensureDatabaseSchema() {
 			ALTER TABLE internship_data ADD COLUMN IF NOT EXISTS agen_dp_verified_by INTEGER REFERENCES users(id);
 			ALTER TABLE internship_data ADD COLUMN IF NOT EXISTS agen_pelunasan_verified_at TIMESTAMP;
 			ALTER TABLE internship_data ADD COLUMN IF NOT EXISTS agen_pelunasan_verified_by INTEGER REFERENCES users(id);
+
+			-- MAGANG (keputusan M1): asuransi BTN BPJS TK, asuransi penempatan, dan ahli waris
+			-- untuk santunan. Gabungan model main (rincian ahli waris) dan branch akademik.
+			ALTER TABLE internship_data
+			  ADD COLUMN IF NOT EXISTS asuransi_btn_bpjs_ready BOOLEAN DEFAULT false,
+			  ADD COLUMN IF NOT EXISTS asuransi_btn_bpjs_no TEXT,
+			  ADD COLUMN IF NOT EXISTS asuransi_btn_bpjs_date TIMESTAMP,
+			  ADD COLUMN IF NOT EXISTS asuransi_penempatan_ready BOOLEAN DEFAULT false,
+			  ADD COLUMN IF NOT EXISTS asuransi_penempatan_provider TEXT,
+			  ADD COLUMN IF NOT EXISTS asuransi_penempatan_no TEXT,
+			  ADD COLUMN IF NOT EXISTS asuransi_penempatan_date TIMESTAMP,
+			  ADD COLUMN IF NOT EXISTS ahli_waris_ready BOOLEAN DEFAULT false,
+			  ADD COLUMN IF NOT EXISTS ahli_waris_nama TEXT,
+			  ADD COLUMN IF NOT EXISTS ahli_waris_hubungan TEXT,
+			  ADD COLUMN IF NOT EXISTS ahli_waris_nik TEXT,
+			  ADD COLUMN IF NOT EXISTS ahli_waris_phone TEXT,
+			  ADD COLUMN IF NOT EXISTS ahli_waris_alamat TEXT,
+			  ADD COLUMN IF NOT EXISTS ahli_waris_bank TEXT,
+			  ADD COLUMN IF NOT EXISTS ahli_waris_rekening TEXT,
+			  ADD COLUMN IF NOT EXISTS ahli_waris_atas_nama TEXT,
+			  ADD COLUMN IF NOT EXISTS ahli_waris_notes TEXT;
+
+			-- Salin isi kolom lama yang dilebur (kolom lama tidak dihapus)
+			DO $$
+			BEGIN
+			  IF NOT EXISTS (SELECT 1 FROM app_migrations WHERE name = 'magang_ahli_waris_asuransi_merge_v1') THEN
+			    IF EXISTS (SELECT 1 FROM information_schema.columns
+			               WHERE table_name = 'internship_data' AND column_name = 'ahli_waris_kontak') THEN
+			      UPDATE internship_data SET ahli_waris_phone = ahli_waris_kontak
+			      WHERE ahli_waris_phone IS NULL AND ahli_waris_kontak IS NOT NULL;
+			    END IF;
+			    IF EXISTS (SELECT 1 FROM information_schema.columns
+			               WHERE table_name = 'internship_data' AND column_name = 'asuransi_hong_ta_ready') THEN
+			      UPDATE internship_data
+			      SET asuransi_penempatan_ready = true,
+			          asuransi_penempatan_provider = COALESCE(asuransi_penempatan_provider, 'Hong Ta')
+			      WHERE asuransi_hong_ta_ready = true;
+			    END IF;
+			    IF EXISTS (SELECT 1 FROM information_schema.columns
+			               WHERE table_name = 'internship_data' AND column_name = 'asuransi_polis_no') THEN
+			      UPDATE internship_data SET asuransi_penempatan_no = asuransi_polis_no
+			      WHERE asuransi_penempatan_no IS NULL AND asuransi_polis_no IS NOT NULL;
+			    END IF;
+			    -- Berkas ahli waris versi main memakai kunci surat_ahli_waris
+			    UPDATE internship_documents SET document_key = 'surat_keterangan_ahli_waris'
+			    WHERE document_key = 'surat_ahli_waris';
+			    INSERT INTO app_migrations(name) VALUES ('magang_ahli_waris_asuransi_merge_v1');
+			  END IF;
+			END $$;
 
 			-- MAGANG: Wawancara user lebih dari satu (tanggal + hotel/agent + hasil)
 			CREATE TABLE IF NOT EXISTS internship_interviews (
@@ -943,6 +992,20 @@ export async function ensureDatabaseSchema() {
 			CREATE UNIQUE INDEX IF NOT EXISTS uq_course_grades_student_code_attempt
 			  ON course_grades(student_id, course_code, attempt);
 
+			-- Penolakan berkas unggahan mahasiswa (PMB, Magang, Akademik)
+			ALTER TABLE pmb_documents
+			  ADD COLUMN IF NOT EXISTS reject_note TEXT,
+			  ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMP,
+			  ADD COLUMN IF NOT EXISTS rejected_by INTEGER REFERENCES users(id);
+			ALTER TABLE internship_documents
+			  ADD COLUMN IF NOT EXISTS reject_note TEXT,
+			  ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMP,
+			  ADD COLUMN IF NOT EXISTS rejected_by INTEGER REFERENCES users(id);
+			ALTER TABLE academic_documents
+			  ADD COLUMN IF NOT EXISTS reject_note TEXT,
+			  ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMP,
+			  ADD COLUMN IF NOT EXISTS rejected_by INTEGER REFERENCES users(id);
+
 			-- MAGANG: Termin pembayaran kampus ke agensi (DP saat Suhan, pelunasan saat Visa)
 			ALTER TABLE internship_data
 			  ADD COLUMN IF NOT EXISTS agen_dp_paid BOOLEAN DEFAULT false,
@@ -994,7 +1057,109 @@ export async function ensureDatabaseSchema() {
 			    INSERT INTO app_migrations(name) VALUES ('audit_logs_backfill_v1');
 			  END IF;
 			END $$;
+
+			-- FINANCE: Salin bukti pembayaran agensi lama dari internship_documents ke finance_documents (idempotent)
+			DO $$
+			BEGIN
+			  IF NOT EXISTS (SELECT 1 FROM app_migrations WHERE name = 'agency_docs_to_finance_backfill_v1') THEN
+			    INSERT INTO finance_documents (
+			      student_id,
+			      document_key,
+			      file_name,
+			      file_url,
+			      file_size,
+			      mime_type,
+			      uploaded_at,
+			      uploaded_by,
+			      is_verified,
+			      verified_at,
+			      verified_by
+			    )
+			    SELECT
+			      i.student_id,
+			      i.document_key,
+			      i.file_name,
+			      i.file_url,
+			      i.file_size,
+			      i.mime_type,
+			      i.uploaded_at,
+			      i.uploaded_by,
+			      i.is_verified,
+			      i.verified_at,
+			      i.verified_by
+			    FROM internship_documents i
+			    WHERE i.document_key IN ('agen_dp', 'agen_pelunasan')
+			      AND NOT EXISTS (
+			        SELECT 1 FROM finance_documents f
+			        WHERE f.student_id = i.student_id
+			          AND f.document_key = i.document_key
+			          AND f.file_url = i.file_url
+			      );
+			    INSERT INTO app_migrations(name) VALUES ('agency_docs_to_finance_backfill_v1');
+			  END IF;
+			END $$;
+
+			-- MAGANG: Salin berkas identitas PMB (pas_foto, ktp, kk, ijazah) yang sudah ada ke internship_documents & internship_data (idempotent)
+			DO $$
+			BEGIN
+			  IF NOT EXISTS (SELECT 1 FROM app_migrations WHERE name = 'pmb_identity_to_magang_backfill_v1') THEN
+			    INSERT INTO internship_documents (
+			      student_id,
+			      document_key,
+			      file_name,
+			      file_url,
+			      file_size,
+			      mime_type,
+			      uploaded_at,
+			      uploaded_by,
+			      is_verified,
+			      verified_at,
+			      verified_by
+			    )
+			    SELECT
+			      p.student_id,
+			      p.document_key,
+			      p.file_name,
+			      p.file_url,
+			      p.file_size,
+			      p.mime_type,
+			      p.uploaded_at,
+			      p.uploaded_by,
+			      p.is_verified,
+			      p.verified_at,
+			      p.verified_by
+			    FROM pmb_documents p
+			    WHERE p.document_key IN ('pas_foto', 'ktp', 'kk', 'ijazah')
+			      AND NOT EXISTS (
+			        SELECT 1 FROM internship_documents i
+			        WHERE i.student_id = p.student_id
+			          AND i.document_key = p.document_key
+			          AND i.file_url = p.file_url
+			      );
+
+			    UPDATE internship_data i
+			    SET
+			      pra_paspor_pas_foto = COALESCE(i.pra_paspor_pas_foto, false) OR COALESCE(pm.pas_foto, false),
+			      pra_paspor_ktp = COALESCE(i.pra_paspor_ktp, false) OR COALESCE(pm.doc_ktp, false),
+			      pra_paspor_kk = COALESCE(i.pra_paspor_kk, false) OR COALESCE(pm.doc_kk, false),
+			      pra_paspor_ijazah = COALESCE(i.pra_paspor_ijazah, false) OR COALESCE(pm.doc_ijazah, false),
+			      updated_at = now()
+			    FROM pmb_data pm
+			    WHERE pm.student_id = i.student_id
+			      AND (
+			        (COALESCE(pm.pas_foto, false) AND NOT COALESCE(i.pra_paspor_pas_foto, false))
+			        OR (COALESCE(pm.doc_ktp, false) AND NOT COALESCE(i.pra_paspor_ktp, false))
+			        OR (COALESCE(pm.doc_kk, false) AND NOT COALESCE(i.pra_paspor_kk, false))
+			        OR (COALESCE(pm.doc_ijazah, false) AND NOT COALESCE(i.pra_paspor_ijazah, false))
+			      );
+
+			    INSERT INTO app_migrations(name) VALUES ('pmb_identity_to_magang_backfill_v1');
+			  END IF;
+			END $$;
 		`);
+
+		// Update Alur Baru Akademik (idempotent)
+		await runAkademikAlurBaruSteps(client);
 	} catch (err) {
 		console.warn("[Database] Schema check warning:", err);
 	}

@@ -1,40 +1,13 @@
 "use client";
 
-import {
-	BookOpen,
-	Calendar,
-	CheckCircle2,
-	ChevronDown,
-	ChevronUp,
-	Clock,
-	Eye,
-	FileSpreadsheet,
-	Filter,
-	GraduationCap,
-	Loader2,
-	Search,
-	ShieldCheck,
-	UserCheck,
-	Users,
-} from "lucide-react";
-import Link from "next/link";
+import { ChevronDown, Loader2, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/ui/card";
 import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
-	DialogFooter,
-	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -265,89 +238,91 @@ export default function MonitoringAbsensiDosenPage() {
 
 	// Ekspor CSV honorarium & presensi
 
+	const openDetail = (dosen: DosenItem) => {
+		setSelectedDosenDetail(dosen);
+		if (dosen.mataKuliah.length === 1) {
+			setExpandedCourseIds({ [dosen.mataKuliah[0].courseId]: true });
+		} else {
+			setExpandedCourseIds({});
+		}
+		setIsDetailOpen(true);
+	};
+
+	const formatDate = (value: string) =>
+		value
+			? new Date(value).toLocaleDateString("id-ID", {
+					day: "numeric",
+					month: "short",
+					year: "numeric",
+				})
+			: "-";
+
+	const fieldLabel = "text-xs font-medium text-slate-600";
+	const fieldTrigger = "h-11 w-full bg-white text-sm sm:h-9";
+
 	return (
-		<div className="space-y-6 max-w-7xl mx-auto pb-12">
-			{/* Top Header Navigation */}
-			<div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-				<div>
-					<div className="flex items-center gap-2 text-xs text-slate-500 mb-1.5">
-						<Link
-							href="/dashboard/akademik"
-							className="hover:text-blue-600 transition flex items-center gap-1"
-						>
-							<GraduationCap className="w-3.5 h-3.5" /> Panel Akademik
-						</Link>
-						<span>/</span>
-						<span className="font-semibold text-slate-800">Absensi Dosen</span>
-					</div>
-					<h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2.5">
-						Monitoring & Kontrol Absensi Dosen
-						<Badge className="bg-purple-100 text-purple-800 border-purple-300 font-bold px-2.5 py-0.5 text-xs shadow-2xs">
-							<ShieldCheck className="w-3.5 h-3.5 mr-1 inline" /> Kontrol
-							Akademik
-						</Badge>
-					</h1>
-					<p className="text-sm text-slate-500 mt-1">
-						Pemantauan beban mengajar dosen bulanan & semesteran, kontrol
-						kehadiran mengajar, dan verifikasi Team Teaching.
-					</p>
-				</div>
+		<div className="space-y-6 pb-12">
+			<header className="min-w-0">
+				<h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
+					Rekap Presensi Dosen
+				</h1>
+				<p className="mt-1 text-sm text-slate-500">
+					Beban mengajar dan sesi yang terlaksana per dosen.
+				</p>
+			</header>
 
-				<div className="flex items-center gap-2.5 flex-wrap"></div>
-			</div>
-
-			{/* Filter Section */}
-			<Card className="border-slate-200 shadow-xs bg-white">
-				<CardContent className="p-4 space-y-4">
-					<div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-						{/* Tabs Mode: Bulanan vs Semester */}
+			<section className="rounded-xl border border-slate-200 bg-white">
+				{/* Filter */}
+				<div className="space-y-4 p-4 sm:p-6">
+					<div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
 						<Tabs
 							value={periodMode}
 							onValueChange={(val: any) => setPeriodMode(val)}
-							className="w-full lg:w-auto"
 						>
-							<TabsList className="bg-slate-100 p-1 border border-slate-200">
+							<TabsList className="grid h-auto w-full grid-cols-2 sm:inline-flex sm:w-fit">
 								<TabsTrigger
 									value="bulanan"
-									className="text-xs font-semibold px-4 py-1.5 data-[state=active]:bg-white data-[state=active]:text-blue-700 shadow-2xs"
+									className="min-h-11 px-4 text-sm sm:min-h-0"
 								>
-									<Calendar className="w-3.5 h-3.5 mr-1.5 inline" /> Rekap
 									Bulanan
 								</TabsTrigger>
 								<TabsTrigger
 									value="semester"
-									className="text-xs font-semibold px-4 py-1.5 data-[state=active]:bg-white data-[state=active]:text-blue-700 shadow-2xs"
+									className="min-h-11 px-4 text-sm sm:min-h-0"
 								>
-									<GraduationCap className="w-3.5 h-3.5 mr-1.5 inline" /> Rekap
 									Semester
 								</TabsTrigger>
 							</TabsList>
 						</Tabs>
 
-						{/* Quick Search */}
 						<div className="relative w-full lg:w-72">
-							<Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+							<Search
+								className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+								aria-hidden="true"
+							/>
 							<Input
-								placeholder="Cari nama dosen atau matkul..."
+								id="searchDosen"
+								type="search"
+								aria-label="Cari nama dosen atau mata kuliah"
+								placeholder="Cari dosen atau mata kuliah"
 								value={searchQuery}
 								onChange={(e) => setSearchQuery(e.target.value)}
-								className="pl-9 h-9 text-sm border-slate-300 bg-slate-50/50 focus:bg-white"
+								className="h-11 pl-9 text-sm sm:h-9"
 							/>
 						</div>
 					</div>
 
-					<div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
-						{/* Month Selector (if bulanan) */}
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
 						{periodMode === "bulanan" && (
-							<div className="space-y-1">
-								<Label className="text-xs font-semibold text-slate-600">
-									Pilih Bulan
+							<div className="space-y-1.5">
+								<Label htmlFor="filterBulan" className={fieldLabel}>
+									Bulan
 								</Label>
 								<Select
 									value={selectedMonth.toString()}
 									onValueChange={(val) => setSelectedMonth(Number(val))}
 								>
-									<SelectTrigger className="h-9 border-slate-300 bg-white text-sm">
+									<SelectTrigger id="filterBulan" className={fieldTrigger}>
 										<SelectValue placeholder="Pilih Bulan">
 											{MONTHS.find((m) => m.value === selectedMonth)?.label ||
 												"Pilih Bulan"}
@@ -364,17 +339,16 @@ export default function MonitoringAbsensiDosenPage() {
 							</div>
 						)}
 
-						{/* Semester Selector (if semester) */}
 						{periodMode === "semester" && (
-							<div className="space-y-1">
-								<Label className="text-xs font-semibold text-slate-600">
-									Pilih Semester
+							<div className="space-y-1.5">
+								<Label htmlFor="filterSemester" className={fieldLabel}>
+									Semester
 								</Label>
 								<Select
 									value={selectedSemester.toString()}
 									onValueChange={(val) => setSelectedSemester(Number(val))}
 								>
-									<SelectTrigger className="h-9 border-slate-300 bg-white text-sm">
+									<SelectTrigger id="filterSemester" className={fieldTrigger}>
 										<SelectValue placeholder="Pilih Semester">
 											{selectedSemester === 1
 												? "Semester Ganjil (Agu - Jan)"
@@ -393,16 +367,15 @@ export default function MonitoringAbsensiDosenPage() {
 							</div>
 						)}
 
-						{/* Year Selector */}
-						<div className="space-y-1">
-							<Label className="text-xs font-semibold text-slate-600">
+						<div className="space-y-1.5">
+							<Label htmlFor="filterTahun" className={fieldLabel}>
 								Tahun
 							</Label>
 							<Select
 								value={selectedYear.toString()}
 								onValueChange={(val) => setSelectedYear(Number(val))}
 							>
-								<SelectTrigger className="h-9 border-slate-300 bg-white text-sm">
+								<SelectTrigger id="filterTahun" className={fieldTrigger}>
 									<SelectValue placeholder="Pilih Tahun">
 										{selectedYear}
 									</SelectValue>
@@ -417,16 +390,15 @@ export default function MonitoringAbsensiDosenPage() {
 							</Select>
 						</div>
 
-						{/* Cohort / Angkatan Filter */}
-						<div className="space-y-1">
-							<Label className="text-xs font-semibold text-slate-600">
+						<div className="space-y-1.5">
+							<Label htmlFor="filterAngkatan" className={fieldLabel}>
 								Angkatan
 							</Label>
 							<Select
 								value={selectedCohort}
 								onValueChange={(val: any) => setSelectedCohort(val || "all")}
 							>
-								<SelectTrigger className="h-9 border-slate-300 bg-white text-sm">
+								<SelectTrigger id="filterAngkatan" className={fieldTrigger}>
 									<SelectValue placeholder="Semua Angkatan">
 										{selectedCohort === "all"
 											? "Semua Angkatan"
@@ -442,10 +414,9 @@ export default function MonitoringAbsensiDosenPage() {
 							</Select>
 						</div>
 
-						{/* Filter Dosen */}
-						<div className="space-y-1">
-							<Label className="text-xs font-semibold text-slate-600">
-								Filter Dosen
+						<div className="space-y-1.5">
+							<Label htmlFor="filterDosen" className={fieldLabel}>
+								Dosen
 							</Label>
 							<Select
 								value={selectedDosenFilter}
@@ -453,13 +424,15 @@ export default function MonitoringAbsensiDosenPage() {
 									setSelectedDosenFilter(val || "all")
 								}
 							>
-								<SelectTrigger className="h-9 border-slate-300 bg-white text-sm">
+								<SelectTrigger id="filterDosen" className={fieldTrigger}>
 									<SelectValue placeholder="Semua Dosen">
-										{selectedDosenFilter === "all"
-											? "Semua Dosen"
-											: rekapData?.dosenList?.find(
-													(d) => d.dosenId.toString() === selectedDosenFilter,
-												)?.fullName || "Pilih Dosen"}
+										<span className="truncate">
+											{selectedDosenFilter === "all"
+												? "Semua Dosen"
+												: rekapData?.dosenList?.find(
+														(d) => d.dosenId.toString() === selectedDosenFilter,
+													)?.fullName || "Pilih Dosen"}
+										</span>
 									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
@@ -475,465 +448,296 @@ export default function MonitoringAbsensiDosenPage() {
 							</Select>
 						</div>
 					</div>
-				</CardContent>
-			</Card>
+				</div>
 
-			{/* Tabel Rekapitulasi Presensi & Honorarium */}
-			<Card className="border-slate-200 shadow-xs bg-white">
-				<CardHeader className="p-4 pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
-					<div>
-						<CardTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
-							<FileSpreadsheet className="w-4 h-4 text-purple-600" />
-							Rincian Beban Mengajar & Kontrol Sesi Dosen
-						</CardTitle>
-						<CardDescription className="text-xs text-slate-500">
-							Rekapitulasi beban mengajar per dosen dengan pemisahan sesi Teori,
-							Praktik, Tunggal, dan Team Teaching.
-						</CardDescription>
-					</div>
-					<Badge
-						variant="outline"
-						className="text-xs border-slate-300 text-slate-600 font-medium"
+				{/* Rekap per dosen */}
+				<div className="flex items-baseline justify-between gap-3 border-t border-slate-100 px-4 pt-5 pb-3 sm:px-6">
+					<h2 className="text-base font-semibold text-slate-900">
+						Rekap per dosen
+					</h2>
+					<p className="text-xs text-slate-500 sm:text-sm">
+						{rekapData?.period.label || "-"}
+					</p>
+				</div>
+
+				{isLoading ? (
+					<div
+						className="flex items-center justify-center gap-2 px-4 py-12 text-sm text-slate-500"
+						role="status"
 					>
-						Periode: {rekapData?.period.label || "-"}
-					</Badge>
-				</CardHeader>
-				<CardContent className="p-0">
-					{isLoading ? (
-						<div className="p-12 text-center text-slate-400 flex flex-col items-center justify-center gap-2">
-							<Loader2 className="w-6 h-6 animate-spin text-blue-600" />
-							<p className="text-xs">Memuat rekapitulasi data...</p>
-						</div>
-					) : filteredDosenList.length === 0 ? (
-						<div className="p-12 text-center text-slate-400 text-sm">
-							Tidak ada data mengajar dosen yang ditemukan pada periode ini.
-						</div>
-					) : (
-						<div className="overflow-x-auto">
-							<Table>
-								<TableHeader className="bg-slate-50/70 text-xs">
-									<TableRow>
-										<TableHead className="w-12 text-center font-bold">
-											No
-										</TableHead>
-										<TableHead className="min-w-52 font-bold">
-											Dosen Pengajar
-										</TableHead>
-										<TableHead className="text-center font-bold">
-											Total Sesi
-										</TableHead>
-										<TableHead className="text-center font-bold">
-											Teori
-										</TableHead>
-										<TableHead className="text-center font-bold">
-											Praktik
-										</TableHead>
-										<TableHead className="text-center font-bold">
-											Tunggal
-										</TableHead>
-										<TableHead className="text-center font-bold text-purple-800">
-											Team Teaching
-										</TableHead>
-										<TableHead className="text-center font-bold">
-											Estimasi Jam
-										</TableHead>
-										<TableHead className="w-24 text-right font-bold pr-4">
-											Aksi
-										</TableHead>
-									</TableRow>
-								</TableHeader>
-								<TableBody className="text-xs divide-y divide-slate-100">
-									{filteredDosenList.map((dosen, idx) => (
-										<TableRow
-											key={dosen.dosenId}
-											className="hover:bg-slate-50/60 transition-colors"
-										>
-											<TableCell className="text-center font-medium text-slate-500">
-												{idx + 1}
-											</TableCell>
-											<TableCell>
-												<div className="flex items-center gap-2">
-													<div>
-														<div className="font-bold text-slate-800 text-sm">
-															{dosen.fullName}
-														</div>
-														<div className="text-slate-400 text-2xs mt-0.5">
-															@{dosen.username}
-														</div>
-													</div>
-													{dosen.mataKuliah.length > 0 && (
-														<Badge
-															variant="outline"
-															className="text-[10px] bg-slate-50 text-slate-600 border-slate-200 font-medium shrink-0"
-														>
-															{dosen.mataKuliah.length} MK
-														</Badge>
-													)}
-												</div>
-											</TableCell>
-											<TableCell className="text-center font-bold text-slate-800 text-sm">
-												{dosen.totalSesiMengajar}
-											</TableCell>
-											<TableCell className="text-center font-medium text-slate-600">
-												{dosen.sesiTeori}
-											</TableCell>
-											<TableCell className="text-center font-medium text-slate-600">
-												{dosen.sesiPraktik}
-											</TableCell>
-											<TableCell className="text-center font-medium text-slate-600">
-												{dosen.sesiSolo}
-											</TableCell>
-											<TableCell className="text-center font-bold text-purple-700 bg-purple-50/40">
-												{dosen.sesiTeamTeaching > 0 ? (
-													<Badge className="bg-purple-100 text-purple-900 border-purple-300 text-2xs font-bold">
-														👥 {dosen.sesiTeamTeaching}
-													</Badge>
-												) : (
-													"0"
-												)}
-											</TableCell>
-											<TableCell className="text-center font-semibold text-slate-700">
-												{dosen.totalJamEstimasi} Jam
-											</TableCell>
-											<TableCell className="text-right pr-4">
-												<Button
-													variant="outline"
-													size="sm"
-													className="h-7 text-xs border-slate-300 hover:bg-blue-50 hover:text-blue-700 font-semibold"
-													onClick={() => {
-														setSelectedDosenDetail(dosen);
-														if (dosen.mataKuliah.length === 1) {
-															setExpandedCourseIds({
-																[dosen.mataKuliah[0].courseId]: true,
-															});
-														} else {
-															setExpandedCourseIds({});
-														}
-														setIsDetailOpen(true);
-													}}
-												>
-													<Eye className="w-3.5 h-3.5 mr-1 text-blue-600" />{" "}
-													Detail
-												</Button>
-											</TableCell>
-										</TableRow>
-									))}
-								</TableBody>
-							</Table>
-						</div>
-					)}
-				</CardContent>
-			</Card>
-
-			{/* Dialog Rincian Sesi Dosen */}
-			<Dialog open={isDetailOpen} onOpenChange={setIsDetailOpen}>
-				<DialogContent className="w-[95vw] sm:max-w-4xl lg:max-w-5xl max-h-[90vh] p-0 flex flex-col gap-0 overflow-hidden rounded-2xl shadow-2xl border border-slate-200 bg-white">
-					{/* Fixed Header */}
-					<div className="px-6 py-4 border-b border-slate-200 bg-white shrink-0 pr-12">
-						<div className="flex flex-wrap items-center justify-between gap-3">
-							<div className="flex items-center gap-3">
-								<div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 font-bold shrink-0">
-									<GraduationCap className="w-5 h-5" />
-								</div>
-								<div>
-									<DialogTitle className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
-										Rincian Presensi: {selectedDosenDetail?.fullName}
-									</DialogTitle>
-									<DialogDescription className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2">
-										<span>@{selectedDosenDetail?.username}</span>
-										<span>•</span>
-										<span>Periode {rekapData?.period.label}</span>
-									</DialogDescription>
-								</div>
-							</div>
-							<div className="flex items-center gap-2">
-								<Badge className="bg-blue-50 text-blue-700 border-blue-200 font-bold text-xs px-2.5 py-1">
-									{selectedDosenDetail?.totalSesiMengajar} Sesi Mengajar
-								</Badge>
-								<Badge
-									variant="outline"
-									className="text-slate-600 border-slate-200 font-semibold text-xs px-2.5 py-1"
-								>
-									{selectedDosenDetail?.totalJamEstimasi} Jam
-								</Badge>
-							</div>
-						</div>
+						<Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+						Memuat rekap…
 					</div>
-
-					{/* Scrollable Content Body */}
-					<div className="flex-1 overflow-y-auto overflow-x-hidden p-5 sm:p-6 space-y-6 bg-slate-50/60 max-h-[calc(90vh-130px)]">
-						{/* Ringkasan Beban Dosen */}
-						<div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-							<div className="space-y-0.5">
-								<span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-									Sesi Teori
-								</span>
-								<p className="font-extrabold text-slate-800 text-base">
-									{selectedDosenDetail?.sesiTeori}{" "}
-									<span className="text-xs font-normal text-slate-500">
-										Pertemuan
-									</span>
-								</p>
-							</div>
-							<div className="space-y-0.5">
-								<span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-									Sesi Praktik
-								</span>
-								<p className="font-extrabold text-slate-800 text-base">
-									{selectedDosenDetail?.sesiPraktik}{" "}
-									<span className="text-xs font-normal text-slate-500">
-										Pertemuan
-									</span>
-								</p>
-							</div>
-							<div className="space-y-0.5">
-								<span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-									Sesi Tunggal
-								</span>
-								<p className="font-extrabold text-slate-800 text-base">
-									{selectedDosenDetail?.sesiSolo}{" "}
-									<span className="text-xs font-normal text-slate-500">
-										Pertemuan
-									</span>
-								</p>
-							</div>
-							<div className="space-y-0.5">
-								<span className="text-[11px] font-semibold text-purple-600 uppercase tracking-wider">
+				) : filteredDosenList.length === 0 ? (
+					<p className="px-4 py-12 text-center text-sm text-slate-500">
+						Belum ada sesi mengajar pada periode ini.
+					</p>
+				) : (
+					<Table>
+						<TableHeader className="hidden bg-slate-50 md:table-header-group">
+							<TableRow className="hover:bg-transparent">
+								<TableHead className="px-4 text-xs font-semibold text-slate-600 sm:px-6">
+									Dosen
+								</TableHead>
+								<TableHead className="hidden text-right text-xs font-semibold text-slate-600 lg:table-cell">
+									Teori
+								</TableHead>
+								<TableHead className="hidden text-right text-xs font-semibold text-slate-600 lg:table-cell">
+									Praktik
+								</TableHead>
+								<TableHead className="hidden text-right text-xs font-semibold text-slate-600 lg:table-cell">
+									Tunggal
+								</TableHead>
+								<TableHead className="hidden text-right text-xs font-semibold text-slate-600 lg:table-cell">
 									Team Teaching
-								</span>
-								<p className="font-extrabold text-purple-700 text-base">
-									{selectedDosenDetail?.sesiTeamTeaching}{" "}
-									<span className="text-xs font-normal text-purple-500">
-										Pertemuan
-									</span>
-								</p>
-							</div>
-						</div>
+								</TableHead>
+								<TableHead className="hidden text-right text-xs font-semibold text-slate-600 md:table-cell">
+									Total sesi
+								</TableHead>
+								<TableHead className="hidden text-right text-xs font-semibold text-slate-600 md:table-cell">
+									Estimasi jam
+								</TableHead>
+								<TableHead className="px-4 text-right text-xs font-semibold text-slate-600 sm:px-6">
+									<span className="sr-only">Aksi</span>
+								</TableHead>
+							</TableRow>
+						</TableHeader>
+						<TableBody>
+							{filteredDosenList.map((dosen) => (
+								<TableRow key={dosen.dosenId}>
+									<TableCell className="max-w-0 px-4 py-3 whitespace-normal sm:px-6 md:max-w-none">
+										<p className="truncate text-sm font-semibold text-slate-900">
+											{dosen.fullName}
+										</p>
+										<p className="mt-0.5 truncate text-xs text-slate-500">
+											@{dosen.username} · {dosen.mataKuliah.length} MK
+											<span className="md:hidden">
+												{" "}
+												· {dosen.totalSesiMengajar} sesi ·{" "}
+												{dosen.totalJamEstimasi} jam
+											</span>
+										</p>
+									</TableCell>
+									<TableCell className="hidden text-right text-sm text-slate-600 tabular-nums lg:table-cell">
+										{dosen.sesiTeori}
+									</TableCell>
+									<TableCell className="hidden text-right text-sm text-slate-600 tabular-nums lg:table-cell">
+										{dosen.sesiPraktik}
+									</TableCell>
+									<TableCell className="hidden text-right text-sm text-slate-600 tabular-nums lg:table-cell">
+										{dosen.sesiSolo}
+									</TableCell>
+									<TableCell className="hidden text-right text-sm text-slate-600 tabular-nums lg:table-cell">
+										{dosen.sesiTeamTeaching}
+									</TableCell>
+									<TableCell className="hidden text-right text-sm font-semibold text-slate-900 tabular-nums md:table-cell">
+										{dosen.totalSesiMengajar}
+									</TableCell>
+									<TableCell className="hidden text-right text-sm text-slate-700 tabular-nums md:table-cell">
+										{dosen.totalJamEstimasi} jam
+									</TableCell>
+									<TableCell className="w-px px-4 text-right sm:px-6">
+										<Button
+											variant="outline"
+											size="sm"
+											className="h-11 px-4 sm:h-8"
+											aria-label={`Lihat detail ${dosen.fullName}`}
+											onClick={() => openDetail(dosen)}
+										>
+											Detail
+										</Button>
+									</TableCell>
+								</TableRow>
+							))}
+						</TableBody>
+					</Table>
+				)}
+			</section>
 
-						{/* Section Header Mata Kuliah Diampu */}
-						<div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/80">
-							<div>
-								<h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-									<BookOpen className="w-4 h-4 text-blue-600" />
-									Mata Kuliah yang Diampu (
-									{selectedDosenDetail?.mataKuliah.length || 0})
-								</h3>
-								<p className="text-2xs text-slate-500 mt-0.5">
-									Klik &quot;Lihat Rincian Sesi&quot; untuk memeriksa detail
-									jurnal dan kehadiran per pertemuan.
-								</p>
-							</div>
-							{selectedDosenDetail &&
-								selectedDosenDetail.mataKuliah.length > 1 && (
-									<Button
-										variant="ghost"
-										size="sm"
-										className="h-7 text-xs text-blue-600 hover:text-blue-800 hover:bg-blue-50 font-semibold"
-										onClick={() => {
-											const allExpanded = selectedDosenDetail.mataKuliah.every(
-												(mk) => expandedCourseIds[mk.courseId],
-											);
-											const nextState: Record<number, boolean> = {};
-											selectedDosenDetail.mataKuliah.forEach((mk) => {
-												nextState[mk.courseId] = !allExpanded;
-											});
-											setExpandedCourseIds(nextState);
-										}}
-									>
-										{selectedDosenDetail.mataKuliah.every(
-											(mk) => expandedCourseIds[mk.courseId],
-										)
-											? "Tutup Semua Rincian"
-											: "Buka Semua Rincian"}
-									</Button>
-								)}
-						</div>
-
-						{/* Breakdown Per Mata Kuliah */}
-						{selectedDosenDetail?.mataKuliah.length === 0 ? (
-							<div className="p-8 text-center text-slate-400 text-xs bg-white rounded-xl border border-dashed border-slate-200">
-								Dosen ini belum memiliki penugasan mata kuliah aktif.
-							</div>
-						) : (
-							selectedDosenDetail?.mataKuliah.map((mk) => {
-								const isExpanded = Boolean(expandedCourseIds[mk.courseId]);
-								return (
-									<div
-										key={mk.courseId}
-										className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs transition-all"
-									>
-										{/* Header Mata Kuliah */}
-										<div className="bg-slate-100/70 px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-											<div className="flex items-center gap-2.5">
-												<div className="p-1.5 bg-blue-100 text-blue-700 rounded-lg">
-													<BookOpen className="w-4 h-4" />
-												</div>
-												<div>
-													<h4 className="font-bold text-sm text-slate-900">
-														{mk.courseCode} - {mk.courseName}
-													</h4>
-													<p className="text-2xs text-slate-500 mt-0.5">
-														{mk.rombel} • Angkatan {mk.cohort} • {mk.sks} SKS •
-														Peran:{" "}
-														<span className="font-bold text-slate-700">
-															{mk.roleDiMatkul}
-														</span>
-													</p>
-												</div>
-											</div>
-
-											<div className="flex items-center gap-2">
-												<Badge
-													className={`font-bold text-xs ${
-														mk.totalSesi > 0
-															? "bg-blue-100 text-blue-800 border-blue-200"
-															: "bg-slate-100 text-slate-500 border-slate-200"
-													}`}
-												>
-													{mk.totalSesi} Sesi Terlaksana
-												</Badge>
-												<Button
-													variant="outline"
-													size="sm"
-													className="h-7 text-xs border-slate-300 bg-white hover:bg-blue-50 hover:text-blue-700 font-semibold gap-1 shadow-2xs"
-													onClick={() => toggleCourseExpand(mk.courseId)}
-												>
-													{isExpanded ? (
-														<>
-															<ChevronUp className="w-3.5 h-3.5" />
-															Sembunyikan
-														</>
-													) : (
-														<>
-															<ChevronDown className="w-3.5 h-3.5 text-blue-600" />
-															Lihat Rincian Sesi ({mk.sesiDetail.length})
-														</>
-													)}
-												</Button>
-											</div>
-										</div>
-
-										{/* Daftar Sesi Pertemuan (Collapsible) */}
-										{isExpanded && (
-											<div className="border-t border-slate-100 bg-slate-50/20 p-3">
-												{mk.sesiDetail.length === 0 ? (
-													<div className="p-6 text-center text-slate-400 text-xs bg-white rounded-lg border border-slate-200 italic">
-														Belum ada sesi pertemuan perkuliahan yang terlaksana
-														pada periode ini.
-													</div>
-												) : (
-													<div className="w-full overflow-x-auto rounded-lg border border-slate-200 bg-white">
-														<Table className="w-full text-xs">
-															<TableHeader className="bg-slate-50/80">
-																<TableRow>
-																	<TableHead className="w-14 text-center font-bold">
-																		Sesi
-																	</TableHead>
-																	<TableHead className="min-w-36 font-bold">
-																		Label Pertemuan
-																	</TableHead>
-																	<TableHead className="min-w-28 font-bold">
-																		Tanggal
-																	</TableHead>
-																	<TableHead className="min-w-24 font-bold">
-																		Jenis Sesi
-																	</TableHead>
-																	<TableHead className="min-w-36 font-bold">
-																		Format
-																	</TableHead>
-																	<TableHead className="min-w-48 font-bold">
-																		Jurnal / Catatan
-																	</TableHead>
-																</TableRow>
-															</TableHeader>
-															<TableBody className="divide-y divide-slate-100">
-																{mk.sesiDetail.map((sesi) => (
-																	<TableRow
-																		key={sesi.meetingId}
-																		className="hover:bg-slate-50/60"
-																	>
-																		<TableCell className="text-center font-bold text-slate-700">
-																			P{sesi.meetingNumber}
-																		</TableCell>
-																		<TableCell className="font-semibold text-slate-800 max-w-[200px] break-words">
-																			{sesi.meetingLabel}
-																		</TableCell>
-																		<TableCell className="text-slate-600 whitespace-nowrap">
-																			{sesi.meetingDate
-																				? new Date(
-																						sesi.meetingDate,
-																					).toLocaleDateString("id-ID", {
-																						day: "numeric",
-																						month: "short",
-																						year: "numeric",
-																					})
-																				: "-"}
-																		</TableCell>
-																		<TableCell>
-																			<Badge
-																				variant="outline"
-																				className={`capitalize text-2xs px-2 py-0.5 ${
-																					sesi.sessionType === "praktik"
-																						? "bg-amber-50 text-amber-800 border-amber-300"
-																						: "bg-blue-50 text-blue-800 border-blue-300"
-																				}`}
-																			>
-																				{sesi.sessionType || "teori"}
-																			</Badge>
-																		</TableCell>
-																		<TableCell>
-																			{sesi.isTeamTeaching ? (
-																				<div className="space-y-0.5">
-																					<Badge className="bg-purple-100 text-purple-900 border-purple-300 text-[10px] font-semibold">
-																						<Users className="w-2.5 h-2.5 mr-1 inline" />{" "}
-																						Team Teaching
-																					</Badge>
-																					{sesi.partnerDosenName && (
-																						<p className="text-[10px] text-slate-500 leading-tight">
-																							Bersama: {sesi.partnerDosenName}
-																						</p>
-																					)}
-																				</div>
-																			) : (
-																				<Badge
-																					variant="outline"
-																					className="bg-slate-100 text-slate-700 border-slate-200 text-[10px]"
-																				>
-																					Tunggal
-																				</Badge>
-																			)}
-																		</TableCell>
-																		<TableCell className="text-slate-600 text-xs max-w-xs break-words">
-																			{sesi.teachingNotes || (
-																				<span className="text-slate-300 italic">
-																					-
-																				</span>
-																			)}
-																		</TableCell>
-																	</TableRow>
-																))}
-															</TableBody>
-														</Table>
-													</div>
-												)}
-											</div>
-										)}
-									</div>
-								);
-							})
-						)}
+			{/* Dialog rincian sesi dosen */}
+			<Dialog open={isDetailOpen} onOpenChange={setIsDetailOpen}>
+				<DialogContent className="flex max-h-[90vh] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+					<div className="shrink-0 border-b border-slate-100 px-4 py-4 pr-12 sm:px-6">
+						<DialogTitle className="text-base font-semibold text-slate-900 sm:text-lg">
+							{selectedDosenDetail?.fullName}
+						</DialogTitle>
+						<DialogDescription className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+							{rekapData?.period.label} ·{" "}
+							{selectedDosenDetail?.totalSesiMengajar} sesi ·{" "}
+							{selectedDosenDetail?.totalJamEstimasi} jam
+						</DialogDescription>
 					</div>
 
-					{/* Fixed Footer */}
-					<div className="px-6 py-3 border-t border-slate-200 bg-white shrink-0 flex items-center justify-between">
-						<p className="text-2xs text-slate-400">
-							Data presensi mengajar terintegrasi dengan modul perkuliahan &
-							honorarium.
-						</p>
+					<div className="flex-1 space-y-6 overflow-y-auto px-4 py-5 sm:px-6">
+						<dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
+							{[
+								{ label: "Teori", value: selectedDosenDetail?.sesiTeori },
+								{ label: "Praktik", value: selectedDosenDetail?.sesiPraktik },
+								{ label: "Tunggal", value: selectedDosenDetail?.sesiSolo },
+								{
+									label: "Team Teaching",
+									value: selectedDosenDetail?.sesiTeamTeaching,
+								},
+							].map((item) => (
+								<div key={item.label}>
+									<dt className="text-xs text-slate-500">{item.label}</dt>
+									<dd className="mt-0.5 text-lg font-semibold text-slate-900 tabular-nums">
+										{item.value ?? 0}
+									</dd>
+								</div>
+							))}
+						</dl>
+
+						<div>
+							<div className="mb-2 flex items-center justify-between gap-3">
+								<h3 className="text-sm font-semibold text-slate-900">
+									Mata kuliah ({selectedDosenDetail?.mataKuliah.length || 0})
+								</h3>
+								{selectedDosenDetail &&
+									selectedDosenDetail.mataKuliah.length > 1 && (
+										<Button
+											variant="ghost"
+											size="sm"
+											className="h-11 sm:h-8"
+											onClick={() => {
+												const allExpanded =
+													selectedDosenDetail.mataKuliah.every(
+														(mk) => expandedCourseIds[mk.courseId],
+													);
+												const nextState: Record<number, boolean> = {};
+												selectedDosenDetail.mataKuliah.forEach((mk) => {
+													nextState[mk.courseId] = !allExpanded;
+												});
+												setExpandedCourseIds(nextState);
+											}}
+										>
+											{selectedDosenDetail.mataKuliah.every(
+												(mk) => expandedCourseIds[mk.courseId],
+											)
+												? "Tutup semua"
+												: "Buka semua"}
+										</Button>
+									)}
+							</div>
+
+							{selectedDosenDetail?.mataKuliah.length === 0 ? (
+								<p className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
+									Dosen ini belum memiliki penugasan mata kuliah aktif.
+								</p>
+							) : (
+								<ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+									{selectedDosenDetail?.mataKuliah.map((mk) => {
+										const isExpanded = Boolean(expandedCourseIds[mk.courseId]);
+										return (
+											<li key={mk.courseId}>
+												<button
+													type="button"
+													aria-expanded={isExpanded}
+													onClick={() => toggleCourseExpand(mk.courseId)}
+													className="flex min-h-11 w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 focus-visible:ring-inset"
+												>
+													<span className="min-w-0 flex-1">
+														<span className="block text-sm font-medium break-words text-slate-900">
+															{mk.courseCode} · {mk.courseName}
+														</span>
+														<span className="mt-0.5 block text-xs text-slate-500">
+															{mk.rombel} · Angkatan {mk.cohort} · {mk.sks} SKS
+															· {mk.roleDiMatkul}
+														</span>
+													</span>
+													<span className="shrink-0 text-xs text-slate-600 tabular-nums">
+														{mk.totalSesi} sesi
+													</span>
+													<ChevronDown
+														aria-hidden="true"
+														className={cn(
+															"h-4 w-4 shrink-0 text-slate-400 transition-transform",
+															isExpanded && "rotate-180",
+														)}
+													/>
+												</button>
+
+												{isExpanded &&
+													(mk.sesiDetail.length === 0 ? (
+														<p className="px-4 pb-4 text-sm text-slate-500">
+															Belum ada pertemuan yang terlaksana pada periode
+															ini.
+														</p>
+													) : (
+														<div className="overflow-x-auto border-t border-slate-100">
+															<Table className="text-xs">
+																<TableHeader className="bg-slate-50">
+																	<TableRow className="hover:bg-transparent">
+																		<TableHead className="w-14 pl-4 font-semibold text-slate-600">
+																			Sesi
+																		</TableHead>
+																		<TableHead className="min-w-36 font-semibold text-slate-600">
+																			Pertemuan
+																		</TableHead>
+																		<TableHead className="min-w-24 font-semibold text-slate-600">
+																			Tanggal
+																		</TableHead>
+																		<TableHead className="min-w-20 font-semibold text-slate-600">
+																			Jenis
+																		</TableHead>
+																		<TableHead className="min-w-32 font-semibold text-slate-600">
+																			Format
+																		</TableHead>
+																		<TableHead className="min-w-48 pr-4 font-semibold text-slate-600">
+																			Jurnal
+																		</TableHead>
+																	</TableRow>
+																</TableHeader>
+																<TableBody>
+																	{mk.sesiDetail.map((sesi) => (
+																		<TableRow key={sesi.meetingId}>
+																			<TableCell className="pl-4 font-medium text-slate-700">
+																				P{sesi.meetingNumber}
+																			</TableCell>
+																			<TableCell className="max-w-[200px] whitespace-normal break-words text-slate-800">
+																				{sesi.meetingLabel}
+																			</TableCell>
+																			<TableCell className="whitespace-nowrap text-slate-600">
+																				{formatDate(sesi.meetingDate)}
+																			</TableCell>
+																			<TableCell className="capitalize text-slate-600">
+																				{sesi.sessionType || "teori"}
+																			</TableCell>
+																			<TableCell className="whitespace-normal text-slate-600">
+																				{sesi.isTeamTeaching ? (
+																					<>
+																						Team Teaching
+																						{sesi.partnerDosenName && (
+																							<span className="block text-[11px] text-slate-500">
+																								Bersama {sesi.partnerDosenName}
+																							</span>
+																						)}
+																					</>
+																				) : (
+																					"Tunggal"
+																				)}
+																			</TableCell>
+																			<TableCell className="max-w-xs pr-4 whitespace-normal break-words text-slate-600">
+																				{sesi.teachingNotes || "-"}
+																			</TableCell>
+																		</TableRow>
+																	))}
+																</TableBody>
+															</Table>
+														</div>
+													))}
+											</li>
+										);
+									})}
+								</ul>
+							)}
+						</div>
+					</div>
+
+					<div className="flex shrink-0 justify-end border-t border-slate-100 px-4 py-3 sm:px-6">
 						<Button
 							variant="outline"
-							size="sm"
-							className="h-8 px-4 text-xs font-semibold border-slate-300 hover:bg-slate-100"
+							className="h-11 w-full sm:h-9 sm:w-auto"
 							onClick={() => setIsDetailOpen(false)}
 						>
 							Tutup

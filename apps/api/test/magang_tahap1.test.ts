@@ -178,6 +178,9 @@ const KEBERANGKATAN = {
 	asesmenReady: true,
 	dokumentasiReady: true,
 	agenReady: true,
+	asuransiBtnBpjsReady: true,
+	asuransiPenempatanReady: true,
+	ahliWarisReady: true,
 };
 const magang = (id: number) =>
 	db.query.internshipData.findFirst({
@@ -242,7 +245,6 @@ describe("M1: PATCH Magang hanya menerima kolom isian", () => {
 			passportNo: "X1234567",
 			passportExp: "2030-01-31",
 			mouReady: true,
-			agenDpNominal: 5_000_000,
 			ticketDate: "",
 		});
 		expect(res.status).toBe(200);
@@ -250,8 +252,9 @@ describe("M1: PATCH Magang hanya menerima kolom isian", () => {
 		expect(row?.passportNo).toBe("X1234567");
 		expect(row?.passportExp?.toISOString().slice(0, 10)).toBe("2030-01-31");
 		expect([row?.mouReady, row?.moaReady]).toEqual([true, true]);
-		expect(row?.agenDpNominal).toBe(5_000_000);
 		expect(row?.ticketDate).toBeNull();
+		// Termin agensi hanya lewat Finance (M6)
+		expect((await patch(sid, { agenDpNominal: 5_000_000 })).status).toBe(403);
 	});
 });
 

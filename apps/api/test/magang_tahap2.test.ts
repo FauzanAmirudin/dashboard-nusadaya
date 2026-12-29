@@ -178,6 +178,9 @@ const KEBERANGKATAN = {
 	asesmenReady: true,
 	dokumentasiReady: true,
 	agenReady: true,
+	asuransiBtnBpjsReady: true,
+	asuransiPenempatanReady: true,
+	ahliWarisReady: true,
 };
 const magang = (id: number) =>
 	db.query.internshipData.findFirst({
@@ -292,7 +295,7 @@ describe("Butir 6: satu definisi progres Magang", () => {
 		});
 		const panel = res.json.data.panels.find((p: any) => p.id === "magang");
 		expect(panel.completed).toBe(panel.total);
-		expect(panel.total).toBe(24);
+		expect(panel.total).toBe(27);
 		expect(panel.status).toBe("ACC");
 		const names = res.json.data.incompleteIndicators
 			.filter((i: any) => i.panel === "Tim Magang")
@@ -309,12 +312,12 @@ describe("Butir 6: satu definisi progres Magang", () => {
 			as: "mahasiswa",
 		});
 		const internship = summary.json.data.internship;
-		expect([internship.praPasporTotal, internship.mainTotal]).toEqual([13, 11]);
+		expect([internship.praPasporTotal, internship.mainTotal]).toEqual([13, 14]);
 		const panel = await call("GET", "/mahasiswa/panel/magang", {
 			as: "mahasiswa",
 		});
 		const items = panel.json.data.accChecklist;
-		expect(items).toHaveLength(24);
+		expect(items).toHaveLength(27);
 		expect(items.some((i: any) => i.key === "suhanReady")).toBe(false);
 	});
 

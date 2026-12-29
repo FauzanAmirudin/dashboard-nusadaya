@@ -438,7 +438,7 @@ export function TabKhsTranskrip({ studentId }: TabKhsTranskripProps) {
 													{item.attendanceRate}%
 												</span>
 												<div className="text-xs text-slate-500">
-													{item.attendancePresent}/16
+													{item.attendancePresent}/{item.totalMeetings || 16}
 												</div>
 											</TableCell>
 											<TableCell className="text-center tabular-nums text-slate-700">

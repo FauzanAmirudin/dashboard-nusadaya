@@ -5,6 +5,7 @@ import {
 	getAcademicYearFromCohort,
 	getDefaultCohortOption,
 	getDynamicCohortOptions,
+	getSemesterTypeFromCohort,
 } from "../lib/cohort-generator";
 import {
 	getCities,
@@ -73,23 +74,39 @@ describe("Task 6.5: Pemilihan Wilayah Bertingkat & Angkatan Otomatis", () => {
 	});
 
 	it("Generator Angkatan menghitung tahun ajaran dan angkatan secara dinamis", () => {
-		// Patokan: Angkatan 17 = tahun ajaran 2026/2027
+		// Tiap semester ada angkatan baru: 17 = Ganjil 2026/2027, 18 = Genap 2026/2027,
+		// 19 = Ganjil 2027/2028. Angkatan < 17 = aturan lama per tahun.
 		expect(calculateCohortFromYear(2026)).toBe(17);
-		expect(calculateCohortFromYear(2027)).toBe(18);
+		expect(calculateCohortFromYear(2026, "genap")).toBe(18);
+		expect(calculateCohortFromYear(2027)).toBe(19);
+		expect(calculateCohortFromYear(2025)).toBe(16);
 		expect(calculateYearFromCohort(17)).toBe(2026);
-		expect(calculateYearFromCohort(18)).toBe(2027);
+		expect(calculateYearFromCohort(18)).toBe(2026);
+		expect(calculateYearFromCohort(19)).toBe(2027);
+		expect(calculateYearFromCohort(16)).toBe(2025);
 		expect(getAcademicYearFromCohort(17)).toBe("2026/2027");
-		expect(getAcademicYearFromCohort(18)).toBe("2027/2028");
+		expect(getAcademicYearFromCohort(18)).toBe("2026/2027");
+		expect(getAcademicYearFromCohort(19)).toBe("2027/2028");
+		expect(getSemesterTypeFromCohort(17)).toBe("ganjil");
+		expect(getSemesterTypeFromCohort(18)).toBe("genap");
+		expect(getSemesterTypeFromCohort(16)).toBeNull();
 
 		const fixed2026 = new Date(2026, 4, 1);
 		const default2026 = getDefaultCohortOption(fixed2026);
 		expect(default2026.cohort).toBe(17);
 		expect(default2026.academicYear).toBe("2026/2027");
+		// Desember 2026: penerimaan berikutnya = Genap 2026/2027 (Angkatan 18)
+		expect(getDefaultCohortOption(new Date(2026, 11, 1)).cohort).toBe(18);
 
 		const options2026 = getDynamicCohortOptions(fixed2026);
 		expect(
 			options2026.some(
 				(o) => o.cohort === 17 && o.academicYear === "2026/2027",
+			),
+		).toBe(true);
+		expect(
+			options2026.some(
+				(o) => o.cohort === 18 && o.academicYear === "2026/2027",
 			),
 		).toBe(true);
 		expect(

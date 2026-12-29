@@ -1,3 +1,5 @@
+import { KATEGORI, statusKategori } from "./status-kategori";
+
 export type PanelStatusType = "ACC" | "AMAN" | "PROSES" | "BUTUH_PERHATIAN";
 
 /**
@@ -47,8 +49,8 @@ export function normalizeStatus(
  * Menghitung overall status dari array modul/panel berdasarkan prioritas:
  * 1. Jika ada BUTUH_PERHATIAN -> BUTUH_PERHATIAN (merah)
  * 2. Jika ada PROSES -> PROSES (kuning)
- * 3. Jika semua ACC -> ACC (hijau tua)
- * 4. Jika semua AMAN atau kombinasi AMAN & ACC -> AMAN (hijau)
+ * 3. Jika semua ACC -> ACC (hijau)
+ * 4. Jika semua AMAN atau kombinasi AMAN & ACC -> AMAN (biru langit, menunggu ACC)
  */
 export function calculateOverallStatus(
 	modules: Array<
@@ -74,6 +76,18 @@ export function calculateOverallStatus(
 	return "AMAN";
 }
 
+const fromKategori = (status: PanelStatusType) => {
+	const k = KATEGORI[statusKategori("kesiapan", status)];
+	return {
+		bg: k.bg,
+		text: k.text,
+		border: k.border,
+		dot: k.dot,
+		badgeClass: `${k.bg} ${k.text} ${k.border}`,
+	};
+};
+
+/** Warna mengikuti utils/status-kategori.ts: ACC selesai, Aman menunggu ACC. */
 export const PANEL_STATUS_CONFIG: Record<
 	PanelStatusType,
 	{
@@ -90,41 +104,25 @@ export const PANEL_STATUS_CONFIG: Record<
 	ACC: {
 		label: "Sudah ACC",
 		shortLabel: "ACC",
-		bg: "bg-emerald-50",
-		text: "text-emerald-800",
-		border: "border-emerald-300",
-		dot: "bg-emerald-600",
-		badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300",
+		...fromKategori("ACC"),
 		description: "Telah divalidasi dan disetujui penuh oleh admin panel.",
 	},
 	AMAN: {
 		label: "Aman",
 		shortLabel: "Aman",
-		bg: "bg-green-50",
-		text: "text-green-700",
-		border: "border-green-300",
-		dot: "bg-green-600",
-		badgeClass: "bg-green-50 text-green-700 border-green-300",
+		...fromKategori("AMAN"),
 		description: "Semua persyaratan selesai, menunggu persetujuan ACC.",
 	},
 	PROSES: {
 		label: "Berproses",
 		shortLabel: "Proses",
-		bg: "bg-amber-50",
-		text: "text-amber-700",
-		border: "border-amber-200",
-		dot: "bg-amber-500",
-		badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
+		...fromKategori("PROSES"),
 		description: "Sedang dalam proses pengerjaan.",
 	},
 	BUTUH_PERHATIAN: {
 		label: "Butuh Perhatian",
 		shortLabel: "Perhatian",
-		bg: "bg-rose-50",
-		text: "text-rose-700",
-		border: "border-rose-200",
-		dot: "bg-rose-600",
-		badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
+		...fromKategori("BUTUH_PERHATIAN"),
 		description: "Progres minim atau belum ada tindakan.",
 	},
 };

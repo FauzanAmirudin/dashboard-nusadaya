@@ -1,6 +1,7 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { useAuthStore } from "@/store";
@@ -15,6 +16,12 @@ export default function DashboardLayout({
 
 	const { user } = useAuthStore();
 	const isSuperadmin = user?.role === "superadmin";
+	const router = useRouter();
+
+	// Sandi awal wajib diganti dulu sebelum menu lain bisa dipakai (AKD-017)
+	useEffect(() => {
+		if (user?.mustChangePassword) router.replace("/ganti-sandi");
+	}, [user?.mustChangePassword, router]);
 
 	const handleToggleSidebar = () => {
 		// On mobile, toggle mobileOpen; on desktop toggle collapse

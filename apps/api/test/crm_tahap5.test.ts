@@ -145,9 +145,10 @@ beforeAll(async () => {
 		});
 	}
 	sid = await makeStudent("a");
+	// PA murni hanya boleh membuka mahasiswa bimbingannya (AKD-021)
 	await db
 		.update(students)
-		.set({ studentUserId: userIds.mahasiswa })
+		.set({ studentUserId: userIds.mahasiswa, paId: userIds.pa })
 		.where(eq(students.id, sid));
 	await db.insert(crmData).values({ studentId: sid }).onConflictDoNothing();
 });
@@ -463,6 +464,9 @@ describe("R4: keputusan akhir memeriksa ACC panel", () => {
 						"asesmenReady",
 						"dokumentasiReady",
 						"agenReady",
+						"asuransiBtnBpjsReady",
+						"asuransiPenempatanReady",
+						"ahliWarisReady",
 					].map((key) => [key, true]),
 				),
 			)

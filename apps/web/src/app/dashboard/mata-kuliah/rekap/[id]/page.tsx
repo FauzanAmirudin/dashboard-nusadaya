@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Download, Loader2, Search } from "lucide-react";
+import { ArrowLeft, Loader2, Search } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -137,51 +137,15 @@ export default function RekapMataKuliahDetailPage() {
 				await api.courses[courseId].meetings.get();
 			if (!mErr && mData?.success) {
 				const meets = ((mData.data as any[]) || []).filter(
-					(m: any) => m.meetingNumber >= 1 && m.meetingNumber <= 16,
+					(m: any) => m.meetingNumber >= 1,
 				);
 				meets.sort((a, b) => (a.meetingNumber ?? 0) - (b.meetingNumber ?? 0));
 				setMeetings(meets);
 			}
 
-			// 3. Get students with full integration: Cohort (with rombel filter) + Custom Enrollments
-			let cohortList: StudentItem[] = [];
-			if (courseInfo?.cohort) {
-				const { data: sData, error: sErr } = await api.students.get({
-					$query: {
-						cohort: courseInfo.cohort.toString(),
-						all: "true",
-					},
-				});
-				if (!sErr && sData?.data) {
-					cohortList = (sData.data as any[]).map((item) => item.student);
-					// Filter students by rombel if course has a specific rombel
-					if (
-						courseInfo.rombel &&
-						courseInfo.rombel.trim().toLowerCase() !== "gabungan" &&
-						courseInfo.rombel.trim().toLowerCase() !== "semua"
-					) {
-						const targetRombel = courseInfo.rombel.trim().toLowerCase();
-						cohortList = cohortList.filter(
-							(s) =>
-								!s.rombel || s.rombel.trim().toLowerCase() === targetRombel,
-						);
-					}
-					// Filter students by peminatan if course has a specific peminatan
-					if (
-						courseInfo.peminatan &&
-						courseInfo.peminatan.trim().toLowerCase() !== "umum" &&
-						courseInfo.peminatan.trim().toLowerCase() !== "semua" &&
-						courseInfo.peminatan.trim().toLowerCase() !== "gabungan"
-					) {
-						const targetPem = courseInfo.peminatan.trim().toLowerCase();
-						cohortList = cohortList.filter(
-							(s) =>
-								(s as any).subProgram &&
-								(s as any).subProgram.trim().toLowerCase() === targetPem,
-						);
-					}
-				}
-			}
+			// 3. AKD-091: peserta kelas hanya dari KRS yang disetujui (langkah 4),
+			//    tidak lagi ditebak dari angkatan/rombel/peminatan.
+			const cohortList: StudentItem[] = [];
 
 			// 4. Get custom enrollments (lintas angkatan/rombel)
 			let customList: any[] = [];
@@ -287,7 +251,9 @@ export default function RekapMataKuliahDetailPage() {
 	const studentRecaps = useMemo(() => {
 		if (!course || students.length === 0) return [];
 
-		const totalMeetings = 16;
+		// AKD-106: pembagi mengikuti jumlah pertemuan mata kuliah
+		const totalMeetings =
+			(course as { meetingCount?: number }).meetingCount ?? 16;
 
 		return students.map((student) => {
 			let presentCount = 0;
@@ -441,102 +407,69 @@ export default function RekapMataKuliahDetailPage() {
 	}
 
 	return (
-		<div className="p-6 max-w-7xl mx-auto space-y-6">
-			{/* Header */}
-			<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-				<div className="flex items-center gap-3">
-					<Button
-						variant="outline"
-						size="icon"
-						onClick={() => router.push("/dashboard/mata-kuliah/rekap")}
-						className="h-10 w-10 border-slate-200 text-slate-600 hover:bg-slate-50 shrink-0"
-						title="Kembali ke Daftar Rekap"
-					>
-						<ArrowLeft className="h-5 w-5" />
-					</Button>
-					<div>
-						<div className="flex items-center gap-2 flex-wrap">
-							<h1 className="text-2xl font-bold text-slate-900">
-								{course.name}
-							</h1>
-							<Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 font-mono font-bold">
-								{course.code}
-							</Badge>
-							<Badge
-								variant="secondary"
-								className="bg-slate-100 text-slate-700"
-							>
-								Angkatan {course.cohort}
-							</Badge>
-							<Badge
-								className={
-									course.type === "praktik"
-										? "bg-emerald-50 text-emerald-700 border-emerald-200"
-										: "bg-blue-50 text-blue-700 border-blue-200"
-								}
-							>
-								{course.type.toUpperCase()}
-							</Badge>
-							{course.peminatan && (
-								<Badge
-									variant="outline"
-									className="border-purple-200 bg-purple-50 text-purple-700"
-								>
-									{course.peminatan}
-								</Badge>
-							)}
-						</div>
-						<p className="text-sm text-slate-500 mt-1">
-							Dosen Pengampu:{" "}
-							<span className="font-semibold text-slate-700">
-								{course.dosen.fullName}
-							</span>{" "}
-							• Total Sesi:{" "}
-							<span className="font-semibold text-slate-700">
-								{meetings.length} Pertemuan
-							</span>
-						</p>
-					</div>
+		<div className="mx-auto max-w-7xl space-y-6 sm:p-6">
+			{/* Judul */}
+			<header className="flex items-start gap-3">
+				<Button
+					variant="outline"
+					size="icon"
+					onClick={() => router.push("/dashboard/mata-kuliah/rekap")}
+					className="h-11 w-11 shrink-0 border-slate-200 text-slate-600 hover:bg-slate-50"
+					aria-label="Kembali ke daftar rekap"
+					title="Kembali ke Daftar Rekap"
+				>
+					<ArrowLeft className="h-5 w-5" />
+				</Button>
+				<div className="min-w-0">
+					<h1 className="break-words text-xl font-bold text-slate-900 sm:text-2xl">
+						{course.name}
+					</h1>
+					<p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+						{course.code} · Angkatan {course.cohort} ·{" "}
+						<span className="capitalize">{course.type}</span>
+						{course.peminatan ? ` · ${course.peminatan}` : ""}
+					</p>
+					<p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+						Dosen pengampu:{" "}
+						<span className="font-semibold text-slate-700">
+							{course.dosen.fullName}
+						</span>{" "}
+						· {meetings.length} pertemuan
+					</p>
 				</div>
+			</header>
 
-				<div className="flex items-center gap-2 flex-wrap self-stretch sm:self-auto"></div>
+			{/* Pencarian */}
+			<div className="relative w-full sm:max-w-md">
+				<Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+				<Input
+					placeholder="Cari NIM atau Nama Mahasiswa..."
+					className="h-11 w-full border-slate-200 bg-white pl-9 text-base sm:h-10 sm:text-sm"
+					value={searchQuery}
+					onChange={(e) => setSearchQuery(e.target.value)}
+				/>
 			</div>
-
-			{/* Filter Bar */}
-			<Card className="border-slate-200 shadow-xs bg-white">
-				<CardContent className="p-4">
-					<div className="relative w-full">
-						<Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-						<Input
-							placeholder="Cari NIM atau Nama Mahasiswa..."
-							className="pl-9 bg-white border-slate-200 h-9 text-sm w-full sm:max-w-md"
-							value={searchQuery}
-							onChange={(e) => setSearchQuery(e.target.value)}
-						/>
-					</div>
-				</CardContent>
-			</Card>
 
 			{/* Main Recap Tabs */}
 
 			<Tabs defaultValue="matrix" className="w-full">
 				<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
-					<TabsList className="bg-slate-100 p-1 rounded-xl border border-slate-200">
+					<TabsList className="flex h-auto w-full flex-nowrap justify-start gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-slate-100 p-1 sm:w-auto">
 						<TabsTrigger
 							value="matrix"
-							className="data-[state=active]:bg-white data-[state=active]:shadow-2xs font-semibold text-xs sm:text-sm px-4"
+							className="min-h-11 shrink-0 whitespace-nowrap px-4 text-xs font-semibold data-[state=active]:bg-white sm:text-sm"
 						>
-							Matriks Lengkap (16 Sesi & Nilai)
+							Matriks Sesi & Nilai
 						</TabsTrigger>
 						<TabsTrigger
 							value="transcript"
-							className="data-[state=active]:bg-white data-[state=active]:shadow-2xs font-semibold text-xs sm:text-sm px-4"
+							className="min-h-11 shrink-0 whitespace-nowrap px-4 text-xs font-semibold data-[state=active]:bg-white sm:text-sm"
 						>
 							Transkrip Nilai Akhir
 						</TabsTrigger>
 						<TabsTrigger
 							value="attendance"
-							className="data-[state=active]:bg-white data-[state=active]:shadow-2xs font-semibold text-xs sm:text-sm px-4"
+							className="min-h-11 shrink-0 whitespace-nowrap px-4 text-xs font-semibold data-[state=active]:bg-white sm:text-sm"
 						>
 							Rekap Absensi (H/I/S/A)
 						</TabsTrigger>
@@ -548,7 +481,7 @@ export default function RekapMataKuliahDetailPage() {
 					</div>
 				</div>
 
-				{/* TAB 1: FULL MATRIX (16 MEETINGS + SCORES) */}
+				{/* TAB 1: MATRIKS SEMUA PERTEMUAN + NILAI */}
 				<TabsContent value="matrix" className="space-y-4">
 					<Card className="border-slate-200 shadow-xs overflow-hidden">
 						<CardHeader className="bg-slate-50/70 border-b border-slate-200 p-4">
@@ -567,13 +500,13 @@ export default function RekapMataKuliahDetailPage() {
 								<Table className="w-full border-collapse text-xs">
 									<TableHeader>
 										<TableRow className="bg-slate-100/90 border-b border-slate-200 text-slate-700">
-											<TableHead className="w-12 min-w-[48px] max-w-[48px] text-center font-bold sticky left-0 bg-slate-100 z-20">
+											<TableHead className="hidden sm:table-cell w-12 min-w-[48px] max-w-[48px] text-center font-bold sm:sticky sm:left-0 bg-slate-100 z-20">
 												No
 											</TableHead>
-											<TableHead className="w-24 min-w-[96px] max-w-[96px] font-bold sticky left-[48px] bg-slate-100 z-20">
+											<TableHead className="hidden sm:table-cell w-24 min-w-[96px] max-w-[96px] font-bold sm:sticky sm:left-[48px] bg-slate-100 z-20">
 												NIM
 											</TableHead>
-											<TableHead className="w-52 min-w-[200px] max-w-[220px] font-bold sticky left-[144px] bg-slate-100 z-20 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.12)] border-r border-slate-200">
+											<TableHead className="w-32 min-w-32 max-w-32 sm:w-52 sm:min-w-[200px] sm:max-w-[220px] font-bold sticky left-0 sm:left-[144px] bg-slate-100 z-20 border-r border-slate-300">
 												Nama Mahasiswa
 											</TableHead>
 
@@ -659,14 +592,14 @@ export default function RekapMataKuliahDetailPage() {
 													key={item.student.id}
 													className="hover:bg-blue-50/40 border-b border-slate-200 transition-colors"
 												>
-													<TableCell className="w-12 min-w-[48px] max-w-[48px] text-center font-medium sticky left-0 bg-white z-20">
+													<TableCell className="hidden sm:table-cell w-12 min-w-[48px] max-w-[48px] text-center font-medium sm:sticky sm:left-0 bg-white z-20">
 														{idx + 1}
 													</TableCell>
-													<TableCell className="w-24 min-w-[96px] max-w-[96px] font-mono text-slate-600 font-medium sticky left-[48px] bg-white z-20">
+													<TableCell className="hidden sm:table-cell w-24 min-w-[96px] max-w-[96px] font-mono text-slate-600 font-medium sm:sticky sm:left-[48px] bg-white z-20">
 														{item.student.nim}
 													</TableCell>
 													<TableCell
-														className="w-52 min-w-[200px] max-w-[220px] font-semibold text-slate-800 sticky left-[144px] bg-white z-20 truncate shadow-[3px_0_6px_-2px_rgba(0,0,0,0.12)] border-r border-slate-200"
+														className="w-32 min-w-32 max-w-32 sm:w-52 sm:min-w-[200px] sm:max-w-[220px] font-semibold text-slate-800 sticky left-0 sm:left-[144px] bg-white z-20 truncate border-r border-slate-200"
 														title={item.student.name}
 													>
 														{item.student.name}
@@ -703,9 +636,7 @@ export default function RekapMataKuliahDetailPage() {
 														return (
 															<TableCell
 																key={m.id}
-																className={`text-center p-1 border-l border-slate-100 w-16 min-w-[64px] max-w-[64px] ${
-																	m.meetingNumber === 1 ? "bg-blue-50/20" : ""
-																}`}
+																className="text-center p-1 border-l border-slate-100 w-16 min-w-[64px] max-w-[64px]"
 															>
 																<div className="flex flex-col items-center gap-0.5">
 																	<span
@@ -728,7 +659,7 @@ export default function RekapMataKuliahDetailPage() {
 													})}
 
 													{/* Summary cells */}
-													<TableCell className="text-center font-semibold border-l-2 border-slate-300 bg-slate-50/50">
+													<TableCell className="text-center font-semibold border-l-2 border-slate-300">
 														<span className="text-emerald-700">
 															{item.presentCount}
 														</span>
@@ -739,37 +670,27 @@ export default function RekapMataKuliahDetailPage() {
 															({item.attendanceRate}%)
 														</span>
 													</TableCell>
-													<TableCell className="text-center font-mono font-medium text-slate-700 bg-slate-50/50">
+													<TableCell className="text-center font-mono font-medium text-slate-700">
 														{item.avgTheory}
 													</TableCell>
-													<TableCell className="text-center font-mono font-medium text-slate-700 bg-slate-50/50">
+													<TableCell className="text-center font-mono font-medium text-slate-700">
 														{item.avgPractical}
 													</TableCell>
-													<TableCell className="text-center font-mono font-bold text-slate-900 bg-slate-100/50 text-sm">
+													<TableCell className="text-center font-mono font-bold text-slate-900 text-sm">
 														{item.finalScore}
 													</TableCell>
-													<TableCell className="text-center font-bold bg-slate-100/50">
+													<TableCell className="text-center font-bold">
 														{item.grade !== "-" ? (
-															<Badge
-																className={
-																	item.grade === "A"
-																		? "bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
-																		: item.grade === "B"
-																			? "bg-blue-600 hover:bg-blue-700 text-white font-bold"
-																			: item.grade === "C"
-																				? "bg-amber-500 hover:bg-amber-600 text-white font-bold"
-																				: "bg-rose-600 hover:bg-rose-700 text-white font-bold"
-																}
-															>
+															<span className="font-bold text-slate-900">
 																{item.grade}
-															</Badge>
+															</span>
 														) : (
 															<span className="text-slate-400 font-mono">
 																-
 															</span>
 														)}
 													</TableCell>
-													<TableCell className="text-center bg-slate-50/50">
+													<TableCell className="text-center">
 														<Badge
 															variant="outline"
 															className={
@@ -897,19 +818,9 @@ export default function RekapMataKuliahDetailPage() {
 													</TableCell>
 													<TableCell className="text-center">
 														{item.grade !== "-" ? (
-															<Badge
-																className={
-																	item.grade === "A"
-																		? "bg-emerald-600 text-white font-bold"
-																		: item.grade === "B"
-																			? "bg-blue-600 text-white font-bold"
-																			: item.grade === "C"
-																				? "bg-amber-500 text-white font-bold"
-																				: "bg-rose-600 text-white font-bold"
-																}
-															>
+															<span className="font-bold text-slate-900">
 																{item.grade}
-															</Badge>
+															</span>
 														) : (
 															<span className="text-slate-400 font-mono">
 																-
@@ -960,8 +871,8 @@ export default function RekapMataKuliahDetailPage() {
 										Rekapitulasi Akumulasi Absensi & Disiplin
 									</CardTitle>
 									<CardDescription className="text-xs text-slate-500">
-										Perincian jumlah Hadir (H), Izin (I), Sakit (S), Alpha (A)
-										mahasiswa di 16 sesi perkuliahan
+										Perincian jumlah Hadir (H), Izin (I), Sakit (S), Tanpa
+										Keterangan (A) mahasiswa di 16 sesi perkuliahan
 									</CardDescription>
 								</div>
 							</div>
@@ -988,7 +899,7 @@ export default function RekapMataKuliahDetailPage() {
 												Sakit (S)
 											</TableHead>
 											<TableHead className="text-center font-bold text-rose-700">
-												Alpha (A)
+												Tanpa Keterangan (A)
 											</TableHead>
 											<TableHead className="text-center font-bold text-slate-400">
 												Belum Diisi (-)
@@ -1029,16 +940,16 @@ export default function RekapMataKuliahDetailPage() {
 													<TableCell className="font-bold text-slate-900">
 														{item.student.name}
 													</TableCell>
-													<TableCell className="text-center font-bold text-emerald-700 bg-emerald-50/40">
+													<TableCell className="text-center font-bold text-emerald-700">
 														{item.presentCount}
 													</TableCell>
-													<TableCell className="text-center font-bold text-amber-700 bg-amber-50/40">
+													<TableCell className="text-center font-bold text-amber-700">
 														{item.permitCount}
 													</TableCell>
-													<TableCell className="text-center font-bold text-blue-700 bg-blue-50/40">
+													<TableCell className="text-center font-bold text-blue-700">
 														{item.sickCount}
 													</TableCell>
-													<TableCell className="text-center font-bold text-rose-700 bg-rose-50/40">
+													<TableCell className="text-center font-bold text-rose-700">
 														{item.alphaCount}
 													</TableCell>
 													<TableCell className="text-center font-medium text-slate-400">
