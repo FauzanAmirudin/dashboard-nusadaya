@@ -11,6 +11,7 @@ import {
 	DatabaseBackup,
 	GraduationCap,
 	HeartHandshake,
+	Landmark,
 	LayoutDashboard,
 	LogOut,
 	PhoneCall,
@@ -146,6 +147,12 @@ const SIDEBAR_ITEMS: SidebarItem[] = [
 				roles: ["superadmin", "finance"],
 				icon: Wallet,
 			},
+			{
+				label: "Rekening Pembayaran",
+				href: "/dashboard/finance/rekening",
+				roles: ["superadmin", "finance"],
+				icon: Landmark,
+			},
 		],
 	},
 	{
@@ -217,7 +224,7 @@ const SIDEBAR_ITEMS: SidebarItem[] = [
 			{
 				label: "Rekap Presensi Dosen",
 				href: "/dashboard/akademik/absensi-dosen",
-				roles: ["superadmin", "akademik", "finance"],
+				roles: ["superadmin", "akademik"],
 				icon: UserCheck,
 			},
 			{
@@ -567,7 +574,15 @@ function checkItemActive(
 			pathname === "/dashboard/finance" ||
 			(pathname.startsWith("/dashboard/finance/") &&
 				!pathname.startsWith("/dashboard/finance/anggaran-praktik") &&
+				!pathname.startsWith("/dashboard/finance/rekening") &&
 				!pathname.startsWith("/dashboard/finance/proyeksi"))
+		);
+	}
+
+	if (href === "/dashboard/finance/rekening") {
+		return (
+			pathname === "/dashboard/finance/rekening" ||
+			pathname.startsWith("/dashboard/finance/rekening/")
 		);
 	}
 

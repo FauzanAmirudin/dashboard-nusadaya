@@ -1,11 +1,6 @@
 "use client";
 
-import { Loader2, RefreshCw } from "lucide-react";
-import { useState } from "react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { DocumentUpload } from "@/components/ui/DocumentUpload";
-import { API_URL, getToken } from "@/lib/eden";
 import { ChecklistGroup } from "./ChecklistRow";
 
 const BAAK_ITEMS = [
@@ -43,41 +38,11 @@ export function BerkasAkademikBaak({
 	canEdit: boolean;
 	fetchInternshipData: () => Promise<void>;
 }) {
-	const [isSyncing, setIsSyncing] = useState(false);
-
 	const items = BAAK_ITEMS.map((it) => ({
 		...it,
 		done: Boolean(data?.[it.key]),
 	}));
 	const doneCount = items.filter((it) => it.done).length;
-
-	const handleSyncFromAcademic = async () => {
-		setIsSyncing(true);
-		try {
-			const res = await fetch(
-				`${API_URL}/students/${studentId}/academic/sync-to-magang`,
-				{
-					method: "POST",
-					headers: { Authorization: `Bearer ${getToken()}` },
-				},
-			);
-			const json = await res.json();
-			if (json.success) {
-				toast.success(
-					"KHS, KRS & Transkrip berhasil disinkronkan dari BAAK Akademik!",
-				);
-				await fetchInternshipData();
-			} else {
-				toast.error(json.message || "Gagal sinkronisasi data akademik");
-			}
-		} catch (err: unknown) {
-			toast.error(
-				err instanceof Error ? err.message : "Gagal terhubung ke server",
-			);
-		} finally {
-			setIsSyncing(false);
-		}
-	};
 
 	return (
 		<ChecklistGroup
@@ -111,27 +76,6 @@ export function BerkasAkademikBaak({
 							))}
 						</ul>
 					</div>
-
-					{doneCount < items.length && (
-						<Button
-							type="button"
-							onClick={handleSyncFromAcademic}
-							disabled={!canEdit || isSyncing}
-							className="h-10 shrink-0 gap-1.5 bg-[#0517B0] px-4 text-xs font-bold text-white hover:bg-blue-800"
-						>
-							{isSyncing ? (
-								<>
-									<Loader2 className="h-3.5 w-3.5 animate-spin" />
-									Menyinkronkan...
-								</>
-							) : (
-								<>
-									<RefreshCw className="h-3.5 w-3.5" />
-									Sinkronkan dari BAAK
-								</>
-							)}
-						</Button>
-					)}
 				</div>
 
 				<ul className="divide-y divide-slate-100 border-t border-slate-100">

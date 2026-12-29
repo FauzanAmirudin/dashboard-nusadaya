@@ -1,26 +1,19 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import {
-	AlertCircle,
-	Building2,
-	CheckCircle2,
-	Clock,
-	Loader2,
-	Save,
-} from "lucide-react";
-import { useEffect, useState } from "react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { DocumentUpload } from "@/components/ui/DocumentUpload";
 import { Input } from "@/components/ui/input";
-import { API_URL, getToken } from "@/lib/eden";
 import {
-	filterFinanceIntegerString,
-	preventFinanceIntegerKey,
-} from "@/utils/form-validators";
+	type AgencyLedger,
+	agencyLedgerFetch,
+	agencyLedgerKey,
+	useAgencyLedger,
+} from "@/hooks/useAgencyLedger";
+import { openDocumentReview } from "@/utils/document-review";
+import { filterFinanceIntegerString } from "@/utils/form-validators";
 import { formatDate, formatRupiah } from "@/utils/format";
 import {
 	type AgencyPaymentInternshipLike,
@@ -35,47 +28,41 @@ interface AgencyPaymentSectionProps {
 	onUpdate: () => void;
 }
 
-interface TermFormState {
-	paid: boolean;
-	date: string;
-	nominal: string;
-}
+const today = () => new Date().toISOString().split("T")[0];
 
-interface AgencyPaymentFormState {
-	dp: TermFormState;
-	pelunasan: TermFormState;
-}
-
-function toDateInputValue(value: string | Date | null | undefined): string {
-	if (!value) return "";
-	const parsed = value instanceof Date ? value : new Date(value);
-	if (Number.isNaN(parsed.getTime())) return "";
-	return parsed.toISOString().split("T")[0];
-}
-
-function buildFormState(
-	internshipState?: AgencyPaymentInternshipLike | null,
-): AgencyPaymentFormState {
-	return {
-		dp: {
-			paid: Boolean(internshipState?.agenDpPaid),
-			date: toDateInputValue(internshipState?.agenDpDate),
-			nominal:
-				typeof internshipState?.agenDpNominal === "number" &&
-				internshipState.agenDpNominal > 0
-					? String(internshipState.agenDpNominal)
-					: "",
-		},
-		pelunasan: {
-			paid: Boolean(internshipState?.agenPelunasanPaid),
-			date: toDateInputValue(internshipState?.agenPelunasanDate),
-			nominal:
-				typeof internshipState?.agenPelunasanNominal === "number" &&
-				internshipState.agenPelunasanNominal > 0
-					? String(internshipState.agenPelunasanNominal)
-					: "",
-		},
-	};
+/** Kolom rupiah dengan titik ribuan; `value` dan `onChange` memakai angka murni (string). */
+function MoneyInput({
+	id,
+	value,
+	onChange,
+	placeholder = "0",
+}: {
+	id: string;
+	value: string;
+	onChange: (digits: string) => void;
+	placeholder?: string;
+}) {
+	return (
+		<div className="relative">
+			<span className="absolute left-3 top-3 text-xs font-bold text-slate-400 sm:top-2.5">
+				Rp
+			</span>
+			<Input
+				id={id}
+				type="text"
+				inputMode="numeric"
+				autoComplete="off"
+				value={value ? Number(value).toLocaleString("id-ID") : ""}
+				onChange={(e) =>
+					onChange(
+						filterFinanceIntegerString(e.target.value.replace(/\D/g, "")),
+					)
+				}
+				placeholder={placeholder}
+				className="h-11 pl-9 text-sm font-semibold sm:h-9"
+			/>
+		</div>
+	);
 }
 
 export function AgencyPaymentSection({
@@ -86,322 +73,367 @@ export function AgencyPaymentSection({
 	onUpdate,
 }: AgencyPaymentSectionProps) {
 	const queryClient = useQueryClient();
-	const [form, setForm] = useState<AgencyPaymentFormState>(() =>
-		buildFormState(internshipState),
-	);
-	const [savingTerm, setSavingTerm] = useState<"dp" | "pelunasan" | null>(null);
+	const { data: ledger, isError } = useAgencyLedger(studentId);
+	const [totalDraft, setTotalDraft] = useState<string | null>(null);
+	const [formOpen, setFormOpen] = useState(false);
+	const [nominal, setNominal] = useState("");
+	const [paidDate, setPaidDate] = useState(today());
+	const [file, setFile] = useState<File | null>(null);
+	const [fileKey, setFileKey] = useState(0);
+	const [busy, setBusy] = useState(false);
 
-	useEffect(() => {
-		setForm(buildFormState(internshipState));
-	}, [internshipState]);
-
-	const agencyTerms = getAgencyPaymentTermsSummary(
+	const reminders = getAgencyPaymentTermsSummary(
 		internshipState,
 		destinationCountry,
-	);
+	).filter((t) => t.reminderText);
 
-	const handleTogglePaid = (termKey: "dp" | "pelunasan", checked: boolean) => {
-		const today = new Date().toISOString().split("T")[0];
-		setForm((prev) => ({
-			...prev,
-			[termKey]: {
-				...prev[termKey],
-				paid: checked,
-				date: checked && !prev[termKey].date ? today : prev[termKey].date,
-			},
-		}));
-	};
+	const total = ledger?.total ?? 0;
+	const sisa = ledger?.sisa ?? 0;
+	const payments = ledger?.payments ?? [];
+	// Total diisi dulu: kolomnya terbuka otomatis selama masih kosong.
+	const editingTotal = canEdit && (totalDraft !== null || total <= 0);
+	const totalInput = totalDraft ?? (total > 0 ? String(total) : "");
+	const nominalNum = Number(nominal);
+	const canSubmit =
+		total > 0 &&
+		nominalNum > 0 &&
+		nominalNum <= sisa &&
+		Boolean(paidDate) &&
+		Boolean(file);
+	const showForm =
+		canEdit &&
+		!ledger?.lunas &&
+		total > 0 &&
+		(payments.length === 0 || formOpen);
 
-	const handleDateChange = (termKey: "dp" | "pelunasan", date: string) => {
-		setForm((prev) => ({
-			...prev,
-			[termKey]: {
-				...prev[termKey],
-				date,
-			},
-		}));
-	};
-
-	const handleNominalChange = (
-		termKey: "dp" | "pelunasan",
-		rawValue: string,
-	) => {
-		const cleaned = rawValue === "" ? "" : filterFinanceIntegerString(rawValue);
-		setForm((prev) => ({
-			...prev,
-			[termKey]: {
-				...prev[termKey],
-				nominal: cleaned,
-			},
-		}));
-	};
-
-	const handleSaveTerm = async (termKey: "dp" | "pelunasan") => {
-		if (!canEdit) return;
-		const termState = form[termKey];
-		const nominalValue =
-			termState.nominal === "" ? null : Number(termState.nominal);
-		const dateValue = termState.date === "" ? null : termState.date;
-
-		const payload =
-			termKey === "dp"
-				? {
-						agenDpPaid: termState.paid,
-						agenDpDate: dateValue,
-						agenDpNominal: nominalValue,
-					}
-				: {
-						agenPelunasanPaid: termState.paid,
-						agenPelunasanDate: dateValue,
-						agenPelunasanNominal: nominalValue,
-					};
-
-		setSavingTerm(termKey);
+	const run = async (action: () => Promise<AgencyLedger>, success: string) => {
+		setBusy(true);
 		try {
-			const res = await fetch(
-				`${API_URL}/students/${studentId}/finance/agency-payments`,
-				{
-					method: "PATCH",
-					headers: {
-						"Content-Type": "application/json",
-						Authorization: `Bearer ${getToken()}`,
-					},
-					body: JSON.stringify(payload),
-				},
-			);
-			const json = (await res.json()) as {
-				success?: boolean;
-				message?: string;
-			};
-
-			if (!res.ok || !json.success) {
-				toast.error(json.message || "Gagal menyimpan pembayaran agensi");
-				return;
-			}
-
-			toast.success(
-				termKey === "dp"
-					? "Data DP ke agensi berhasil disimpan"
-					: "Data pelunasan agensi berhasil disimpan",
-			);
-
+			const data = await action();
+			queryClient.setQueryData(agencyLedgerKey(studentId), data);
 			await Promise.all([
 				queryClient.invalidateQueries({
 					queryKey: ["student", String(studentId)],
 				}),
 				queryClient.invalidateQueries({ queryKey: ["students-list"] }),
-				queryClient.invalidateQueries({ queryKey: ["finance-projections"] }),
-				queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] }),
 			]);
 			onUpdate();
+			toast.success(success);
+			return true;
 		} catch (error) {
-			console.error("Failed to save agency payment", error);
-			toast.error(
-				"Terjadi kesalahan jaringan saat menyimpan pembayaran agensi",
-			);
+			toast.error((error as Error).message);
+			return false;
 		} finally {
-			setSavingTerm(null);
+			setBusy(false);
 		}
 	};
 
+	const saveTotal = async () => {
+		const ok = await run(
+			() =>
+				agencyLedgerFetch(studentId, "/total", {
+					method: "PUT",
+					json: { total: Number(totalInput) || 0 },
+				}),
+			"Total biaya agensi disimpan",
+		);
+		if (ok) setTotalDraft(null);
+	};
+
+	const addPayment = async () => {
+		if (!file) return;
+		const fd = new FormData();
+		fd.append("nominal", nominal);
+		fd.append("paidDate", paidDate);
+		fd.append("file", file);
+		const ok = await run(
+			() =>
+				agencyLedgerFetch(studentId, "/payments", { method: "POST", body: fd }),
+			"Pembayaran dicatat",
+		);
+		if (ok) {
+			setNominal("");
+			setPaidDate(today());
+			setFile(null);
+			setFileKey((k) => k + 1);
+			setFormOpen(false);
+		}
+	};
+
+	const removePayment = (id: number) => {
+		// shortcut: konfirmasi bawaan browser, ganti AlertDialog bila ingin seragam.
+		if (!window.confirm("Hapus pembayaran ini beserta buktinya?")) return;
+		void run(
+			() =>
+				agencyLedgerFetch(studentId, `/payments/${id}`, { method: "DELETE" }),
+			"Pembayaran dihapus",
+		);
+	};
+
+	if (!ledger) {
+		return isError ? (
+			<section className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-rose-600 sm:p-6">
+				Gagal memuat pembayaran agensi. Muat ulang halaman.
+			</section>
+		) : null;
+	}
+
+	const summary = [
+		{ label: "Total", value: total },
+		{ label: "Terbayar", value: ledger?.terbayar ?? 0 },
+		{ label: "Sisa", value: sisa },
+	];
+
 	return (
-		<section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-			<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-6">
-				<div>
-					<div className="flex items-center gap-2">
-						<Building2 className="w-4 h-4 text-[#0517B0]" />
-						<h3 className="text-sm sm:text-base font-bold text-slate-900">
-							Pembayaran ke Agensi Mitra
-						</h3>
-					</div>
-					<p className="text-xs text-slate-500 mt-0.5">
-						Pemicu dari Divisi Magang · Dicatat oleh Finance
-					</p>
-				</div>
-				<Badge
-					variant="outline"
-					className="w-fit text-[11px] font-medium text-slate-700 bg-white border-slate-200"
+		<section className="space-y-6 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+			<div className="flex items-baseline justify-between gap-3">
+				<h3 className="text-base font-bold text-slate-900 sm:text-lg">
+					Pembayaran ke Agensi Mitra
+				</h3>
+				<span
+					className={`shrink-0 text-sm font-semibold ${ledger?.lunas ? "text-emerald-700" : "text-slate-500"}`}
 				>
-					Dicatat oleh Finance
-				</Badge>
+					{ledger?.lunas ? "Lunas" : "Belum lunas"}
+				</span>
 			</div>
 
-			<div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 sm:p-6">
-				{agencyTerms.map((term) => {
-					const termState = form[term.key];
-					const docKey = term.key === "dp" ? "agen_dp" : "agen_pelunasan";
-					const isSaving = savingTerm === term.key;
-
-					const statusBadge = term.paid ? (
-						<Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[11px] gap-1">
-							<CheckCircle2 className="w-3 h-3" />
-							Lunas
-						</Badge>
-					) : term.isOverdue ? (
-						<Badge className="bg-amber-100 text-amber-800 border-amber-200 text-[11px] gap-1">
-							<AlertCircle className="w-3 h-3" />
-							Perlu Dibayar
-						</Badge>
-					) : (
-						<Badge
-							variant="outline"
-							className="bg-slate-50 text-slate-600 border-slate-200 text-[11px] gap-1"
+			<div className="space-y-3">
+				{editingTotal ? (
+					<div className="space-y-2">
+						<label
+							htmlFor="agency-total"
+							className="block text-xs text-slate-500"
 						>
-							<Clock className="w-3 h-3" />
-							Menunggu Pemicu
-						</Badge>
-					);
-
-					return (
-						<div
-							key={term.key}
-							className={`rounded-lg border p-4 space-y-3 ${
-								term.paid
-									? "border-emerald-200/80 bg-emerald-50/30"
-									: term.isOverdue
-										? "border-amber-200 bg-amber-50/40"
-										: "border-slate-200 bg-slate-50/40"
-							}`}
-						>
-							<div className="flex items-start justify-between gap-2">
-								<div>
-									<p className="text-sm font-semibold text-slate-900">
-										{term.label}
-									</p>
-									<p className="text-xs text-slate-500">
-										Pemicu: {term.triggerLabel}
-									</p>
-								</div>
-								{statusBadge}
-							</div>
-
-							{term.reminderText && (
-								<p className="text-xs font-medium text-amber-800">
-									{term.reminderText}
-								</p>
-							)}
-
-							{canEdit ? (
-								<div className="space-y-3 pt-2 border-t border-slate-200/70">
-									<div className="flex items-center gap-2.5">
-										<Checkbox
-											id={`chk-agency-${term.key}`}
-											checked={termState.paid}
-											disabled={isSaving}
-											onCheckedChange={(checked) =>
-												handleTogglePaid(term.key, Boolean(checked))
-											}
-											className="size-4.5 data-[state=checked]:bg-emerald-600 data-[state=checked]:border-emerald-600"
-										/>
-										<label
-											htmlFor={`chk-agency-${term.key}`}
-											className="text-xs font-semibold text-slate-800 cursor-pointer"
-										>
-											Tandai sudah dibayar (Lunas)
-										</label>
-									</div>
-
-									<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-										<div className="space-y-1">
-											<label
-												htmlFor={`agency-date-${term.key}`}
-												className="block text-xs font-medium text-slate-600"
-											>
-												Tanggal Bayar
-											</label>
-											<Input
-												id={`agency-date-${term.key}`}
-												type="date"
-												value={termState.date}
-												disabled={isSaving}
-												onChange={(e) =>
-													handleDateChange(term.key, e.target.value)
-												}
-												className="h-9 text-xs bg-white"
-											/>
-										</div>
-										<div className="space-y-1">
-											<label
-												htmlFor={`agency-nominal-${term.key}`}
-												className="block text-xs font-medium text-slate-600"
-											>
-												Nominal (Rp)
-											</label>
-											<Input
-												id={`agency-nominal-${term.key}`}
-												type="number"
-												inputMode="numeric"
-												min={0}
-												step={1}
-												placeholder="0"
-												value={termState.nominal}
-												disabled={isSaving}
-												onKeyDown={(e) => preventFinanceIntegerKey(e)}
-												onChange={(e) =>
-													handleNominalChange(term.key, e.target.value)
-												}
-												className="h-9 text-xs bg-white font-mono"
-											/>
-										</div>
-									</div>
-
-									<div className="flex justify-end">
-										<Button
-											type="button"
-											size="sm"
-											disabled={isSaving}
-											onClick={() => handleSaveTerm(term.key)}
-											className="h-8 text-xs font-semibold bg-[#0517B0] hover:bg-blue-800 text-white gap-1.5"
-										>
-											{isSaving ? (
-												<>
-													<Loader2 className="w-3.5 h-3.5 animate-spin" />
-													Menyimpan...
-												</>
-											) : (
-												<>
-													<Save className="w-3.5 h-3.5" />
-													Simpan
-												</>
-											)}
-										</Button>
-									</div>
-								</div>
-							) : (
-								<div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200/70 text-xs">
-									<div>
-										<span className="text-slate-500 block">Nominal</span>
-										<span className="font-mono font-semibold text-slate-900">
-											{term.nominal !== null
-												? formatRupiah(term.nominal)
-												: "Belum diisi"}
-										</span>
-									</div>
-									<div>
-										<span className="text-slate-500 block">Tanggal Bayar</span>
-										<span className="font-medium text-slate-900">
-											{term.paidDate ? formatDate(term.paidDate) : "-"}
-										</span>
-									</div>
-								</div>
-							)}
-
-							<div className="pt-2 border-t border-slate-200/70">
-								<p className="text-xs font-medium text-slate-600">
-									Bukti Pembayaran (PDF)
-								</p>
-								<DocumentUpload
-									studentId={studentId}
-									panel="finance"
-									documentKey={docKey}
-									canEdit={canEdit}
-									onUpdate={onUpdate}
+							Total biaya agensi
+						</label>
+						<div className="flex flex-col gap-2 sm:flex-row">
+							<div className="flex-1">
+								<MoneyInput
+									id="agency-total"
+									value={totalInput}
+									onChange={setTotalDraft}
 								/>
 							</div>
+							<Button
+								type="button"
+								onClick={saveTotal}
+								disabled={busy || Number(totalInput) === total}
+								className="h-11 bg-[#0517B0] text-sm font-semibold text-white hover:bg-blue-800 sm:h-9"
+							>
+								Simpan Total
+							</Button>
+							{totalDraft !== null && total > 0 && (
+								<Button
+									type="button"
+									variant="outline"
+									onClick={() => setTotalDraft(null)}
+									className="h-11 border-slate-300 text-sm font-semibold sm:h-9"
+								>
+									Batal
+								</Button>
+							)}
 						</div>
-					);
-				})}
+					</div>
+				) : (
+					<dl className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-4">
+						{summary.map((m) => (
+							<div
+								key={m.label}
+								className="flex items-baseline justify-between sm:block"
+							>
+								<dt className="text-xs text-slate-500">{m.label}</dt>
+								<dd className="font-mono text-sm font-bold text-slate-900 sm:mt-0.5 sm:text-base">
+									{formatRupiah(m.value)}
+								</dd>
+							</div>
+						))}
+					</dl>
+				)}
+				{canEdit && !editingTotal && (
+					<Button
+						type="button"
+						variant="ghost"
+						onClick={() => setTotalDraft(String(total))}
+						className="-ml-3 h-11 text-sm font-semibold text-[#0517B0] sm:h-9"
+					>
+						Ubah total
+					</Button>
+				)}
+				{reminders.map((t) => (
+					<p
+						key={t.key}
+						role="status"
+						className="text-xs font-medium text-amber-800"
+					>
+						{t.reminderText}
+					</p>
+				))}
 			</div>
+
+			{payments.length > 0 && (
+				<div>
+					<h4 className="mb-1 text-sm font-bold text-slate-800">Riwayat</h4>
+					<ul className="divide-y divide-slate-100">
+						{payments.map((p) => (
+							<li
+								key={p.id}
+								className="flex min-h-11 items-center justify-between gap-3 py-2"
+							>
+								<div className="min-w-0">
+									<p className="font-mono text-sm font-bold text-slate-800">
+										{formatRupiah(p.nominal)}
+									</p>
+									<p className="text-xs text-slate-500">
+										{formatDate(p.paidDate)}
+									</p>
+								</div>
+								<div className="flex shrink-0 items-center gap-1">
+									{p.proof && (
+										<Button
+											type="button"
+											variant="ghost"
+											onClick={() =>
+												openDocumentReview(
+													studentId,
+													p.proof?.fileUrl,
+													p.proof?.fileName,
+													p.id,
+												)
+											}
+											className="h-11 text-sm font-semibold text-[#0517B0] sm:h-9"
+										>
+											Lihat bukti
+										</Button>
+									)}
+									{canEdit && (
+										<Button
+											type="button"
+											variant="ghost"
+											aria-label="Hapus pembayaran"
+											disabled={busy}
+											onClick={() => removePayment(p.id)}
+											className="size-11 p-0 text-rose-500 hover:bg-rose-50 hover:text-rose-700 sm:size-9"
+										>
+											<Trash2 className="size-4" />
+										</Button>
+									)}
+								</div>
+							</li>
+						))}
+					</ul>
+				</div>
+			)}
+
+			{canEdit &&
+				!ledger?.lunas &&
+				total > 0 &&
+				payments.length > 0 &&
+				!formOpen && (
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => setFormOpen(true)}
+						className="h-11 w-full gap-1.5 border-slate-300 text-sm font-semibold sm:h-9 sm:w-auto"
+					>
+						<Plus className="h-3.5 w-3.5" />
+						Catat pembayaran
+					</Button>
+				)}
+
+			{showForm && (
+				<div className="space-y-4">
+					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+						<div>
+							<div className="mb-1 flex items-center justify-between gap-2">
+								<label
+									htmlFor="agency-nominal"
+									className="text-xs text-slate-500"
+								>
+									Nominal
+								</label>
+								<button
+									type="button"
+									onClick={() => setNominal(String(sisa))}
+									className="min-h-6 text-xs font-semibold text-[#0517B0] hover:underline"
+								>
+									Bayar sisa
+								</button>
+							</div>
+							<MoneyInput
+								id="agency-nominal"
+								value={nominal}
+								onChange={setNominal}
+							/>
+							{nominalNum > sisa && (
+								<p className="mt-1 text-xs text-rose-600">
+									Melebihi sisa {formatRupiah(sisa)}.
+								</p>
+							)}
+						</div>
+						<div>
+							<label
+								htmlFor="agency-date"
+								className="mb-1 block text-xs text-slate-500"
+							>
+								Tanggal bayar
+							</label>
+							<Input
+								id="agency-date"
+								type="date"
+								value={paidDate}
+								onChange={(e) => setPaidDate(e.target.value)}
+								className="h-11 text-sm sm:h-9"
+							/>
+						</div>
+					</div>
+					<div>
+						<span className="mb-1 block text-xs text-slate-500">
+							Bukti Pembayaran (PDF)
+						</span>
+						<div className="flex items-center gap-3">
+							<input
+								key={fileKey}
+								id="agency-proof"
+								type="file"
+								accept="application/pdf,.pdf"
+								onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+								className="peer sr-only"
+							/>
+							<label
+								htmlFor="agency-proof"
+								className="inline-flex h-11 shrink-0 cursor-pointer items-center rounded-md border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 peer-focus-visible:ring-2 peer-focus-visible:ring-[#0517B0]/40 sm:h-9"
+							>
+								Pilih PDF
+								<span className="sr-only">bukti pembayaran</span>
+							</label>
+							<span className="min-w-0 truncate text-sm text-slate-500">
+								{file ? file.name : "Belum ada berkas"}
+							</span>
+						</div>
+					</div>
+					<div className="flex flex-col gap-2 sm:flex-row">
+						<Button
+							type="button"
+							onClick={addPayment}
+							disabled={!canSubmit || busy}
+							className="h-11 w-full bg-[#0517B0] text-sm font-semibold text-white hover:bg-blue-800 sm:h-9 sm:w-auto"
+						>
+							{busy && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+							Catat Pembayaran
+						</Button>
+						{payments.length > 0 && (
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => setFormOpen(false)}
+								className="h-11 w-full border-slate-300 text-sm font-semibold sm:h-9 sm:w-auto"
+							>
+								Batal
+							</Button>
+						)}
+					</div>
+				</div>
+			)}
 		</section>
 	);
 }

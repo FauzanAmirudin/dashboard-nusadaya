@@ -4,8 +4,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
 	ArrowLeft,
 	CheckCircle,
-	ChevronDown,
-	ChevronUp,
 	Clock,
 	FileText,
 	Lock,
@@ -26,6 +24,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { PanelSkeleton } from "@/components/ui/PanelSkeleton";
+import { StudentHeader } from "./StudentHeader";
 
 const AkademikPanel = dynamic(
 	() =>
@@ -72,7 +71,6 @@ const StatusPanel = dynamic(
 	{ loading: () => <PanelSkeleton title="Status Mahasiswa" /> },
 );
 
-import { AvatarPersonFallback } from "@/components/ui/AvatarPersonFallback";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -84,14 +82,12 @@ import {
 	AlertDialogTitle,
 	AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PanelStatusBadge } from "@/components/ui/PanelStatusBadge";
-import { PeminatanBadge } from "@/components/ui/PeminatanBadge";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
@@ -239,78 +235,6 @@ function normalizeTabId(raw: string | null | undefined): string | null {
 	return lower;
 }
 
-function getStudentStatusBadgeConfig(val: string | null | undefined) {
-	if (!val) {
-		return {
-			label: "Aktif",
-			color: "bg-emerald-50 text-emerald-700 border-emerald-200",
-			dot: "bg-emerald-500",
-		};
-	}
-	const normalized = val.toLowerCase().trim();
-	if (normalized === "aktif") {
-		return {
-			label: "Aktif",
-			color: "bg-emerald-50 text-emerald-700 border-emerald-200",
-			dot: "bg-emerald-500",
-		};
-	}
-	if (normalized === "cuti") {
-		return {
-			label: "Cuti",
-			color: "bg-amber-50 text-amber-700 border-amber-200",
-			dot: "bg-amber-500",
-		};
-	}
-	if (
-		normalized === "dropout" ||
-		normalized === "drop_out" ||
-		normalized === "drop out"
-	) {
-		return {
-			label: "Drop Out",
-			color: "bg-rose-50 text-rose-700 border-rose-200",
-			dot: "bg-rose-500",
-		};
-	}
-	if (
-		normalized === "mengundurkan_diri" ||
-		normalized === "mengundurkan diri"
-	) {
-		return {
-			label: "Mengundurkan Diri",
-			color: "bg-orange-50 text-orange-700 border-orange-200",
-			dot: "bg-orange-500",
-		};
-	}
-	if (normalized === "menunggu_pembayaran") {
-		return {
-			label: "Menunggu Pembayaran",
-			color: "bg-slate-50 text-slate-700 border-slate-200",
-			dot: "bg-slate-500",
-		};
-	}
-	if (normalized === "lulus") {
-		return {
-			label: "Lulus",
-			color: "bg-blue-50 text-blue-700 border-blue-200",
-			dot: "bg-blue-500",
-		};
-	}
-
-	const label = val
-		.replace(/_/g, " ")
-		.split(" ")
-		.map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-		.join(" ");
-
-	return {
-		label,
-		color: "bg-slate-100 text-slate-700 border-slate-200",
-		dot: "bg-slate-500",
-	};
-}
-
 export default function StudentDetailPage() {
 	return (
 		<Suspense
@@ -341,7 +265,6 @@ function StudentDetailContent() {
 	const [isArchiving, setIsArchiving] = useState(false);
 	const [isDeleting, setIsDeleting] = useState(false);
 	const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-	const [showFullBiodata, setShowFullBiodata] = useState(false);
 	const [activeTab, setActiveTab] = useState(requestedTab || "");
 	useKeepScroll(activeTab);
 	const [mounted, setMounted] = useState(false);
@@ -493,21 +416,16 @@ function StudentDetailContent() {
 		if (!data) return;
 		setIsApprovingDirector(true);
 		try {
-			const newVal = !data.decision?.isApprovedByDirector;
 			const res = await api.students[params.id as string]["final-decision"][
 				"director-approval"
 			].patch({
-				isApproved: newVal,
+				isApproved: true,
 				departureDate: departureDate || undefined,
 				notes: directorNotes || undefined,
 			});
 
 			if (res.data?.success) {
-				toast.success(
-					newVal
-						? "Keputusan berhasil disetujui oleh Direktur"
-						: "Persetujuan Direktur berhasil dicabut",
-				);
+				toast.success("Jadwal keberangkatan berhasil disimpan");
 				refetchStudent();
 			} else {
 				toast.error(
@@ -541,85 +459,6 @@ function StudentDetailContent() {
 	const sColor = s.overallStatus
 		? STATUS_COLORS[s.overallStatus as keyof typeof STATUS_COLORS]
 		: STATUS_COLORS.PERLU_PERHATIAN;
-
-	const getCountryFlag = (subProgram?: string | null, dest?: string | null) => {
-		const text = `${subProgram || ""} ${dest || ""}`.toLowerCase();
-		if (text.includes("malaysia") || text.includes("my")) {
-			return "https://flagcdn.com/w20/my.png";
-		}
-		if (text.includes("taiwan") || text.includes("tw")) {
-			return "https://flagcdn.com/w20/tw.png";
-		}
-		if (
-			text.includes("timur tengah") ||
-			text.includes("saudi") ||
-			text.includes("arab") ||
-			text.includes("barista")
-		) {
-			return "https://flagcdn.com/w20/sa.png";
-		}
-		if (
-			text.includes("jepang") ||
-			text.includes("japan") ||
-			text.includes("jp")
-		) {
-			return "https://flagcdn.com/w20/jp.png";
-		}
-		if (text.includes("korea") || text.includes("kr")) {
-			return "https://flagcdn.com/w20/kr.png";
-		}
-		if (
-			text.includes("jerman") ||
-			text.includes("germany") ||
-			text.includes("de")
-		) {
-			return "https://flagcdn.com/w20/de.png";
-		}
-		if (
-			text.includes("singapura") ||
-			text.includes("singapore") ||
-			text.includes("sg")
-		) {
-			return "https://flagcdn.com/w20/sg.png";
-		}
-		if (
-			text.includes("australia") ||
-			text.includes("aussie") ||
-			text.includes("au")
-		) {
-			return "https://flagcdn.com/w20/au.png";
-		}
-		if (
-			text.includes("thailand") ||
-			text.includes("thai") ||
-			text.includes("th")
-		) {
-			return "https://flagcdn.com/w20/th.png";
-		}
-		if (
-			text.includes("indonesia") ||
-			text.includes("reguler") ||
-			text.includes("domestik") ||
-			text.includes("id")
-		) {
-			return "https://flagcdn.com/w20/id.png";
-		}
-		return null;
-	};
-
-	const formatAddress = (s: any) => {
-		const parts = [];
-		if (s.addressStreet) parts.push(s.addressStreet);
-		if (s.addressRt || s.addressRw) {
-			parts.push(`RT ${s.addressRt || "-"}/RW ${s.addressRw || "-"}`);
-		}
-		if (s.addressNo) parts.push(`No. ${s.addressNo}`);
-		if (s.addressVillage) parts.push(s.addressVillage);
-		if (s.addressDistrict) parts.push(s.addressDistrict);
-		if (s.addressCity) parts.push(s.addressCity);
-		if (s.addressProvince) parts.push(s.addressProvince);
-		return parts.length > 0 ? parts.join(", ") : "-";
-	};
 
 	const primaryParent =
 		data.parents?.find((p: any) => p.type === "ayah") ||
@@ -679,8 +518,6 @@ function StudentDetailContent() {
 			</div>
 		);
 	};
-
-	const flagUrl = getCountryFlag(s.subProgram, s.destinationCountry);
 
 	return (
 		<div className="pb-20 relative space-y-4">
@@ -760,9 +597,9 @@ function StudentDetailContent() {
 							router.push("/dashboard");
 						}
 					}}
-					className="flex items-center gap-1.5 text-slate-500 hover:text-slate-900 transition-colors text-xs font-semibold cursor-pointer bg-white px-3 py-1.5 rounded-lg border border-slate-200 shadow-2xs"
+					className="flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-600 transition-colors hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40 sm:min-h-9"
 				>
-					<ArrowLeft className="w-3.5 h-3.5" />
+					<ArrowLeft className="size-4" />
 					Kembali ke Dashboard
 				</button>
 
@@ -803,239 +640,38 @@ function StudentDetailContent() {
 				)}
 			</div>
 
-			{/* ─── HEADER MAHASISWA (ringkas: identitas inti, info sekunder di biodata) ─── */}
-			<section className="mb-6 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
-				<div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-					<div className="flex min-w-0 items-start gap-3 sm:gap-4">
-						<Avatar className="w-12 h-12 shrink-0 rounded-full">
-							{s.profilePhotoUrl ? (
-								<img
-									src={
-										s.profilePhotoUrl.startsWith("http")
-											? s.profilePhotoUrl
-											: `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"}${s.profilePhotoUrl}`
-									}
-									alt={s.name}
-									className="w-full h-full object-cover rounded-full"
-								/>
-							) : (
-								<AvatarPersonFallback />
-							)}
-						</Avatar>
-
-						<div className="min-w-0 space-y-1">
-							<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-								<h1 className="text-xl sm:text-2xl font-bold text-slate-900 [overflow-wrap:anywhere]">
-									{s.name}
-								</h1>
-								{s.studentStatus &&
-									(() => {
-										const statusCfg = getStudentStatusBadgeConfig(
-											s.studentStatus,
-										);
-										return (
-											<Badge
-												className={`${statusCfg.color} border text-xs font-semibold px-2.5 py-0.5`}
-											>
-												<span
-													className={`w-1.5 h-1.5 rounded-full ${statusCfg.dot} mr-1.5 inline-block`}
-												/>
-												{statusCfg.label}
-											</Badge>
-										);
-									})()}
-							</div>
-							<p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
-								<span className="font-mono">{s.nim || "Belum ada NIM"}</span>
-								<span aria-hidden="true">·</span>
-								<span>Angkatan {s.cohort || "-"}</span>
-								{(s.subProgram || s.program) && (
-									<>
-										<span aria-hidden="true">·</span>
-										<span className="inline-flex items-center gap-1.5">
-											{flagUrl && (
-												<img
-													src={flagUrl}
-													alt=""
-													className="w-4 h-3 object-cover rounded-xs"
-												/>
-											)}
-											<span className="font-medium text-slate-800">
-												{s.subProgram || s.program}
-											</span>
-											{s.subProgram && s.program && (
-												<span className="text-slate-500">({s.program})</span>
-											)}
-										</span>
-									</>
-								)}
-								{s.destinationCountry && (
-									<>
-										<span aria-hidden="true">·</span>
-										<span>
-											Tujuan{" "}
-											<span className="font-medium text-slate-800">
-												{s.destinationCountry}
-											</span>
-											{s.period && (
-												<span className="text-slate-500"> ({s.period})</span>
-											)}
-										</span>
-									</>
-								)}
-							</p>
-						</div>
-					</div>
-
-					{/* Progress panel lain tetap di header; di tab PMB ringkasan ada di dalam panel */}
-					{mounted && (activeTab || visibleLinks[0]?.id) !== "pmb" && (
-						<div className="shrink-0 w-full lg:w-auto">
-							<StudentProgress
-								studentId={s.id}
-								updateTrigger={updateTrigger}
-								userRole={user?.role}
-								overrideProgress={
-									user?.role === "akademik"
-										? akademikProgress
-										: user?.role === "crm"
-											? crmProgress
-											: null
-								}
-							/>
-						</div>
-					)}
-				</div>
-
-				{/* Biodata lengkap (WA, PA, NIK, alamat, orang tua) */}
-				<div className="mt-4 border-t border-slate-100 pt-2">
-					<button
-						type="button"
-						onClick={() => setShowFullBiodata(!showFullBiodata)}
-						aria-expanded={showFullBiodata}
-						className="inline-flex min-h-11 items-center gap-1.5 rounded-md text-xs font-semibold text-[#0517B0] hover:text-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40"
-					>
-						{showFullBiodata ? "Sembunyikan biodata" : "Lihat biodata lengkap"}
-						{showFullBiodata ? (
-							<ChevronUp className="h-3.5 w-3.5" />
-						) : (
-							<ChevronDown className="h-3.5 w-3.5" />
-						)}
-					</button>
-
-					{showFullBiodata && (
-						<div className="mt-3 grid grid-cols-1 gap-x-6 gap-y-4 rounded-lg bg-slate-50 p-4 text-sm sm:grid-cols-2 md:grid-cols-4">
-							<div>
-								<span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-									WhatsApp
-								</span>
-								{s.phone ? (
-									<a
-										href={`https://wa.me/${s.phone.replace(/[^0-9]/g, "")}`}
-										target="_blank"
-										rel="noreferrer"
-										className="mt-0.5 block font-mono text-sm font-medium text-emerald-700 hover:underline"
-									>
-										{s.phone}
-									</a>
-								) : (
-									<span className="mt-0.5 block text-sm font-medium text-slate-900">
-										-
-									</span>
-								)}
-							</div>
-							<div>
-								<span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-									NIK / NISN
-								</span>
-								<span className="mt-0.5 block text-sm font-medium text-slate-900">
-									{s.nik || "-"} / {s.nisn || "-"}
-								</span>
-							</div>
-							<div>
-								<span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-									Tempat, Tanggal Lahir
-								</span>
-								<span className="mt-0.5 block text-sm font-medium text-slate-900">
-									{s.birthPlace || "-"},{" "}
-									{s.birthDate
-										? new Date(s.birthDate).toLocaleDateString("id-ID")
-										: "-"}
-								</span>
-							</div>
-							<div>
-								<span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-									Jenis Kelamin
-								</span>
-								<span className="mt-0.5 block text-sm font-medium text-slate-900">
-									{s.gender || "-"}
-								</span>
-							</div>
-							<div>
-								<span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-									Asal Sekolah
-								</span>
-								<span className="mt-0.5 block text-sm font-medium text-slate-900">
-									{s.schoolOrigin || "-"}
-								</span>
-							</div>
-							<div className="sm:col-span-2 md:col-span-4">
-								<span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-									Alamat Lengkap
-								</span>
-								<span className="mt-0.5 block text-sm font-medium text-slate-900">
-									{formatAddress(s)}
-								</span>
-							</div>
-							<div>
-								<span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-									Nama Orang Tua / Wali
-								</span>
-								<span className="mt-0.5 block text-sm font-medium text-slate-900">
-									{primaryParent?.name || "-"}
-								</span>
-							</div>
-							<div>
-								<span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-									Pekerjaan / Penghasilan
-								</span>
-								<span className="mt-0.5 block text-sm font-medium text-slate-900">
-									{primaryParent?.job || "-"} / {primaryParent?.income || "-"}
-								</span>
-							</div>
-							<div>
-								<span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-									No. HP Orang Tua
-								</span>
-								<span className="mt-0.5 block font-mono text-sm font-medium text-slate-900">
-									{primaryParent?.phone || "-"}
-								</span>
-							</div>
-							<div className="sm:col-span-2 md:col-span-4 border-t border-slate-200/60 pt-3">
-								<span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-									Dosen Pembimbing Akademik (PA)
-								</span>
-								<span className="mt-0.5 block text-sm font-medium text-slate-900">
-									{s.pa?.fullName || "Belum Ditentukan"}
-								</span>
-							</div>
-						</div>
-					)}
-				</div>
-			</section>
+			<StudentHeader
+				student={s}
+				primaryParent={primaryParent}
+				progress={
+					/* Ringkasan progres PMB & CRM sudah ada di dalam panelnya */
+					mounted &&
+					!["pmb", "crm"].includes(activeTab || visibleLinks[0]?.id) ? (
+						<StudentProgress
+							studentId={s.id}
+							updateTrigger={updateTrigger}
+							userRole={user?.role}
+							overrideProgress={
+								user?.role === "akademik" ? akademikProgress : null
+							}
+						/>
+					) : null
+				}
+			/>
 
 			{/* ─── DIVISION TABS NAVIGATION (disembunyikan bila hanya 1 tab) ─── */}
 			{visibleLinks.length > 1 && (
-				<div className="flex overflow-x-auto gap-1 bg-slate-100/90 p-1 rounded-xl border border-slate-200/80 hide-scrollbar w-fit max-w-full">
+				<div className="hide-scrollbar flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-slate-100 p-1">
 					{mounted &&
 						visibleLinks.map((link) => (
 							<button
 								type="button"
 								key={link.id}
 								onClick={() => scrollToAnchor(link.id)}
-								className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap transition-all flex items-center gap-1.5 ${
+								className={`min-h-11 whitespace-nowrap rounded-lg border px-4 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40 ${
 									(activeTab || visibleLinks[0]?.id) === link.id
-										? "bg-white text-[#0517B0] shadow-xs font-bold"
-										: "text-slate-600 hover:text-slate-900 hover:bg-white/50"
+										? "border-slate-200 bg-white text-[#0517B0]"
+										: "border-transparent text-slate-600 hover:bg-white hover:text-slate-900"
 								}`}
 							>
 								{link.label}
@@ -1105,6 +741,9 @@ function StudentDetailContent() {
 										onNavigate={(tab) => {
 											setActiveTab(tab);
 										}}
+										canNavigate={(tab) =>
+											visibleLinks.some((l) => l.id === tab)
+										}
 									/>
 								) : currentLink.id === "final-decision" ? (
 									<FinalDecisionPanel
@@ -1219,8 +858,7 @@ function StudentDetailContent() {
 						<div className="bg-amber-50 border border-amber-200 rounded-lg p-5 flex flex-col sm:flex-row justify-between items-center gap-4">
 							<div>
 								<h4 className="text-amber-700 font-bold flex items-center gap-2">
-									{data.student.overallStatus === "AMAN" ||
-									data.decision?.isApprovedByDirector ? (
+									{data.decision?.isApprovedByDirector ? (
 										<CheckCircle className="w-4 h-4 text-emerald-600 inline" />
 									) : (
 										<Lock className="w-4 h-4 text-amber-600 inline" />
@@ -1230,10 +868,9 @@ function StudentDetailContent() {
 								{/* Teks mengikuti status nyata: dulu selalu menulis
 								    "Kandidat berstatus AMAN" walau ACC masih Pending. */}
 								<p className="text-sm text-amber-600/80 mt-1">
-									{data.student.overallStatus === "AMAN" ||
-									data.decision?.isApprovedByDirector
-										? "Kandidat berstatus AMAN. Direktur dapat mengatur tanggal keberangkatan dan catatan untuk SK."
-										: `Kandidat berstatus ${data.student.overallStatus || "BELUM LENGKAP"}. Menunggu ACC divisi sebelum persetujuan Direktur.`}
+									{data.decision?.isApprovedByDirector
+										? "Sudah disetujui. Direktur dapat mengatur tanggal keberangkatan dan catatan untuk SK."
+										: "Belum disetujui. Menunggu ACC divisi dan keputusan evaluator."}
 								</p>
 							</div>
 							<AlertDialog>
@@ -1253,16 +890,14 @@ function StudentDetailContent() {
 													: "default"
 											}
 											className={
-												data.decision?.isApprovedByDirector ||
-												data.student.overallStatus === "AMAN"
+												data.decision?.isApprovedByDirector
 													? "bg-[#0517B0] hover:bg-blue-800 text-white w-full sm:w-auto"
 													: "bg-amber-500 hover:bg-amber-600 text-black font-bold disabled:bg-slate-200 disabled:text-slate-400 w-full sm:w-auto"
 											}
 										>
 											{isApprovingDirector
 												? "Memproses..."
-												: data.decision?.isApprovedByDirector ||
-														data.student.overallStatus === "AMAN"
+												: data.decision?.isApprovedByDirector
 													? "Atur Keberangkatan"
 													: "Berikan Keputusan Final"}
 										</Button>
@@ -1271,44 +906,38 @@ function StudentDetailContent() {
 								<AlertDialogContent>
 									<AlertDialogHeader>
 										<AlertDialogTitle>
-											{data.decision?.isApprovedByDirector ||
-											data.student.overallStatus === "AMAN"
+											{data.decision?.isApprovedByDirector
 												? "Atur Keberangkatan & SK"
 												: "Konfirmasi Persetujuan Direktur"}
 										</AlertDialogTitle>
 										<AlertDialogDescription>
-											{data.decision?.isApprovedByDirector ||
-											data.student.overallStatus === "AMAN"
+											{data.decision?.isApprovedByDirector
 												? "Lengkapi tanggal rencana keberangkatan dan catatan tambahan untuk dicetak pada SK."
 												: "Apakah Anda yakin memberikan status LAYAK BERANGKAT dan menyetujui keberangkatan kandidat ini?"}
 										</AlertDialogDescription>
 									</AlertDialogHeader>
-									{!data.decision?.isApprovedByDirector && (
-										<div className="grid gap-4 py-4">
-											<div className="grid gap-2">
-												<Label htmlFor="departure">
-													Tanggal Keberangkatan (Opsional)
-												</Label>
-												<Input
-													id="departure"
-													type="date"
-													value={departureDate}
-													onChange={(e) => setDepartureDate(e.target.value)}
-												/>
-											</div>
-											<div className="grid gap-2">
-												<Label htmlFor="notes">
-													Catatan Tambahan (Opsional)
-												</Label>
-												<Textarea
-													id="notes"
-													placeholder="Catatan dari Direktur..."
-													value={directorNotes}
-													onChange={(e) => setDirectorNotes(e.target.value)}
-												/>
-											</div>
+									<div className="grid gap-4 py-4">
+										<div className="grid gap-2">
+											<Label htmlFor="departure">
+												Tanggal Keberangkatan (Opsional)
+											</Label>
+											<Input
+												id="departure"
+												type="date"
+												value={departureDate}
+												onChange={(e) => setDepartureDate(e.target.value)}
+											/>
 										</div>
-									)}
+										<div className="grid gap-2">
+											<Label htmlFor="notes">Catatan Tambahan (Opsional)</Label>
+											<Textarea
+												id="notes"
+												placeholder="Catatan dari Direktur..."
+												value={directorNotes}
+												onChange={(e) => setDirectorNotes(e.target.value)}
+											/>
+										</div>
+									</div>
 									<AlertDialogFooter>
 										<AlertDialogCancel>Batal</AlertDialogCancel>
 										<AlertDialogAction

@@ -360,7 +360,7 @@ export function TagihanPanel() {
 				? [
 						{
 							key: "rumah-juang",
-							label: "Iuran Rumah Juang",
+							label: `Iuran Rumah Juang (periode ke-${data?.rumahJuangPeriode || 1})`,
 							nominal: data?.rumahJuangNominal || 0,
 							done: Boolean(data?.rumahJuangStatus),
 						},

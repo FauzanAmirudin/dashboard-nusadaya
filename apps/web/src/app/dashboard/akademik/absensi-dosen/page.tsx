@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown, Loader2, Search } from "lucide-react";
+import { ChevronDown, Loader2, Search, ShieldAlert } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -30,7 +31,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { API_URL, getToken } from "@/lib/eden";
 import { cn } from "@/lib/utils";
-import { useAuthStore } from "@/store";
+import { hasRole, useAuthStore } from "@/store";
 
 type MeetingDetail = {
 	meetingId: number;
@@ -112,6 +113,7 @@ const MONTHS = [
 
 export default function MonitoringAbsensiDosenPage() {
 	const { user, hasHydrated } = useAuthStore();
+	const canView = hasRole(user, "superadmin", "akademik");
 	const now = new Date();
 
 	const [periodMode, setPeriodMode] = useState<"bulanan" | "semester">(
@@ -194,12 +196,13 @@ export default function MonitoringAbsensiDosenPage() {
 
 	// Initial data loading
 	useEffect(() => {
-		if (hasHydrated && user) {
+		if (hasHydrated && user && canView) {
 			fetchRekap();
 		}
 	}, [
 		hasHydrated,
 		user,
+		canView,
 		periodMode,
 		selectedMonth,
 		selectedYear,
@@ -259,6 +262,26 @@ export default function MonitoringAbsensiDosenPage() {
 
 	const fieldLabel = "text-xs font-medium text-slate-600";
 	const fieldTrigger = "h-11 w-full bg-white text-sm sm:h-9";
+
+	if (!hasHydrated) return null;
+
+	if (!canView) {
+		return (
+			<div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-6">
+				<div className="w-16 h-16 bg-red-50 text-red-600 rounded-full flex items-center justify-center mb-4">
+					<ShieldAlert className="w-8 h-8" />
+				</div>
+				<h2 className="text-xl font-bold text-slate-800 mb-2">Akses Ditolak</h2>
+				<p className="text-sm text-slate-500 max-w-md mb-6">
+					Halaman Rekap Presensi Dosen hanya dapat diakses oleh Akademik dan
+					Superadmin.
+				</p>
+				<Link href="/dashboard">
+					<Button variant="outline">Kembali ke Dashboard</Button>
+				</Link>
+			</div>
+		);
+	}
 
 	return (
 		<div className="space-y-6 pb-12">

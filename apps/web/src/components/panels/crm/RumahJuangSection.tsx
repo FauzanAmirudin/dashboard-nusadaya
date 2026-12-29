@@ -1,11 +1,9 @@
 "use client";
 
-import { Home, Loader2, Lock, Save } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
 	Select,
@@ -14,6 +12,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/eden";
 
 interface RumahJuangSectionProps {
@@ -23,31 +22,41 @@ interface RumahJuangSectionProps {
 	canEdit: boolean;
 }
 
+const TAHAP = [
+	{ value: "didata", label: "Didata" },
+	{ value: "dicari", label: "Mencari tempat" },
+	{ value: "dimasukkan", label: "Dimasukkan (loading)" },
+	{ value: "dipantau", label: "Dipantau (monitoring)" },
+] as const;
+
 /**
- * Fasilitas Rumah Juang dikelola CRM setelah pembayaran awal (DP)
- * diverifikasi Finance. Data disimpan di pmb_data.rumah_juang dan
- * tetap dibaca Finance untuk penagihan.
+ * Pilihan ikut Rumah Juang ditentukan mahasiswa di form PMB (hanya dibaca di
+ * sini). CRM mengatur penempatan: tahap, tempat, dan catatan pantau.
  */
 export function RumahJuangSection({
 	studentId,
 	studentStatus,
 	canEdit,
 }: RumahJuangSectionProps) {
-	const [savedValue, setSavedValue] = useState(false);
-	const [rumahJuang, setRumahJuang] = useState(false);
+	const [peserta, setPeserta] = useState(false);
+	const [tahap, setTahap] = useState("didata");
+	const [tempat, setTempat] = useState("");
+	const [catatan, setCatatan] = useState("");
 	const [isSaving, setIsSaving] = useState(false);
 
 	const isLocked = studentStatus === "menunggu_pembayaran";
-	const editable = canEdit && !isLocked;
+	const editable = canEdit && !isLocked && peserta;
 
 	const load = useCallback(async () => {
 		try {
 			const res: any = await api.students[studentId.toString()].pmb.get();
-			const value = Boolean(res?.data?.data?.rumahJuang);
-			setSavedValue(value);
-			setRumahJuang(value);
+			const d = res?.data?.data;
+			setPeserta(Boolean(d?.rumahJuang));
+			setTahap(d?.rumahJuangTahap || "didata");
+			setTempat(d?.rumahJuangTempat || "");
+			setCatatan(d?.rumahJuangCatatan || "");
 		} catch {
-			// biarkan nilai default (Tidak Aktif)
+			// biarkan nilai bawaan
 		}
 	}, [studentId]);
 
@@ -59,96 +68,101 @@ export function RumahJuangSection({
 		if (!editable) return;
 		setIsSaving(true);
 		try {
-			const res: any = await api.students[studentId.toString()].pmb[
+			const res: any = await api.students[studentId.toString()][
 				"rumah-juang"
-			].patch({ rumahJuang });
+			].penempatan.patch({
+				tahap: tahap as (typeof TAHAP)[number]["value"],
+				tempat: tempat.trim(),
+				catatan: catatan.trim(),
+			});
 			if (res.error) {
 				toast.error(
-					res.error?.value?.message || "Gagal memperbarui status Rumah Juang",
+					res.error?.value?.message || "Gagal menyimpan penempatan Rumah Juang",
 				);
 				return;
 			}
-			setSavedValue(rumahJuang);
-			toast.success(
-				rumahJuang
-					? "Fasilitas Rumah Juang: Aktif (Peserta)"
-					: "Fasilitas Rumah Juang: Tidak Aktif",
-			);
+			toast.success("Penempatan Rumah Juang disimpan");
 		} catch {
-			toast.error("Terjadi kesalahan jaringan saat menyimpan Rumah Juang");
+			toast.error("Terjadi kesalahan jaringan saat menyimpan penempatan");
 		} finally {
 			setIsSaving(false);
 		}
 	};
 
 	return (
-		<Card className="border border-slate-200 shadow-sm">
-			<CardHeader className="bg-slate-50 border-b border-slate-100 py-3.5 px-4 flex flex-row items-center justify-between gap-3">
-				<CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
-					<Home className="w-4 h-4 text-rose-600" />
-					Fasilitas Rumah Juang
-				</CardTitle>
-				{savedValue ? (
-					<Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-xs font-semibold">
-						Aktif (Peserta)
-					</Badge>
-				) : (
-					<Badge className="bg-slate-100 text-slate-600 border-slate-200 text-xs font-medium">
-						Tidak Aktif
-					</Badge>
-				)}
-			</CardHeader>
-			<CardContent className="p-4 sm:p-5">
-				{isLocked ? (
-					<p className="flex items-start gap-2 text-sm text-slate-600">
-						<Lock className="w-4 h-4 mt-0.5 text-slate-400 shrink-0" />
-						Tersedia setelah pembayaran awal (DP) diverifikasi Finance.
-					</p>
-				) : (
-					<div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-						<div className="flex-1 space-y-1.5">
-							<Label className="text-xs font-semibold text-slate-700">
-								Status Fasilitas Rumah Juang
-							</Label>
-							<Select
-								value={rumahJuang ? "aktif" : "tidak_aktif"}
-								onValueChange={(v) => setRumahJuang(v === "aktif")}
-								disabled={!editable}
-							>
-								<SelectTrigger className="h-10 text-sm bg-white border-slate-200">
-									<SelectValue>
-										{rumahJuang
-											? "Aktif (Peserta Rumah Juang)"
-											: "Tidak Aktif (Bukan Peserta)"}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="aktif">
-										Aktif (Peserta Rumah Juang)
+		<section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-3">
+			<div className="flex items-start justify-between gap-3">
+				<h3 className="text-base font-bold text-slate-900">Rumah Juang</h3>
+				<span
+					className={`shrink-0 text-sm ${peserta ? "font-semibold text-emerald-700" : "text-slate-500"}`}
+				>
+					{peserta ? "Ikut (pilihan di form PMB)" : "Tidak ikut"}
+				</span>
+			</div>
+			{!peserta ? (
+				<p className="text-sm text-slate-600">
+					Mahasiswa tidak memilih Rumah Juang di form PMB.
+				</p>
+			) : isLocked ? (
+				<p className="text-sm text-slate-600">
+					Penempatan tersedia setelah pembayaran awal (DP) diverifikasi Finance.
+				</p>
+			) : (
+				<div className="space-y-3">
+					<div className="space-y-1">
+						<Label className="text-xs text-slate-500">Tahap penempatan</Label>
+						<Select
+							value={tahap}
+							onValueChange={(v) => setTahap(v || "didata")}
+							disabled={!editable}
+						>
+							<SelectTrigger className="h-11 text-sm bg-white border-slate-200">
+								<SelectValue>
+									{TAHAP.find((x) => x.value === tahap)?.label}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								{TAHAP.map((x) => (
+									<SelectItem key={x.value} value={x.value}>
+										{x.label}
 									</SelectItem>
-									<SelectItem value="tidak_aktif">
-										Tidak Aktif (Bukan Peserta)
-									</SelectItem>
-								</SelectContent>
-							</Select>
-						</div>
-						{editable && (
-							<Button
-								onClick={handleSave}
-								disabled={isSaving || rumahJuang === savedValue}
-								className="h-10 bg-[#0517B0] hover:bg-blue-800 text-white text-sm font-semibold gap-1.5"
-							>
-								{isSaving ? (
-									<Loader2 className="w-4 h-4 animate-spin" />
-								) : (
-									<Save className="w-4 h-4" />
-								)}
-								Simpan
-							</Button>
-						)}
+								))}
+							</SelectContent>
+						</Select>
 					</div>
-				)}
-			</CardContent>
-		</Card>
+					<div className="space-y-1">
+						<Label className="text-xs text-slate-500">Tempat</Label>
+						<Input
+							value={tempat}
+							onChange={(e) => setTempat(e.target.value)}
+							maxLength={255}
+							disabled={!editable}
+							placeholder="Nama/lokasi Rumah Juang (internal CRM)"
+							className="h-11 bg-white text-base sm:text-sm"
+						/>
+					</div>
+					<div className="space-y-1">
+						<Label className="text-xs text-slate-500">Catatan pantau</Label>
+						<Textarea
+							value={catatan}
+							onChange={(e) => setCatatan(e.target.value)}
+							maxLength={2000}
+							disabled={!editable}
+							rows={3}
+							className="bg-white text-base sm:text-sm"
+						/>
+					</div>
+					{editable && (
+						<Button
+							onClick={handleSave}
+							disabled={isSaving}
+							className="h-11 w-full bg-[#0517B0] hover:bg-blue-800 text-white text-sm font-semibold sm:w-auto"
+						>
+							{isSaving ? "Menyimpan..." : "Simpan"}
+						</Button>
+					)}
+				</div>
+			)}
+		</section>
 	);
 }

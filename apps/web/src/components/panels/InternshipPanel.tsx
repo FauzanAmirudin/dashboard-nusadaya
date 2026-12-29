@@ -506,7 +506,7 @@ export function InternshipPanel({
 	);
 
 	const tabClass =
-		"min-h-11 h-auto min-w-0 xl:flex-none gap-1.5 whitespace-nowrap rounded-lg border border-transparent px-1.5 sm:px-4 py-2 text-center text-[13px] sm:text-sm font-semibold text-slate-600 hover:bg-white/70 hover:text-slate-900 data-active:border-slate-200 data-active:bg-white data-active:text-[#0517B0] data-active:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40";
+		"min-h-11 h-auto min-w-0 2xl:flex-none gap-1.5 whitespace-nowrap rounded-lg border border-transparent px-1.5 sm:px-4 py-2 text-center text-[13px] sm:text-sm font-semibold text-slate-600 hover:bg-white/70 hover:text-slate-900 data-active:border-slate-200 data-active:bg-white data-active:text-[#0517B0] data-active:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40";
 
 	// Label pendek di bawah lg agar 6 tab muat dalam grid 3 kolom
 	const tabLabel = (short: string, full: string) => (
@@ -673,7 +673,7 @@ export function InternshipPanel({
 				onValueChange={setActiveTab}
 				className="w-full space-y-6"
 			>
-				<TabsList className="grid h-auto w-full grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 xl:inline-flex xl:w-auto">
+				<TabsList className="grid h-auto w-full grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 2xl:inline-flex 2xl:w-auto">
 					<TabsTrigger value="pra-paspor" className={tabClass}>
 						Pra-Paspor
 						{tabBadge(

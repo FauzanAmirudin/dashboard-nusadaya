@@ -1,18 +1,6 @@
 "use client";
 
-import {
-	Building2,
-	Calendar,
-	CheckCircle2,
-	Clock,
-	FileDown,
-	FileText,
-	Image as ImageIcon,
-	Loader2,
-	ShieldCheck,
-	Trash2,
-	Users,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -26,9 +14,7 @@ import {
 	AlertDialogTitle,
 	AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MultiImageUpload } from "@/components/ui/MultiImageUpload";
@@ -38,7 +24,6 @@ import {
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
-	SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/eden";
@@ -67,144 +52,45 @@ export function TabMonitoring({
 	const logs = crmState?.logs || [];
 	const crm = crmState?.crm;
 
-	const handleToggleStatus = async (
-		field: "isMonitoringParent" | "isMonitoringIndustry",
-		value: boolean,
-	) => {
-		if (!canEdit) return;
-		onUpdateField?.(field, value);
-		try {
-			const { error } = await api.students[studentId.toString()].crm.patch({
-				[field]: value,
-			});
-			if (error) throw new Error("Gagal mengubah status monitoring");
-			toast.success(
-				value
-					? "Status monitoring ditandai selesai"
-					: "Status monitoring dibatalkan",
-			);
-			fetchCrmData();
-			onUpdate();
-		} catch (e) {
-			onUpdateField?.(field, !value);
-			toast.error("Terjadi kesalahan saat mengubah status monitoring");
-		}
-	};
-
 	return (
 		<div className="space-y-6">
-			<Tabs defaultValue="orang-tua" className="w-full">
-				<TabsList className="mb-6 grid w-full grid-cols-2 bg-slate-100 p-1 rounded-lg">
-					<TabsTrigger
-						value="orang-tua"
-						className="data-[state=active]:bg-white data-[state=active]:text-slate-800 data-[state=active]:shadow-sm rounded-md py-2 transition-all flex items-center justify-center gap-2 font-bold"
-					>
-						<Users className="w-4 h-4" /> Monitoring Orang Tua
-						{crm?.isMonitoringParent ? (
-							<span className="w-2 h-2 rounded-full bg-emerald-500" />
-						) : (
-							<span className="w-2 h-2 rounded-full bg-slate-300" />
-						)}
-					</TabsTrigger>
-					<TabsTrigger
-						value="industri"
-						className="data-[state=active]:bg-white data-[state=active]:text-slate-800 data-[state=active]:shadow-sm rounded-md py-2 transition-all flex items-center justify-center gap-2 font-bold"
-					>
-						<Building2 className="w-4 h-4" /> Monitoring Industri
-						{crm?.isMonitoringIndustry ? (
-							<span className="w-2 h-2 rounded-full bg-emerald-500" />
-						) : (
-							<span className="w-2 h-2 rounded-full bg-slate-300" />
-						)}
-					</TabsTrigger>
+			<Tabs defaultValue="orang-tua" className="w-full space-y-6">
+				<TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 sm:inline-flex sm:w-auto">
+					{[
+						{
+							value: "orang-tua",
+							label: "Orang Tua",
+							done: crm?.isMonitoringParent,
+						},
+						{
+							value: "industri",
+							label: "Industri",
+							done: crm?.isMonitoringIndustry,
+						},
+					].map((t) => (
+						<TabsTrigger
+							key={t.value}
+							value={t.value}
+							className="min-h-11 h-auto gap-2 rounded-lg border border-transparent px-5 py-2 text-[15px] font-semibold text-slate-600 hover:bg-white data-active:border-slate-200 data-active:bg-white data-active:text-[#0517B0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40"
+						>
+							{t.label}
+							<span
+								aria-hidden="true"
+								className={`size-2 rounded-full ${t.done ? "bg-emerald-500" : "bg-slate-300"}`}
+							/>
+							<span className="sr-only">
+								{t.done ? "(selesai)" : "(belum selesai)"}
+							</span>
+						</TabsTrigger>
+					))}
 				</TabsList>
 
-				<TabsContent value="orang-tua" className="space-y-6">
-					{/* Status Checklist Banner Orang Tua */}
-					<Card className="border border-slate-200 shadow-2xs bg-white overflow-hidden">
-						<CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-							<div className="flex items-center gap-3">
-								<div
-									className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-										crm?.isMonitoringParent
-											? "bg-emerald-100 text-emerald-700"
-											: "bg-amber-100 text-amber-700"
-									}`}
-								>
-									{crm?.isMonitoringParent ? (
-										<CheckCircle2 className="w-5 h-5" />
-									) : (
-										<Clock className="w-5 h-5" />
-									)}
-								</div>
-								<div>
-									<div className="flex items-center gap-2">
-										<h4 className="font-bold text-slate-800 text-sm">
-											Indikator: Monitoring Orang Tua
-										</h4>
-										{crm?.isMonitoringParent ? (
-											<Badge className="bg-emerald-100 text-emerald-800 border-0 text-xs font-semibold">
-												Selesai (Terpenuhi)
-											</Badge>
-										) : (
-											<Badge
-												variant="outline"
-												className="text-amber-700 bg-amber-50 border-amber-200 text-xs font-medium"
-											>
-												Belum Terpenuhi
-											</Badge>
-										)}
-									</div>
-									<p className="text-xs text-slate-500 mt-0.5">
-										{crm?.isMonitoringParent
-											? "Monitoring orang tua telah selesai dan tercatat di sistem."
-											: "Catat komunikasi / masalah orang tua atau tandai selesai."}
-									</p>
-								</div>
-							</div>
-
-							<div className="flex items-center gap-2">
-								<Button
-									type="button"
-									size="sm"
-									variant="outline"
-									onClick={() =>
-										window.open(
-											`/dashboard/students/${studentId}/crm/rekap-pdf`,
-											"_blank",
-										)
-									}
-									className="border-blue-200 text-[#0517B0] hover:bg-blue-50 text-xs font-semibold gap-1.5 h-8 shadow-2xs cursor-pointer"
-									title="Eksport Rekapitulasi Mahasiswa untuk Orang Tua (PDF)"
-								>
-									<FileDown className="w-3.5 h-3.5" />
-									<span>Eksport Rekap</span>
-								</Button>
-
-								{canEdit && (
-									<Button
-										size="sm"
-										variant={crm?.isMonitoringParent ? "outline" : "default"}
-										onClick={() =>
-											handleToggleStatus(
-												"isMonitoringParent",
-												!crm?.isMonitoringParent,
-											)
-										}
-										className={
-											crm?.isMonitoringParent
-												? "border-slate-300 text-slate-700 hover:bg-slate-50 text-xs h-8"
-												: "bg-[#0517B0] hover:bg-blue-800 text-white text-xs font-bold h-8"
-										}
-									>
-										{crm?.isMonitoringParent
-											? "Batalkan Status Selesai"
-											: "Tandai Monitoring Selesai"}
-									</Button>
-								)}
-							</div>
-						</CardContent>
-					</Card>
+				<TabsContent value="orang-tua" className="space-y-4">
+					<MonitoringStatus
+						label="Monitoring Orang Tua"
+						done={Boolean(crm?.isMonitoringParent)}
+						hint="Selesai otomatis setelah ada catatan komunikasi atau masalah orang tua."
+					/>
 
 					<MonitoringForm
 						title="Catatan Orang Tua"
@@ -227,73 +113,12 @@ export function TabMonitoring({
 					/>
 				</TabsContent>
 
-				<TabsContent value="industri" className="space-y-6">
-					{/* Status Checklist Banner Industri */}
-					<Card className="border border-slate-200 shadow-2xs bg-white overflow-hidden">
-						<CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-							<div className="flex items-center gap-3">
-								<div
-									className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-										crm?.isMonitoringIndustry
-											? "bg-emerald-100 text-emerald-700"
-											: "bg-amber-100 text-amber-700"
-									}`}
-								>
-									{crm?.isMonitoringIndustry ? (
-										<CheckCircle2 className="w-5 h-5" />
-									) : (
-										<Clock className="w-5 h-5" />
-									)}
-								</div>
-								<div>
-									<div className="flex items-center gap-2">
-										<h4 className="font-bold text-slate-800 text-sm">
-											Indikator: Monitoring Industri
-										</h4>
-										{crm?.isMonitoringIndustry ? (
-											<Badge className="bg-emerald-100 text-emerald-800 border-0 text-xs font-semibold">
-												Selesai (Terpenuhi)
-											</Badge>
-										) : (
-											<Badge
-												variant="outline"
-												className="text-amber-700 bg-amber-50 border-amber-200 text-xs font-medium"
-											>
-												Belum Terpenuhi
-											</Badge>
-										)}
-									</div>
-									<p className="text-xs text-slate-500 mt-0.5">
-										{crm?.isMonitoringIndustry
-											? "Monitoring industri telah selesai dan tercatat di sistem."
-											: "Catat komunikasi / kunjungan industri atau tandai selesai."}
-									</p>
-								</div>
-							</div>
-
-							{canEdit && (
-								<Button
-									size="sm"
-									variant={crm?.isMonitoringIndustry ? "outline" : "default"}
-									onClick={() =>
-										handleToggleStatus(
-											"isMonitoringIndustry",
-											!crm?.isMonitoringIndustry,
-										)
-									}
-									className={
-										crm?.isMonitoringIndustry
-											? "border-slate-300 text-slate-700 hover:bg-slate-50 text-xs"
-											: "bg-[#0517B0] hover:bg-blue-800 text-white text-xs font-bold"
-									}
-								>
-									{crm?.isMonitoringIndustry
-										? "Batalkan Status Selesai"
-										: "Tandai Monitoring Selesai"}
-								</Button>
-							)}
-						</CardContent>
-					</Card>
+				<TabsContent value="industri" className="space-y-4">
+					<MonitoringStatus
+						label="Monitoring Industri"
+						done={Boolean(crm?.isMonitoringIndustry)}
+						hint="Selesai otomatis setelah ada catatan komunikasi, kunjungan, atau masalah industri."
+					/>
 
 					<MonitoringForm
 						title="Catatan Industri"
@@ -308,10 +133,40 @@ export function TabMonitoring({
 						token={token}
 						onUpdate={onUpdate}
 						onUpdateField={onUpdateField}
-						logs={logs.filter((l: any) => l.logType === "industri_masalah")}
+						logs={logs.filter((l: any) =>
+							String(l.logType).startsWith("industri_"),
+						)}
 					/>
 				</TabsContent>
 			</Tabs>
+		</div>
+	);
+}
+
+function MonitoringStatus({
+	label,
+	done,
+	hint,
+}: {
+	label: string;
+	done: boolean;
+	hint: string;
+}) {
+	return (
+		<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+			<p className="min-w-0 text-sm text-slate-600">
+				<span className="sr-only">{label}: </span>
+				<span
+					className={
+						done
+							? "font-semibold text-emerald-700"
+							: "font-semibold text-amber-700"
+					}
+				>
+					{done ? "Selesai." : "Belum selesai."}
+				</span>
+				{done ? "" : ` ${hint}`}
+			</p>
 		</div>
 	);
 }
@@ -414,96 +269,72 @@ function MonitoringForm({
 
 	return (
 		<div className="space-y-6">
-			{/* Formulir Catatan Baru */}
+			{/* Formulir catatan baru */}
 			{canEdit && (
-				<Card className="border border-slate-200 shadow-sm overflow-hidden">
-					<div className="bg-slate-50 border-b border-slate-200 p-4 flex justify-between items-center">
-						<h3 className="font-bold text-slate-800 text-lg flex items-center gap-2">
-							<FileText className="w-5 h-5 text-blue-600" />
-							{title}
-						</h3>
+				<section className="rounded-xl border border-slate-200 bg-white">
+					<div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+						<h3 className="text-base font-bold text-slate-900">{title}</h3>
 						{!isEditing && (
 							<Button
 								variant="outline"
 								onClick={() => setIsEditing(true)}
-								className="bg-white border-blue-200 text-blue-600 hover:bg-blue-50"
+								className="h-11 shrink-0 border-slate-200 text-sm font-semibold text-[#0517B0] hover:text-[#0517B0] sm:h-10"
 							>
-								+ Tambah Catatan Baru
+								Tambah catatan
 							</Button>
 						)}
 					</div>
 
 					{isEditing && (
-						<CardContent className="p-6 space-y-6">
-							<div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-								{/* Judul & Tipe */}
-								<div className="space-y-4">
-									<div className="space-y-2">
-										<Label className="text-slate-600 font-semibold">
-											Tipe Catatan
-										</Label>
-										{typeOptions.length > 1 ? (
-											<Select
-												value={logType}
-												onValueChange={(val) => val && setLogType(val)}
-												disabled={isLoading}
-											>
-												<SelectTrigger className="bg-white">
-													{typeOptions.find((opt) => opt.value === logType)
-														?.label || "Pilih Tipe Catatan"}
-												</SelectTrigger>
-												<SelectContent>
-													{typeOptions.map((opt) => (
-														<SelectItem key={opt.value} value={opt.value}>
-															{opt.label}
-														</SelectItem>
-													))}
-												</SelectContent>
-											</Select>
-										) : (
-											<div className="p-2.5 bg-slate-100 border border-slate-200 rounded-md text-slate-700 font-medium cursor-not-allowed">
-												{typeOptions[0].label}
-											</div>
-										)}
-									</div>
-									<div className="space-y-2">
-										<Label className="text-slate-600 font-semibold">
-											Judul / Topik
-										</Label>
-										<Input
-											placeholder={
-												title.toLowerCase().includes("industri")
-													? "Contoh: Koordinasi dengan pihak industri..."
-													: "Contoh: Diskusi dengan orang tua..."
-											}
-											value={topic}
-											onChange={(e) => setTopic(e.target.value)}
+						<div className="mx-auto max-w-2xl space-y-5 px-4 pb-4 sm:px-6 sm:pb-6">
+							<div className="grid gap-4 md:grid-cols-2 md:gap-5">
+								<div className="space-y-1.5">
+									<Label className="text-sm text-slate-700">Tipe catatan</Label>
+									{typeOptions.length > 1 ? (
+										<Select
+											value={logType}
+											onValueChange={(val) => val && setLogType(val)}
 											disabled={isLoading}
-											className="bg-white"
-										/>
-									</div>
+										>
+											<SelectTrigger className="h-11 bg-white text-sm">
+												{typeOptions.find((opt) => opt.value === logType)
+													?.label || "Pilih Tipe Catatan"}
+											</SelectTrigger>
+											<SelectContent>
+												{typeOptions.map((opt) => (
+													<SelectItem key={opt.value} value={opt.value}>
+														{opt.label}
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
+									) : (
+										<p className="text-sm font-medium text-slate-700">
+											{typeOptions[0].label}
+										</p>
+									)}
 								</div>
-
-								{/* Upload Foto */}
-								<div className="space-y-2">
-									<Label className="text-slate-600 font-semibold flex items-center gap-2">
-										<ImageIcon className="w-4 h-4" />
-										Upload Foto (Opsional)
+								<div className="space-y-1.5">
+									<Label className="text-sm text-slate-700">
+										Judul / topik
 									</Label>
-									<MultiImageUpload
-										studentId={studentId}
-										token={token}
-										API_URL={API_URL}
-										onUpload={setAttachments}
+									<Input
+										placeholder={
+											title.toLowerCase().includes("industri")
+												? "Contoh: Koordinasi dengan pihak industri..."
+												: "Contoh: Diskusi dengan orang tua..."
+										}
+										value={topic}
+										onChange={(e) => setTopic(e.target.value)}
 										disabled={isLoading}
+										className="h-11 bg-white text-base sm:text-sm"
 									/>
 								</div>
 							</div>
 
-							{/* Deskripsi WYSIWYG */}
-							<div className="space-y-2">
-								<Label className="text-slate-600 font-semibold">
-									Deskripsi / Detail Catatan
+							<div className="space-y-1.5">
+								<Label className="text-sm text-slate-700">
+									Deskripsi / detail catatan
 								</Label>
 								<RichTextEditor
 									content={logText}
@@ -512,9 +343,23 @@ function MonitoringForm({
 								/>
 							</div>
 
-							<div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+							<div className="space-y-1.5">
+								<Label className="text-sm text-slate-700">
+									Foto (opsional)
+								</Label>
+								<MultiImageUpload
+									studentId={studentId}
+									token={token}
+									API_URL={API_URL}
+									onUpload={setAttachments}
+									disabled={isLoading}
+									wide
+								/>
+							</div>
+
+							<div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
 								<Button
-									variant="ghost"
+									variant="outline"
 									onClick={() => {
 										setIsEditing(false);
 										setTopic("");
@@ -522,13 +367,14 @@ function MonitoringForm({
 										setAttachments([]);
 									}}
 									disabled={isLoading}
+									className="h-11 border-slate-200 text-sm font-semibold"
 								>
 									Batal
 								</Button>
 								<Button
 									onClick={handleSave}
 									disabled={isLoading}
-									className="bg-blue-600 hover:bg-blue-700 text-white px-8"
+									className="h-11 bg-[#0517B0] hover:bg-blue-800 text-white text-sm font-semibold px-8 max-sm:w-full"
 								>
 									{isLoading ? (
 										<>
@@ -540,27 +386,25 @@ function MonitoringForm({
 									)}
 								</Button>
 							</div>
-						</CardContent>
+						</div>
 					)}
-				</Card>
+				</section>
 			)}
 
-			{/* Daftar Riwayat Catatan */}
-			<div className="space-y-4 mt-8">
-				<h4 className="font-bold text-slate-700 flex items-center gap-2">
-					<Calendar className="w-4 h-4 text-slate-500" />
-					Riwayat {title} ({logs.length})
-				</h4>
+			{/* Riwayat catatan */}
+			<section className="rounded-xl border border-slate-200 bg-white">
+				<div className="p-4 sm:p-6">
+					<h3 className="text-base font-bold text-slate-900">
+						Riwayat ({logs.length})
+					</h3>
+				</div>
 
 				{logs.length === 0 ? (
-					<div className="p-8 text-center border-2 border-dashed border-slate-200 rounded-xl bg-slate-50">
-						<FileText className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-						<p className="text-slate-500 font-medium">
-							Belum ada riwayat catatan
-						</p>
-					</div>
+					<p className="border-t border-slate-200 p-4 text-center text-sm text-slate-500">
+						Belum ada riwayat catatan.
+					</p>
 				) : (
-					<div className="space-y-4">
+					<ul className="divide-y divide-slate-100 border-t border-slate-200">
 						{logs.map((log: any) => {
 							const typeLabel =
 								typeOptions.find((t) => t.value === log.logType)?.label ||
@@ -568,113 +412,100 @@ function MonitoringForm({
 							const isMasalah = log.logType.includes("masalah");
 
 							return (
-								<Card
-									key={log.id}
-									className="border border-slate-200 shadow-sm overflow-hidden"
-								>
-									<div
-										className={`p-4 border-b flex justify-between items-start ${isMasalah ? "bg-red-50 border-red-100" : "bg-slate-50 border-slate-200"}`}
-									>
-										<div>
-											<div className="flex items-center gap-2 mb-1">
+								<li key={log.id} className="space-y-3 p-4 sm:px-6">
+									<div className="flex items-start justify-between gap-3">
+										<div className="min-w-0">
+											<p className="text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">
+												{log.topic}
+											</p>
+											<p className="mt-0.5 text-xs text-slate-500">
 												<span
-													className={`text-xs font-bold px-2 py-0.5 rounded-full ${isMasalah ? "bg-red-100 text-red-700" : "bg-blue-100 text-blue-700"}`}
+													className={
+														isMasalah
+															? "font-semibold text-rose-700"
+															: undefined
+													}
 												>
 													{typeLabel}
-												</span>
-												<span className="text-sm text-slate-500 font-medium">
-													{new Date(log.createdAt).toLocaleString("id-ID", {
-														day: "numeric",
-														month: "long",
-														year: "numeric",
-														hour: "2-digit",
-														minute: "2-digit",
-													})}
-												</span>
-											</div>
-											<h5 className="font-bold text-lg text-slate-800">
-												{log.topic}
-											</h5>
-										</div>
-										<div className="text-right flex flex-col items-end gap-2">
-											<p className="text-sm font-medium text-slate-600">
-												Oleh: {log.author?.fullName || "Sistem"}
+												</span>{" "}
+												·{" "}
+												{new Date(log.createdAt).toLocaleDateString("id-ID", {
+													day: "numeric",
+													month: "long",
+													year: "numeric",
+												})}{" "}
+												· Oleh {log.author?.fullName || "Sistem"}
 											</p>
-											{canEdit && (
-												<AlertDialog>
-													<AlertDialogTrigger
-														className="h-8 px-3 inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-sm font-medium transition-colors text-red-500 hover:text-red-700 hover:bg-red-50 disabled:pointer-events-none disabled:opacity-50"
-														disabled={isLoading}
-													>
-														<Trash2 className="w-4 h-4 mr-1" />
-														Hapus
-													</AlertDialogTrigger>
-													<AlertDialogContent>
-														<AlertDialogHeader>
-															<AlertDialogTitle>
-																Hapus Catatan?
-															</AlertDialogTitle>
-															<AlertDialogDescription>
-																Apakah Anda yakin ingin menghapus catatan "
-																{log.topic}"? Data yang sudah dihapus tidak
-																dapat dikembalikan.
-															</AlertDialogDescription>
-														</AlertDialogHeader>
-														<AlertDialogFooter>
-															<AlertDialogCancel>Batal</AlertDialogCancel>
-															<AlertDialogAction
-																onClick={() => handleDeleteLog(log.id)}
-																className="bg-red-600 hover:bg-red-700 text-white"
-															>
-																Ya, Hapus
-															</AlertDialogAction>
-														</AlertDialogFooter>
-													</AlertDialogContent>
-												</AlertDialog>
-											)}
 										</div>
+										{canEdit && (
+											<AlertDialog>
+												<AlertDialogTrigger
+													className="inline-flex h-11 shrink-0 items-center justify-center rounded-md px-3 text-sm font-medium text-rose-600 sm:h-10 transition-colors hover:bg-rose-50 hover:text-rose-700 disabled:pointer-events-none disabled:opacity-50"
+													disabled={isLoading}
+												>
+													Hapus
+												</AlertDialogTrigger>
+												<AlertDialogContent>
+													<AlertDialogHeader>
+														<AlertDialogTitle>Hapus Catatan?</AlertDialogTitle>
+														<AlertDialogDescription>
+															Apakah Anda yakin ingin menghapus catatan "
+															{log.topic}"? Data yang sudah dihapus tidak dapat
+															dikembalikan.
+														</AlertDialogDescription>
+													</AlertDialogHeader>
+													<AlertDialogFooter>
+														<AlertDialogCancel>Batal</AlertDialogCancel>
+														<AlertDialogAction
+															onClick={() => handleDeleteLog(log.id)}
+															className="bg-rose-600 hover:bg-rose-700 text-white"
+														>
+															Ya, Hapus
+														</AlertDialogAction>
+													</AlertDialogFooter>
+												</AlertDialogContent>
+											</AlertDialog>
+										)}
 									</div>
-									<CardContent className="p-5">
-										{/* Render HTML content safely */}
-										<div
-											className="prose prose-sm max-w-none text-slate-700 mb-6"
-											dangerouslySetInnerHTML={{ __html: log.logText }}
-										/>
 
-										{/* Photos */}
-										{log.attachments &&
-											Array.isArray(log.attachments) &&
-											log.attachments.length > 0 && (
-												<div className="mt-4 pt-4 border-t border-slate-100">
-													<h6 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">
-														Lampiran Foto ({log.attachments.length})
-													</h6>
-													<div className="flex flex-wrap gap-3">
-														{log.attachments.map((photo: any, i: number) => (
-															<a
-																key={i}
-																href={`${API_URL}${photo.url}?token=${token}`}
-																target="_blank"
-																rel="noopener noreferrer"
-																className="block border border-slate-200 rounded-lg overflow-hidden hover:border-blue-400 transition-colors bg-slate-50"
-															>
-																<img
-																	src={`${API_URL}${photo.url}?token=${token}`}
-																	alt={photo.name}
-																	className="h-24 w-24 object-cover"
-																/>
-															</a>
-														))}
-													</div>
+									{/* Render HTML content safely */}
+									<div
+										className="prose prose-sm max-w-none text-slate-700"
+										dangerouslySetInnerHTML={{ __html: log.logText }}
+									/>
+
+									{log.attachments &&
+										Array.isArray(log.attachments) &&
+										log.attachments.length > 0 && (
+											<div>
+												<p className="mb-2 text-xs text-slate-500">
+													Lampiran foto ({log.attachments.length})
+												</p>
+												<div className="flex flex-wrap gap-3">
+													{log.attachments.map((photo: any, i: number) => (
+														<a
+															key={i}
+															href={`${API_URL}${photo.url}?token=${token}`}
+															target="_blank"
+															rel="noopener noreferrer"
+															className="block overflow-hidden rounded-lg border border-slate-200 bg-slate-50 hover:border-[#0517B0]/40 transition-colors"
+														>
+															<img
+																src={`${API_URL}${photo.url}?token=${token}`}
+																alt={photo.name}
+																className="h-24 w-24 object-cover"
+															/>
+														</a>
+													))}
 												</div>
-											)}
-									</CardContent>
-								</Card>
+											</div>
+										)}
+								</li>
 							);
 						})}
-					</div>
+					</ul>
 				)}
-			</div>
+			</section>
 		</div>
 	);
 }

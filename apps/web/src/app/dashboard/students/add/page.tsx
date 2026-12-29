@@ -24,6 +24,7 @@ import {
 import { HealthQuestion } from "@/components/common/HealthQuestion";
 import { OptionalSection } from "@/components/common/OptionalSection";
 import { OptionSelect } from "@/components/common/OptionSelect";
+import { RumahJuangField } from "@/components/common/RumahJuangField";
 import { YesNoWithDetail } from "@/components/common/YesNoWithDetail";
 import { BiayaPendaftaranDialog } from "@/components/panels/pmb/BiayaPendaftaranDialog";
 import { Button } from "@/components/ui/button";
@@ -171,6 +172,7 @@ export default function AddStudentPage() {
 		roReferral: "",
 		mitraSponsor: "",
 		koordinator: "",
+		rumahJuang: "",
 		referralCategory: "",
 		referralInstitutionName: "",
 		referralContactName: "",
@@ -974,6 +976,7 @@ export default function AddStudentPage() {
 				roReferral: formData.roReferral || undefined,
 				mitraSponsor: formData.mitraSponsor || undefined,
 				koordinator: formData.koordinator || undefined,
+				rumahJuang: formData.rumahJuang === "Ya" ? true : undefined,
 				referralCategory: formData.referralCategory || undefined,
 				referralInstitutionName: formData.referralInstitutionName || undefined,
 				referralContactName: formData.referralContactName || undefined,
@@ -2869,6 +2872,11 @@ export default function AddStudentPage() {
 										className="bg-white"
 									/>
 								</div>
+
+								<RumahJuangField
+									value={formData.rumahJuang}
+									onChange={(v) => updateData("rumahJuang", v)}
+								/>
 
 								<div className="space-y-2 min-w-0">
 									<Label>Siapa yang Merekomendasikan?</Label>

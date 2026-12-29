@@ -43,13 +43,21 @@ export function statusOf(
 	return { label, kategori: statusKategori("kesiapan", key) };
 }
 
-export const OVERALL_TEXT: Record<
-	string,
-	{ label: string; kategori: Kategori }
-> = {
-	AMAN: { label: "Aman & siap", kategori: "menunggu" },
-	TIDAK_AMAN: { label: "Perlu perbaikan", kategori: "bermasalah" },
-};
+/** Status kesiapan dari GET /mahasiswa/progress. `overallStatus` di DB tidak pernah diperbarui. */
+export function kesiapanOf(
+	progress: Record<string, any> | null,
+): { label: string; kategori: Kategori } | null {
+	if (!progress) return null;
+	if (progress.finalDecision?.isApprovedByDirector)
+		return { label: "Siap berangkat", kategori: "selesai" };
+	// Dosen & PA berada di bawah Akademik: hanya 5 divisi yang memberi ACC.
+	const selesai = ["pmb", "crm", "finance", "academic", "internship"].every(
+		(k) => progress[k]?.isAcc,
+	);
+	return selesai
+		? { label: "Semua divisi selesai", kategori: "menunggu" }
+		: { label: "Dalam proses", kategori: "perlu" };
+}
 
 /**
  * Urutan divisi mengikuti alur yang sudah ada (AGENTS.md §2):
@@ -76,7 +84,7 @@ export function getPanelProgressInfo(key: string, data: any) {
 		case "crm":
 			return {
 				percent: data.progressPercent ?? 0,
-				label: `${data.completedItems ?? 0}/8 kriteria · hadir ODS ${data.practiceAttendancePercent ?? 0}%`,
+				label: `${data.completedItems ?? 0}/${data.totalItems ?? 0} kriteria · hadir ODS ${data.practiceAttendancePercent ?? 0}%`,
 			};
 		case "finance": {
 			const isTalangan = data.metodePembayaran === "dana_talangan";
@@ -104,7 +112,7 @@ export function getPanelProgressInfo(key: string, data: any) {
 		case "internship":
 			return {
 				percent: data.mainPercent ?? 0,
-				label: `Pra-paspor ${data.praPasporCompleted ?? 0}/11 · tahapan ${data.mainCompleted ?? 0}/12`,
+				label: `Pra-paspor ${data.praPasporCompleted ?? 0}/${data.praPasporTotal ?? 0} · tahapan ${data.mainCompleted ?? 0}/${data.mainTotal ?? 0}`,
 			};
 		default:
 			return { percent: 0, label: "-" };

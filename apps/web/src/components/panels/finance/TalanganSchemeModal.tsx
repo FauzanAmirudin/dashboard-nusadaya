@@ -1,21 +1,8 @@
 "use client";
 
-import {
-	AlertCircle,
-	Banknote,
-	Building,
-	CheckCircle2,
-	Coins,
-	FileText,
-	Info,
-	Layers,
-	Loader2,
-	Plane,
-	Save,
-} from "lucide-react";
+import { Banknote, Loader2 } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -199,11 +186,20 @@ export function TalanganSchemeModal({
 		}
 	};
 
+	const tipeOptions = [
+		{ value: "1_tahap", label: "1 Tahap (Keberangkatan)" },
+		{ value: "2_tahap", label: "2 Tahap (Bertahap)" },
+	] as const;
+	const moneyInput =
+		"h-11 pl-10 font-mono text-sm font-semibold tabular-nums sm:h-10";
+	const pctOf = (n: number) =>
+		numTotal > 0 ? `${Math.round((n / numTotal) * 100)}%` : "0%";
+
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="w-[95vw] sm:max-w-3xl lg:max-w-4xl max-h-[92vh] overflow-y-auto p-6 sm:p-7">
-				<DialogHeader className="pb-3 border-b border-slate-100">
-					<DialogTitle className="text-slate-900 text-lg sm:text-xl font-bold">
+			<DialogContent className="w-[95vw] max-h-[92vh] overflow-y-auto p-4 sm:max-w-2xl sm:p-6">
+				<DialogHeader>
+					<DialogTitle className="text-lg font-bold text-slate-900 sm:text-xl">
 						Atur Skema & Pembagian Dana Talangan
 					</DialogTitle>
 					<DialogDescription className="sr-only">
@@ -211,204 +207,160 @@ export function TalanganSchemeModal({
 					</DialogDescription>
 				</DialogHeader>
 
-				<div className="space-y-5 py-3">
+				<div className="space-y-6 py-2">
 					{/* 1. Pilihan Skema Termin (1 Tahap vs 2 Tahap) */}
-					<div className="space-y-2.5">
-						<Label className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-							<Layers className="w-3.5 h-3.5 text-emerald-600" />
+					<fieldset className="space-y-2">
+						<legend className="mb-2 text-sm font-semibold text-slate-900">
 							Pilihan Termin Akad Dana Talangan{" "}
 							<span className="text-rose-500">*</span>
-						</Label>
-
-						<div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-							{/* Card 1 Tahap */}
-							<div
-								onClick={() => handleSelectTipe("1_tahap")}
-								className={`p-4 rounded-xl border-2 cursor-pointer transition-all flex items-center justify-between gap-3 ${
-									tipe === "1_tahap"
-										? "border-emerald-600 bg-emerald-50/50 shadow-xs ring-2 ring-emerald-500/20"
-										: "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60"
-								}`}
-							>
-								<div className="flex items-center gap-3 min-w-0">
-									<div
-										className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-											tipe === "1_tahap"
-												? "bg-emerald-100 text-emerald-800"
-												: "bg-slate-100 text-slate-600"
-										}`}
-									>
-										<Plane className="w-4.5 h-4.5 text-emerald-600" />
-									</div>
-									<div className="min-w-0">
-										<div className="font-bold text-sm text-slate-900 leading-snug">
-											1 Tahap (Keberangkatan)
-										</div>
-									</div>
-								</div>
-								{tipe === "1_tahap" ? (
-									<CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-								) : (
-									<div className="w-5 h-5 rounded-full border border-slate-300 shrink-0" />
-								)}
-							</div>
-
-							{/* Card 2 Tahap */}
-							<div
-								onClick={() => handleSelectTipe("2_tahap")}
-								className={`p-4 rounded-xl border-2 cursor-pointer transition-all flex items-center justify-between gap-3 ${
-									tipe === "2_tahap"
-										? "border-emerald-600 bg-emerald-50/50 shadow-xs ring-2 ring-emerald-500/20"
-										: "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60"
-								}`}
-							>
-								<div className="flex items-center gap-3 min-w-0">
-									<div
-										className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-											tipe === "2_tahap"
-												? "bg-amber-100 text-amber-800"
-												: "bg-slate-100 text-slate-600"
-										}`}
-									>
-										<Coins className="w-4.5 h-4.5 text-amber-600" />
-									</div>
-									<div className="min-w-0">
-										<div className="font-bold text-sm text-slate-900 leading-snug">
-											2 Tahap (Bertahap)
-										</div>
-									</div>
-								</div>
-								{tipe === "2_tahap" ? (
-									<CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-								) : (
-									<div className="w-5 h-5 rounded-full border border-slate-300 shrink-0" />
-								)}
-							</div>
+						</legend>
+						<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+							{tipeOptions.map((opt) => (
+								<label
+									key={opt.value}
+									className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-900 transition-colors hover:border-slate-300 has-checked:border-[#0517B0] has-checked:bg-[#0517B0]/5 has-focus-visible:ring-2 has-focus-visible:ring-[#0517B0]/40"
+								>
+									{opt.label}
+									<input
+										type="radio"
+										name="talangan-tipe"
+										value={opt.value}
+										checked={tipe === opt.value}
+										onChange={() => handleSelectTipe(opt.value)}
+										className="size-4 shrink-0 cursor-pointer accent-[#0517B0]"
+									/>
+								</label>
+							))}
 						</div>
-					</div>
+					</fieldset>
 
 					{/* 2. Total Pengajuan Dana Talangan */}
-					<div className="p-4 sm:p-5 bg-slate-50/80 border border-slate-200/90 rounded-xl space-y-4">
-						<div>
-							<Label className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-1.5">
-								Total Pengajuan Dana Talangan (Rp){" "}
-								<span className="text-rose-500">*</span>
-							</Label>
-							<div className="relative">
-								<span className="absolute left-3 top-2.5 text-xs font-bold text-slate-400">
-									Rp
-								</span>
-								<Input
-									type="text"
-									inputMode="numeric"
-									maxLength={10}
-									onKeyDown={preventNonNumericKey}
-									value={totalPengajuan}
-									onChange={(e) => handleTotalChange(e.target.value)}
-									placeholder="0"
-									className="pl-9 h-10 text-sm font-bold font-mono bg-white"
-								/>
-							</div>
-							<div className="flex items-center justify-between text-xs mt-1.5 px-1">
-								{numTotal > 0 ? (
-									<span className="text-slate-500">
-										Terbilang:{" "}
-										<strong className="text-emerald-800 font-mono">
-											{formatRupiah(numTotal)}
-										</strong>
-									</span>
-								) : (
-									<span className="text-[11px] text-slate-400 italic">
-										Masukkan total nominal pengajuan
-									</span>
-								)}
-								{currentScheme?.totalBiayaPendidikan &&
-								currentScheme.totalBiayaPendidikan > 0 ? (
-									<button
-										type="button"
-										onClick={() =>
-											handleTotalChange(
-												currentScheme.totalBiayaPendidikan!.toString(),
-											)
-										}
-										className="text-[11px] text-blue-600 hover:underline font-medium cursor-pointer"
-									>
-										Set dari Total Biaya (
-										{formatRupiah(currentScheme.totalBiayaPendidikan)})
-									</button>
-								) : null}
-							</div>
-							{isExceedingTotal && (
-								<div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2.5 text-xs text-rose-900 mt-2">
-									<AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-									<div>
-										<span className="font-bold block">
-											Peringatan: Pengajuan Melebihi Total Biaya!
-										</span>
-										<span>
-											Total pengajuan ({formatRupiah(numTotal)}) melebihi Total
-											Biaya Pendidikan dari PMB (
-											{formatRupiah(currentScheme?.totalBiayaPendidikan || 0)})
-											sebesar{" "}
-											<strong>
-												{formatRupiah(
-													numTotal - (currentScheme?.totalBiayaPendidikan || 0),
-												)}
-											</strong>
-											.
-										</span>
-									</div>
-								</div>
-							)}
+					<div className="space-y-1.5">
+						<Label
+							htmlFor="talangan-total"
+							className="text-sm font-semibold text-slate-900"
+						>
+							Total Pengajuan Dana Talangan (Rp){" "}
+							<span className="text-rose-500">*</span>
+						</Label>
+						<div className="relative">
+							<span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
+								Rp
+							</span>
+							<Input
+								id="talangan-total"
+								type="text"
+								inputMode="numeric"
+								maxLength={10}
+								onKeyDown={preventNonNumericKey}
+								value={totalPengajuan}
+								onChange={(e) => handleTotalChange(e.target.value)}
+								placeholder="0"
+								className={moneyInput}
+							/>
 						</div>
+						<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+							{numTotal > 0 ? (
+								<span className="text-slate-500">
+									Terbilang:{" "}
+									<strong className="font-mono text-slate-900">
+										{formatRupiah(numTotal)}
+									</strong>
+								</span>
+							) : (
+								<span className="text-slate-500">
+									Masukkan total nominal pengajuan
+								</span>
+							)}
+							{currentScheme?.totalBiayaPendidikan &&
+							currentScheme.totalBiayaPendidikan > 0 ? (
+								<button
+									type="button"
+									onClick={() =>
+										handleTotalChange(
+											currentScheme.totalBiayaPendidikan!.toString(),
+										)
+									}
+									className="min-h-11 cursor-pointer rounded-md font-semibold text-[#0517B0] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40 sm:min-h-0"
+								>
+									Set dari Total Biaya (
+									{formatRupiah(currentScheme.totalBiayaPendidikan)})
+								</button>
+							) : null}
+						</div>
+						{isExceedingTotal && (
+							<p
+								role="alert"
+								className="rounded-lg bg-rose-50 px-3.5 py-3 text-sm text-rose-900"
+							>
+								<strong className="block font-semibold">
+									Peringatan: Pengajuan Melebihi Total Biaya!
+								</strong>
+								Total pengajuan ({formatRupiah(numTotal)}) melebihi Total Biaya
+								Pendidikan dari PMB (
+								{formatRupiah(currentScheme?.totalBiayaPendidikan || 0)})
+								sebesar{" "}
+								<strong>
+									{formatRupiah(
+										numTotal - (currentScheme?.totalBiayaPendidikan || 0),
+									)}
+								</strong>
+								.
+							</p>
+						)}
+					</div>
 
-						{/* Lembaga & Catatan */}
-						<div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-slate-200/70">
-							<div>
-								<Label className="text-xs font-semibold text-slate-600 flex items-center gap-1.5 mb-1.5">
-									<Building className="w-3.5 h-3.5 text-slate-400" />
-									Lembaga Pembiayaan / Mitra
-								</Label>
-								<Input
-									type="text"
-									value={lembaga}
-									onChange={(e) => setLembaga(e.target.value)}
-									placeholder="Contoh: Bank BTN / Hong Ta"
-									className="h-9 text-xs bg-white"
-								/>
-							</div>
-							<div>
-								<Label className="text-xs font-semibold text-slate-600 flex items-center gap-1.5 mb-1.5">
-									<FileText className="w-3.5 h-3.5 text-slate-400" />
-									Nomor / Catatan Akad
-								</Label>
-								<Input
-									type="text"
-									value={notes}
-									onChange={(e) => setNotes(e.target.value)}
-									placeholder="Contoh: No. Akad TLG-2026-081"
-									className="h-9 text-xs bg-white"
-								/>
-							</div>
+					{/* Lembaga & Catatan */}
+					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+						<div className="space-y-1.5">
+							<Label
+								htmlFor="talangan-lembaga"
+								className="text-sm font-medium text-slate-700"
+							>
+								Lembaga Pembiayaan / Mitra
+							</Label>
+							<Input
+								id="talangan-lembaga"
+								type="text"
+								value={lembaga}
+								onChange={(e) => setLembaga(e.target.value)}
+								placeholder="Contoh: Bank BTN / Hong Ta"
+								className="h-11 text-sm sm:h-10"
+							/>
+						</div>
+						<div className="space-y-1.5">
+							<Label
+								htmlFor="talangan-notes"
+								className="text-sm font-medium text-slate-700"
+							>
+								Nomor / Catatan Akad
+							</Label>
+							<Input
+								id="talangan-notes"
+								type="text"
+								value={notes}
+								onChange={(e) => setNotes(e.target.value)}
+								placeholder="Contoh: No. Akad TLG-2026-081"
+								className="h-11 text-sm sm:h-10"
+							/>
 						</div>
 					</div>
 
 					{/* 3. Pembagian Nominal Per Termin */}
 					{tipe === "2_tahap" ? (
-						<div className="p-4 sm:p-5 bg-amber-50/40 border border-amber-200/80 rounded-xl space-y-4">
-							<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-amber-200/60 pb-2.5">
-								<h5 className="font-bold text-xs text-amber-950 uppercase tracking-wider flex items-center gap-1.5">
-									<Coins className="w-4 h-4 text-amber-600" />
+						<section className="space-y-4 border-t border-slate-100 pt-6">
+							<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+								<h3 className="text-sm font-semibold text-slate-900">
 									Pembagian 2 Tahap
-								</h5>
-								<div className="flex items-center gap-2">
+								</h3>
+								<div className="flex gap-2">
 									<Button
 										type="button"
 										variant="outline"
 										size="sm"
 										onClick={handleBagiRata}
 										disabled={numTotal <= 0}
-										className="h-7 text-[11px] px-2.5 bg-white border-amber-300 text-amber-900 hover:bg-amber-100/70 cursor-pointer shadow-2xs"
+										className="h-11 flex-1 text-xs font-semibold sm:h-8 sm:flex-none"
 									>
 										Bagi 50 : 50
 									</Button>
@@ -418,31 +370,33 @@ export function TalanganSchemeModal({
 										size="sm"
 										onClick={handleIsiSisaKeT2}
 										disabled={numTotal <= 0}
-										className="h-7 text-[11px] px-2.5 bg-white border-amber-300 text-amber-900 hover:bg-amber-100/70 cursor-pointer shadow-2xs"
+										className="h-11 flex-1 text-xs font-semibold sm:h-8 sm:flex-none"
 									>
 										Sisa ke Tahap 2
 									</Button>
 								</div>
 							</div>
 
-							<div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+							<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 								{/* Tahap 1 Input */}
-								<div className="bg-white p-3.5 rounded-lg border border-slate-200 space-y-1.5 shadow-2xs">
-									<div className="flex items-center justify-between">
-										<Label className="text-xs font-bold text-amber-800">
+								<div className="space-y-1.5">
+									<div className="flex items-center justify-between gap-2">
+										<Label
+											htmlFor="talangan-t1"
+											className="text-sm font-medium text-slate-700"
+										>
 											Tahap 1 (SPP & Kontrak/Suhan)
 										</Label>
-										<span className="text-[10px] text-slate-400 font-mono">
-											{numTotal > 0
-												? `${Math.round((numT1 / numTotal) * 100)}%`
-												: "0%"}
+										<span className="font-mono text-xs text-slate-500">
+											{pctOf(numT1)}
 										</span>
 									</div>
 									<div className="relative">
-										<span className="absolute left-2.5 top-2 text-xs font-bold text-slate-400">
+										<span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
 											Rp
 										</span>
 										<Input
+											id="talangan-t1"
 											type="text"
 											inputMode="numeric"
 											maxLength={10}
@@ -452,28 +406,30 @@ export function TalanganSchemeModal({
 												setTahap1Nominal(filterNumeric(e.target.value, 10))
 											}
 											placeholder="0"
-											className="pl-8 h-8 text-xs font-mono font-bold"
+											className={moneyInput}
 										/>
 									</div>
 								</div>
 
 								{/* Tahap 2 Input */}
-								<div className="bg-white p-3.5 rounded-lg border border-slate-200 space-y-1.5 shadow-2xs">
-									<div className="flex items-center justify-between">
-										<Label className="text-xs font-bold text-emerald-800">
+								<div className="space-y-1.5">
+									<div className="flex items-center justify-between gap-2">
+										<Label
+											htmlFor="talangan-t2"
+											className="text-sm font-medium text-slate-700"
+										>
 											Tahap 2 (Visa & Keberangkatan)
 										</Label>
-										<span className="text-[10px] text-slate-400 font-mono">
-											{numTotal > 0
-												? `${Math.round((numT2 / numTotal) * 100)}%`
-												: "0%"}
+										<span className="font-mono text-xs text-slate-500">
+											{pctOf(numT2)}
 										</span>
 									</div>
 									<div className="relative">
-										<span className="absolute left-2.5 top-2 text-xs font-bold text-slate-400">
+										<span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
 											Rp
 										</span>
 										<Input
+											id="talangan-t2"
 											type="text"
 											inputMode="numeric"
 											maxLength={10}
@@ -483,98 +439,80 @@ export function TalanganSchemeModal({
 												setTahap2Nominal(filterNumeric(e.target.value, 10))
 											}
 											placeholder="0"
-											className="pl-8 h-8 text-xs font-mono font-bold"
+											className={moneyInput}
 										/>
 									</div>
 								</div>
 							</div>
 
-							{/* Calculation validation banner */}
-							<div className="flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-lg bg-white border border-amber-200 text-xs gap-2">
-								<div className="flex items-center gap-2">
-									{selisih === 0 ? (
-										<CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-									) : (
-										<AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-									)}
-									<span className="text-slate-700">
-										Total Alokasi Tahap 1 + Tahap 2:{" "}
-										<strong className="font-mono text-slate-900">
-											{formatRupiah(sumTahap)}
-										</strong>
-									</span>
-								</div>
+							{/* Calculation validation */}
+							<p
+								aria-live="polite"
+								className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm text-slate-700"
+							>
+								<span>
+									Total Alokasi Tahap 1 + Tahap 2:{" "}
+									<strong className="font-mono text-slate-900">
+										{formatRupiah(sumTahap)}
+									</strong>
+								</span>
 								{selisih === 0 ? (
-									<Badge className="bg-emerald-100 text-emerald-800 border-0 text-[10px] font-bold shrink-0 self-start sm:self-auto">
+									<span className="font-semibold text-emerald-700">
 										Alokasi Pas (100%)
-									</Badge>
+									</span>
 								) : selisih > 0 ? (
-									<Badge className="bg-amber-100 text-amber-800 border-0 text-[10px] font-bold shrink-0 self-start sm:self-auto">
+									<span className="font-semibold text-amber-700">
 										Kurang: {formatRupiah(selisih)}
-									</Badge>
+									</span>
 								) : (
-									<Badge className="bg-rose-100 text-rose-800 border-0 text-[10px] font-bold shrink-0 self-start sm:self-auto">
+									<span className="font-semibold text-rose-700">
 										Lebih: {formatRupiah(Math.abs(selisih))}
-									</Badge>
+									</span>
 								)}
-							</div>
-						</div>
+							</p>
+						</section>
 					) : (
-						<div className="p-4 bg-emerald-50/50 border border-emerald-200/80 rounded-xl space-y-3">
-							<div className="flex items-center gap-2 text-xs font-bold text-emerald-950 uppercase tracking-wider">
-								<Info className="w-4 h-4 text-emerald-600 shrink-0" />
-								<span>Skema 1 Tahap (Pencairan di Keberangkatan)</span>
-							</div>
-
-							<div className="grid grid-cols-2 gap-3 text-xs">
-								<div className="p-2.5 rounded-lg bg-white/90 border border-emerald-100">
-									<span className="text-[10px] text-slate-500 uppercase block font-semibold">
-										Tahap 1 (Interview & SPP)
-									</span>
-									<span className="font-bold text-slate-400 font-mono">
-										Rp 0
-									</span>
+						<section className="space-y-2 border-t border-slate-100 pt-6 text-sm">
+							<h3 className="font-semibold text-slate-900">
+								Skema 1 Tahap (Pencairan di Keberangkatan)
+							</h3>
+							<dl className="space-y-1">
+								<div className="flex justify-between gap-3">
+									<dt className="text-slate-500">Tahap 1 (Interview & SPP)</dt>
+									<dd className="font-mono text-slate-400">Rp 0</dd>
 								</div>
-								<div className="p-2.5 rounded-lg bg-white/90 border border-emerald-100">
-									<span className="text-[10px] text-emerald-700 uppercase block font-semibold">
-										Tahap 2 (Keberangkatan)
-									</span>
-									<span className="font-bold text-emerald-800 font-mono">
+								<div className="flex justify-between gap-3">
+									<dt className="text-slate-700">Tahap 2 (Keberangkatan)</dt>
+									<dd className="font-mono font-semibold text-slate-900">
 										{formatRupiah(numTotal)}
-									</span>
+									</dd>
 								</div>
-							</div>
-						</div>
+							</dl>
+						</section>
 					)}
 				</div>
 
-				<DialogFooter className="mt-5 pt-3.5 border-t border-slate-100 flex items-center justify-end gap-2.5">
+				<DialogFooter className="sticky bottom-0 -mx-4 -mb-4 bg-white px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6">
 					<Button
 						type="button"
 						variant="outline"
-						size="sm"
 						onClick={() => onOpenChange(false)}
 						disabled={isSaving}
-						className="text-xs h-9 px-4 cursor-pointer"
+						className="h-11 cursor-pointer px-4 text-sm font-semibold sm:h-9"
 					>
 						Batal
 					</Button>
 					<Button
 						type="button"
-						size="sm"
 						onClick={handleSave}
 						disabled={
 							isSaving ||
 							isExceedingTotal ||
 							(tipe === "2_tahap" && numTotal > 0 && selisih !== 0)
 						}
-						className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold h-9 px-4 shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+						className="h-11 cursor-pointer rounded-lg bg-[#0517B0] px-4 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50 sm:h-9"
 					>
-						{isSaving ? (
-							<Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-						) : (
-							<Save className="w-3.5 h-3.5 mr-1.5" />
-						)}
+						{isSaving && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
 						{isExceedingTotal
 							? "Pengajuan Melebihi Total Biaya"
 							: tipe === "2_tahap" && numTotal > 0 && selisih !== 0

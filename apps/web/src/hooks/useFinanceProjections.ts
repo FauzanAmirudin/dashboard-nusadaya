@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
 import { API_URL, getToken } from "@/lib/eden";
 
@@ -109,6 +114,8 @@ export function useFinanceProjections(
 			return json.data as FinanceProjectionsData;
 		},
 		enabled,
+		// Angka lama tetap tampil saat filter berganti (tanpa kedip ke nol)
+		placeholderData: keepPreviousData,
 		staleTime: 0,
 		refetchInterval: process.env.NODE_ENV === "development" ? false : 10 * 1000,
 		refetchIntervalInBackground: false,
@@ -154,7 +161,7 @@ export function useUpdateProjectionTargets() {
 			return json;
 		},
 		onSuccess: () => {
-			toast.success("Pagu target proyeksi pendapatan berhasil diperbarui!");
+			toast.success("Target proyeksi pendapatan berhasil diperbarui!");
 			queryClient.invalidateQueries({ queryKey: ["finance-projections"] });
 			queryClient.invalidateQueries({ queryKey: ["students-list"] });
 		},

@@ -16,7 +16,7 @@ function Rows({ rows }: { rows: KehadiranRow[] }) {
 						</p>
 						<p className="text-sm text-slate-500">
 							Hadir {r.attendancePresent ?? 0} dari {r.totalMeetings ?? 0}{" "}
-							pertemuan
+							pertemuan{r.berjalan && " yang sudah berjalan"}
 						</p>
 					</div>
 					<p

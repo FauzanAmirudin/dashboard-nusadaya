@@ -2,13 +2,8 @@
 
 import {
 	Activity,
-	BarChart3,
-	Check,
 	Coins,
 	Eye,
-	Layers,
-	LineChart,
-	PieChart as PieChartIcon,
 	RotateCcw,
 	Sparkles,
 	Target,
@@ -71,6 +66,13 @@ function formatCompactRupiah(num: number): string {
 }
 
 const RADIAL_COLORS = ["#0284c7", "#4f46e5", "#10b981", "#0517B0"];
+
+const VIEW_MODES: { key: FinanceChartViewMode; label: string }[] = [
+	{ key: "target_vs_realisasi", label: "Bar Komparasi" },
+	{ key: "trend_composed", label: "Trend & Garis %" },
+	{ key: "radial_capaian", label: "Distribusi Donut" },
+	{ key: "cohort_comparison", label: "Komparasi Angkatan" },
+];
 
 export function FinanceComparisonChart({
 	streams,
@@ -229,8 +231,7 @@ export function FinanceComparisonChart({
 					<div className="space-y-1.5 pt-0.5">
 						<div className="flex items-center justify-between gap-4">
 							<span className="text-slate-500 flex items-center gap-1.5">
-								<span className="w-2.5 h-2.5 rounded-xs bg-slate-400" /> Target
-								Pagu:
+								<span className="w-2.5 h-2.5 rounded-xs bg-slate-400" /> Target:
 							</span>
 							<span className="font-bold text-slate-700 font-mono">
 								{formatRupiah(targetVal)}
@@ -312,139 +313,93 @@ export function FinanceComparisonChart({
 	};
 
 	return (
-		<Card className="bg-white border-slate-200/90 shadow-2xs overflow-hidden rounded-2xl transition-all">
-			{/* ─── HEADER DENGAN ZUSTAND CONTROLS ─── */}
-			<CardHeader className="p-4 sm:p-5 pb-3 border-b border-slate-100 bg-white">
-				<div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-					<div className="flex items-center gap-2.5">
-						<div className="p-2.5 bg-blue-50 text-[#0517B0] rounded-xl border border-blue-200/60 shadow-xs">
-							<BarChart3 className="w-4 h-4" />
-						</div>
-						<div>
-							<CardTitle className="text-base font-bold text-slate-900 tracking-tight">
-								Grafik Analisis Proyeksi & Realisasi
-							</CardTitle>
-						</div>
-					</div>
+		<Card className="overflow-hidden rounded-2xl border-slate-200/90 bg-white shadow-2xs">
+			<CardHeader className="space-y-4 border-b border-slate-100 p-4 sm:p-6">
+				<div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+					<CardTitle className="text-base font-semibold tracking-tight text-slate-900">
+						Grafik Analisis Proyeksi & Realisasi
+					</CardTitle>
 
-					{/* 4 Mode Tab Switcher (State Terpusat di Zustand) */}
-					<div className="flex items-center bg-slate-100/90 rounded-xl p-1 border border-slate-200 shadow-2xs self-start lg:self-auto overflow-x-auto max-w-full">
-						<button
-							type="button"
-							onClick={() => setViewMode("target_vs_realisasi")}
-							className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-								viewMode === "target_vs_realisasi"
-									? "bg-[#0517B0] text-white shadow-xs font-black"
-									: "text-slate-600 hover:text-slate-900 hover:bg-slate-200/60"
-							}`}
-						>
-							<BarChart3 className="w-3.5 h-3.5" />
-							Bar Komparasi
-						</button>
-						<button
-							type="button"
-							onClick={() => setViewMode("trend_composed")}
-							className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-								viewMode === "trend_composed"
-									? "bg-[#0517B0] text-white shadow-xs font-black"
-									: "text-slate-600 hover:text-slate-900 hover:bg-slate-200/60"
-							}`}
-						>
-							<LineChart className="w-3.5 h-3.5" />
-							Trend & Garis %
-						</button>
-						<button
-							type="button"
-							onClick={() => setViewMode("radial_capaian")}
-							className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-								viewMode === "radial_capaian"
-									? "bg-[#0517B0] text-white shadow-xs font-black"
-									: "text-slate-600 hover:text-slate-900 hover:bg-slate-200/60"
-							}`}
-						>
-							<PieChartIcon className="w-3.5 h-3.5" />
-							Distribusi Donut
-						</button>
-						<button
-							type="button"
-							onClick={() => setViewMode("cohort_comparison")}
-							className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-								viewMode === "cohort_comparison"
-									? "bg-[#0517B0] text-white shadow-xs font-black"
-									: "text-slate-600 hover:text-slate-900 hover:bg-slate-200/60"
-							}`}
-						>
-							<Layers className="w-3.5 h-3.5" />
-							Komparasi Angkatan
-						</button>
+					{/* 4 mode grafik (state di Zustand) */}
+					<div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 sm:flex">
+						{VIEW_MODES.map((m) => (
+							<button
+								key={m.key}
+								type="button"
+								onClick={() => setViewMode(m.key)}
+								aria-pressed={viewMode === m.key}
+								className={`min-h-11 min-w-0 rounded-md px-2 py-1 text-center text-sm font-medium leading-tight transition-colors sm:min-h-8 sm:whitespace-nowrap sm:px-3 sm:text-xs ${
+									viewMode === m.key
+										? "bg-[#0517B0] font-semibold text-white"
+										: "text-slate-600 hover:bg-white hover:text-slate-900"
+								}`}
+							>
+								{m.label}
+							</button>
+						))}
 					</div>
 				</div>
 
-				{/* ─── ZUSTAND INTERACTIVE METRIC TOGGLES & SCALE ─── */}
 				{(viewMode === "target_vs_realisasi" ||
 					viewMode === "trend_composed") && (
-					<div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 mt-2 border-t border-slate-100">
+					<div className="flex flex-wrap items-center justify-between gap-3">
 						<div className="flex flex-wrap items-center gap-2">
-							<span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1">
-								Metrik Aktif:
+							<span className="w-full text-xs font-medium text-slate-500 sm:mr-1 sm:w-auto">
+								Tampilkan
 							</span>
 							<button
 								type="button"
 								onClick={toggleTarget}
-								className={`px-2.5 py-1 text-xs rounded-lg border font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+								aria-pressed={showTarget}
+								className={`flex min-h-11 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors sm:min-h-8 sm:text-xs ${
 									showTarget
-										? "bg-slate-100 border-slate-300 text-slate-800 shadow-2xs"
-										: "bg-white border-dashed border-slate-200 text-slate-400 line-through"
+										? "border-slate-300 bg-slate-50 text-slate-800"
+										: "border-slate-200 bg-white text-slate-400"
 								}`}
 							>
-								<span className="w-2.5 h-2.5 rounded-xs bg-slate-400" />
-								Target Pagu
-								{showTarget && <Check className="w-3 h-3 text-slate-600" />}
+								<span className="h-2.5 w-2.5 rounded-xs bg-slate-400" />
+								Target
 							</button>
-
 							<button
 								type="button"
 								onClick={toggleRealisasi}
-								className={`px-2.5 py-1 text-xs rounded-lg border font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+								aria-pressed={showRealisasi}
+								className={`flex min-h-11 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors sm:min-h-8 sm:text-xs ${
 									showRealisasi
-										? "bg-blue-50 border-blue-300 text-[#0517B0] shadow-2xs"
-										: "bg-white border-dashed border-slate-200 text-slate-400 line-through"
+										? "border-blue-300 bg-blue-50 text-[#0517B0]"
+										: "border-slate-200 bg-white text-slate-400"
 								}`}
 							>
-								<span className="w-2.5 h-2.5 rounded-xs bg-[#0517B0]" />
+								<span className="h-2.5 w-2.5 rounded-xs bg-[#0517B0]" />
 								Realisasi Masuk
-								{showRealisasi && <Check className="w-3 h-3 text-[#0517B0]" />}
 							</button>
-
 							{viewMode === "trend_composed" && (
 								<button
 									type="button"
 									onClick={togglePercentageLine}
-									className={`px-2.5 py-1 text-xs rounded-lg border font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+									aria-pressed={showPercentageLine}
+									className={`flex min-h-11 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors sm:min-h-8 sm:text-xs ${
 										showPercentageLine
-											? "bg-amber-50 border-amber-300 text-amber-800 shadow-2xs"
-											: "bg-white border-dashed border-slate-200 text-slate-400 line-through"
+											? "border-amber-300 bg-amber-50 text-amber-800"
+											: "border-slate-200 bg-white text-slate-400"
 									}`}
 								>
-									<span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+									<span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
 									Garis Capaian (%)
-									{showPercentageLine && (
-										<Check className="w-3 h-3 text-amber-600" />
-									)}
 								</button>
 							)}
 						</div>
 
 						<div className="flex items-center gap-2">
-							<span className="text-[11px] font-bold text-slate-500">
-								Skala Y:
+							<span className="text-xs font-medium text-slate-500">
+								Skala Y
 							</span>
 							<button
 								type="button"
 								onClick={() =>
 									setScaleFormat(scaleFormat === "compact" ? "full" : "compact")
 								}
-								className="px-2 py-0.5 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md transition-colors cursor-pointer"
+								className="min-h-11 rounded-lg bg-slate-100 px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-200 sm:min-h-8 sm:text-xs"
 							>
 								{scaleFormat === "compact"
 									? "Ringkas (Jt/M)"
@@ -455,7 +410,7 @@ export function FinanceComparisonChart({
 				)}
 			</CardHeader>
 
-			<CardContent className="p-4 sm:p-5">
+			<CardContent className="p-4 sm:p-6">
 				{/* ─── VIEW 1: TARGET VS REALISASI (GROUPED BAR CHART) ─── */}
 				{viewMode === "target_vs_realisasi" && (
 					<div className="space-y-3">
@@ -533,7 +488,7 @@ export function FinanceComparisonChart({
 									{showTarget && (
 										<Bar
 											dataKey="Target"
-											name="Pagu Target"
+											name="Target"
 											fill="url(#gradientTarget)"
 											stroke="#64748b"
 											strokeWidth={1}
@@ -559,14 +514,6 @@ export function FinanceComparisonChart({
 						</div>
 
 						<div className="flex flex-wrap items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100 px-1 gap-2">
-							<span className="flex items-center gap-1.5 font-medium">
-								<span className="w-2.5 h-2.5 rounded-full bg-[#0517B0]" />
-								Biru Royal: Realisasi Kas Riil Terkumpul
-							</span>
-							<span className="flex items-center gap-1.5 font-medium">
-								<span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
-								Abu-abu: Pagu Target Proyeksi Resmi
-							</span>
 							<span className="text-[11px] text-slate-400 font-mono">
 								Total Capaian:{" "}
 								<strong className="text-slate-700">{total.percentage}%</strong>
@@ -652,7 +599,7 @@ export function FinanceComparisonChart({
 											yAxisId="left"
 											type="monotone"
 											dataKey="Target"
-											name="Area Target Pagu"
+											name="Area Target"
 											fill="url(#areaTarget)"
 											stroke="#94a3b8"
 											strokeWidth={2}
@@ -692,10 +639,7 @@ export function FinanceComparisonChart({
 						<div className="flex flex-wrap items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100 px-1 gap-2">
 							<span className="flex items-center gap-1.5">
 								<span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-								Garis Amber: Persentase Ketercapaian Pagu (%)
-							</span>
-							<span className="font-semibold text-slate-700">
-								Analitik Gabungan Area & Kurva
+								Garis Amber: Persentase Ketercapaian Target (%)
 							</span>
 						</div>
 					</div>
@@ -972,9 +916,6 @@ export function FinanceComparisonChart({
 							<span>
 								Perbandingan volume uang masuk riil mahasiswa lintas angkatan
 								(Segmen 10 & 11)
-							</span>
-							<span className="font-semibold text-slate-700">
-								Multi-Cohort Benchmarking
 							</span>
 						</div>
 					</div>

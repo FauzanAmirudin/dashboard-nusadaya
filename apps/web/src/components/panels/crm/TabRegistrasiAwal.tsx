@@ -1,24 +1,9 @@
 "use client";
 
-import {
-	Building2,
-	CheckCircle,
-	DollarSign,
-	FileText,
-	Loader2,
-	MessageCircle,
-	Phone,
-	User,
-	Users,
-	XCircle,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DocumentUpload } from "@/components/ui/DocumentUpload";
-import { PanelStatusBadge } from "@/components/ui/PanelStatusBadge";
 import {
 	Select,
 	SelectContent,
@@ -131,328 +116,220 @@ export function TabRegistrasiAwal({
 		}
 	};
 
+	const finance = crmState?.finance;
+	const pmb = crmState?.pmb;
+	const pmbChecks = [
+		{ label: "Formulir masuk", done: pmb?.formReceived },
+		{ label: "Input data awal", done: pmb?.dataInputted },
+		{ label: "Follow up awal", done: pmb?.initialFollowUp },
+	];
+	const referral = [
+		{
+			label: "Kategori referral",
+			value: pmb?.referralCategory
+				? formatReferralCategory(pmb.referralCategory)
+				: pmb?.rekomendasi,
+		},
+		{ label: "Institusi / sekolah", value: pmb?.referralInstitutionName },
+		{
+			label: "PIC referral",
+			value: pmb?.referralContactName || pmb?.roReferral || pmb?.koordinator,
+		},
+	];
+
+	const doneCount = pmbChecks.filter((c) => c.done).length;
+	const summary =
+		"flex min-h-11 cursor-pointer items-center text-sm font-semibold text-[#0517B0] outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40 rounded-sm";
+
 	return (
-		<div className="space-y-6">
-			{/* Status Pelunasan Registrasi Awal (Finance Real-Time) */}
-			<Card className="border border-slate-200 shadow-sm">
-				<CardHeader className="bg-slate-50 border-b border-slate-100 py-3.5 px-4 flex flex-row items-center justify-between">
-					<CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
-						<DollarSign className="w-4 h-4 text-emerald-600" />
-						Status Pelunasan Registrasi Awal (Sinkronisasi Finance)
-					</CardTitle>
-					{crmState?.finance?.registrasiStatus ? (
-						<Badge className="bg-emerald-500 text-white hover:bg-emerald-600 text-xs font-bold gap-1">
-							<CheckCircle className="w-3.5 h-3.5" />
-							LUNAS REGISTRASI
-						</Badge>
-					) : (
-						<Badge variant="destructive" className="text-xs font-bold gap-1">
-							<XCircle className="w-3.5 h-3.5" />
-							BELUM LUNAS
-						</Badge>
-					)}
-				</CardHeader>
-				<CardContent className="p-5 space-y-4">
-					<div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-						<div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
-							<span className="text-[11px] font-semibold text-slate-500 block uppercase">
-								Nominal Pembayaran Registrasi
-							</span>
-							<span className="text-base font-bold text-slate-800 mt-1 block">
-								{formatRupiah(crmState?.finance?.registrasiNominal || 0)}
-							</span>
-						</div>
-						<div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
-							<span className="text-[11px] font-semibold text-slate-500 block uppercase">
-								Tanggal Pembayaran Registrasi
-							</span>
-							<span className="text-sm font-bold text-slate-800 mt-1 block">
-								{crmState?.finance?.registrasiPaidDate
-									? new Date(
-											crmState.finance.registrasiPaidDate,
-										).toLocaleDateString("id-ID", {
-											day: "numeric",
-											month: "long",
-											year: "numeric",
-										})
-									: "Belum dibayar"}
-							</span>
-						</div>
-						<div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 md:col-span-2 lg:col-span-1 flex flex-col justify-between">
-							<div className="flex items-center justify-between mb-1">
-								<span className="text-[11px] font-semibold text-slate-500 block uppercase">
-									Bukti Pembayaran Registrasi (PDF)
-								</span>
-								<Badge
-									variant="outline"
-									className="text-[10px] bg-white text-slate-500 border-slate-200 font-medium"
-								>
-									Monitoring Finance
-								</Badge>
-							</div>
-							<DocumentUpload
-								studentId={studentId}
-								panel="finance"
-								documentKey="registrasi"
-								canEdit={false}
-							/>
-						</div>
-					</div>
-				</CardContent>
-			</Card>
-
-			{/* Checklist Berkas & ACC PMB */}
-			<Card className="border border-slate-200 shadow-sm">
-				<CardHeader className="bg-slate-50 border-b border-slate-100 py-3.5 px-4 flex flex-row items-center justify-between">
-					<CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
-						<FileText className="w-4 h-4 text-indigo-600" />
-						Checklist Berkas & ACC PMB (Registrasi Awal)
-					</CardTitle>
-					<PanelStatusBadge
-						isAcc={crmState?.pmb?.isAcc}
-						status={crmState?.pmb?.status}
-						size="sm"
-					/>
-				</CardHeader>
-				<CardContent className="p-5 space-y-4">
-					<div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-						<div className="p-3 bg-slate-50 rounded-lg border border-slate-200 flex items-center justify-between">
-							<div>
-								<span className="text-xs font-bold text-slate-800 block">
-									Formulir Masuk
-								</span>
-								<span className="text-[11px] text-slate-500">
-									Pendaftaran Awal
-								</span>
-							</div>
-							{crmState?.pmb?.formReceived ? (
-								<Badge className="bg-emerald-500 text-white text-[10px]">
-									Selesai
-								</Badge>
-							) : (
-								<Badge variant="outline" className="text-slate-400 text-[10px]">
-									Belum
-								</Badge>
-							)}
-						</div>
-
-						<div className="p-3 bg-slate-50 rounded-lg border border-slate-200 flex items-center justify-between">
-							<div>
-								<span className="text-xs font-bold text-slate-800 block">
-									Input Data Awal
-								</span>
-								<span className="text-[11px] text-slate-500">Entri Sistem</span>
-							</div>
-							{crmState?.pmb?.dataInputted ? (
-								<Badge className="bg-emerald-500 text-white text-[10px]">
-									Selesai
-								</Badge>
-							) : (
-								<Badge variant="outline" className="text-slate-400 text-[10px]">
-									Belum
-								</Badge>
-							)}
-						</div>
-
-						<div className="p-3 bg-slate-50 rounded-lg border border-slate-200 flex items-center justify-between">
-							<div>
-								<span className="text-xs font-bold text-slate-800 block">
-									Follow Up Awal
-								</span>
-								<span className="text-[11px] text-slate-500">Kontak Awal</span>
-							</div>
-							{crmState?.pmb?.initialFollowUp ? (
-								<Badge className="bg-emerald-500 text-white text-[10px]">
-									Selesai
-								</Badge>
-							) : (
-								<Badge variant="outline" className="text-slate-400 text-[10px]">
-									Belum
-								</Badge>
-							)}
-						</div>
-					</div>
-
-					{/* Data Akuisisi & Referral Terstruktur (Task P-1) */}
-					<div className="pt-3 border-t border-slate-200/60 space-y-3">
-						<h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-							<Building2 className="w-3.5 h-3.5 text-[#0517B0]" />
-							Data Akuisisi & Asal Referral Terstruktur
-						</h4>
-						<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-							<div className="p-2.5 bg-indigo-50/50 rounded-lg border border-indigo-100">
-								<span className="text-[10px] font-bold text-indigo-900 block uppercase">
-									Kategori Referral
-								</span>
-								<span className="text-xs font-semibold text-indigo-800 mt-0.5 block">
-									{crmState?.pmb?.referralCategory
-										? formatReferralCategory(crmState.pmb.referralCategory)
-										: crmState?.pmb?.rekomendasi || "-"}
-								</span>
-							</div>
-
-							<div className="p-2.5 bg-indigo-50/50 rounded-lg border border-indigo-100">
-								<span className="text-[10px] font-bold text-indigo-900 block uppercase">
-									Nama Institusi / Sekolah
-								</span>
-								<span className="text-xs font-semibold text-indigo-800 mt-0.5 block">
-									{crmState?.pmb?.referralInstitutionName || "-"}
-								</span>
-							</div>
-
-							<div className="p-2.5 bg-indigo-50/50 rounded-lg border border-indigo-100">
-								<span className="text-[10px] font-bold text-indigo-900 block uppercase">
-									Nama PIC Referral
-								</span>
-								<span className="text-xs font-semibold text-indigo-800 mt-0.5 block">
-									{crmState?.pmb?.referralContactName ||
-										crmState?.pmb?.roReferral ||
-										crmState?.pmb?.koordinator ||
-										"-"}
-								</span>
-							</div>
-
-							<div className="p-2.5 bg-indigo-50/50 rounded-lg border border-indigo-100">
-								<span className="text-[10px] font-bold text-indigo-900 block uppercase">
-									No. WhatsApp PIC
-								</span>
-								{crmState?.pmb?.referralContactPhone ? (
-									<a
-										href={`https://wa.me/${crmState.pmb.referralContactPhone.replace(/[^0-9]/g, "")}`}
-										target="_blank"
-										rel="noreferrer"
-										className="text-xs font-bold text-emerald-700 hover:underline mt-0.5 inline-flex items-center gap-1"
-									>
-										<MessageCircle className="w-3 h-3 text-emerald-600" />
-										{crmState.pmb.referralContactPhone}
-									</a>
-								) : (
-									<span className="text-xs text-slate-400 mt-0.5 block">-</span>
-								)}
-							</div>
-						</div>
-					</div>
-				</CardContent>
-			</Card>
-
-			{/* Kontak Kawan Prospek (Leads Follow-Up CRM) - Task P-2 & P-3 */}
-			<Card className="border border-slate-200 shadow-sm overflow-hidden">
-				<CardHeader className="bg-slate-50 border-b border-slate-100 py-3.5 px-4 flex flex-row items-center justify-between">
+		<div className="space-y-4">
+			{/* Pelunasan registrasi (sinkron Finance) */}
+			<section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-3">
+				<div className="flex items-start justify-between gap-3">
+					<h3 className="text-base font-bold text-slate-900">
+						Pelunasan Registrasi
+					</h3>
+					<span
+						className={`text-sm font-semibold ${finance?.registrasiStatus ? "text-emerald-700" : "text-rose-700"}`}
+					>
+						{finance?.registrasiStatus ? "Lunas" : "Belum lunas"}
+					</span>
+				</div>
+				<dl className="grid grid-cols-2 gap-4">
 					<div>
-						<CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
-							<Users className="w-4 h-4 text-[#0517B0]" />
-							Daftar Kontak Teman Prospek (Leads CRM)
-						</CardTitle>
-						<p className="text-xs text-slate-500 mt-0.5">
-							Kontak rekan rekomendasi dari pendaftar untuk prospek calon
-							mahasiswa angkatan berikutnya.
+						<dt className="text-xs text-slate-500">Nominal</dt>
+						<dd className="mt-0.5 text-base font-bold text-slate-900">
+							{formatRupiah(finance?.registrasiNominal || 0)}
+						</dd>
+					</div>
+					<div>
+						<dt className="text-xs text-slate-500">Tanggal bayar</dt>
+						<dd className="mt-0.5 text-sm font-semibold text-slate-900">
+							{finance?.registrasiPaidDate
+								? new Date(finance.registrasiPaidDate).toLocaleDateString(
+										"id-ID",
+										{ day: "numeric", month: "long", year: "numeric" },
+									)
+								: "Belum dibayar"}
+						</dd>
+					</div>
+				</dl>
+				<details>
+					<summary className={summary}>Bukti pembayaran</summary>
+					<p className="mb-1.5 text-xs text-slate-500">PDF, dikelola Finance</p>
+					<DocumentUpload
+						studentId={studentId}
+						panel="finance"
+						documentKey="registrasi"
+						canEdit={false}
+					/>
+				</details>
+			</section>
+
+			{/* Berkas PMB: ringkas; rincian & referral di accordion */}
+			<section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-3">
+				<div className="flex items-start justify-between gap-3">
+					<div>
+						<h3 className="text-base font-bold text-slate-900">
+							Berkas Pendaftaran
+						</h3>
+						<p className="mt-0.5 text-sm text-slate-500">
+							{doneCount} dari {pmbChecks.length} tahap selesai
 						</p>
 					</div>
-					<Badge
-						variant="outline"
-						className="text-slate-600 bg-white text-xs font-bold"
+					<span
+						className={`text-sm font-semibold ${pmb?.isAcc ? "text-[#0517B0]" : "text-slate-500"}`}
 					>
-						{friendContacts.length} Kontak
-					</Badge>
-				</CardHeader>
-				<CardContent className="p-0">
-					{isLoadingFriends ? (
-						<div className="p-8 text-center text-slate-400 flex items-center justify-center gap-2">
-							<Loader2 className="w-5 h-5 animate-spin text-[#0517B0]" />
-							<span className="text-xs">Memuat kontak prospek...</span>
+						{pmb?.isAcc ? "ACC PMB" : "Belum ACC PMB"}
+					</span>
+				</div>
+				<details>
+					<summary className={summary}>Rincian tahap & asal referral</summary>
+					<ul className="grid gap-x-6 sm:grid-cols-3">
+						{pmbChecks.map((c) => (
+							<li
+								key={c.label}
+								className="flex items-center justify-between gap-2 py-2 text-sm"
+							>
+								<span className="text-slate-800">{c.label}</span>
+								<span
+									className={
+										c.done ? "font-semibold text-emerald-700" : "text-slate-400"
+									}
+								>
+									{c.done ? "Selesai" : "Belum"}
+								</span>
+							</li>
+						))}
+					</ul>
+					<dl className="mt-2 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+						{referral.map((r) => (
+							<div key={r.label} className="min-w-0">
+								<dt className="text-xs text-slate-500">{r.label}</dt>
+								<dd className="mt-0.5 text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">
+									{r.value || "-"}
+								</dd>
+							</div>
+						))}
+						<div className="min-w-0">
+							<dt className="text-xs text-slate-500">WhatsApp PIC</dt>
+							<dd className="mt-0.5 text-sm">
+								{pmb?.referralContactPhone ? (
+									<a
+										href={`https://wa.me/${pmb.referralContactPhone.replace(/[^0-9]/g, "")}`}
+										target="_blank"
+										rel="noreferrer"
+										className="font-medium text-[#0517B0] hover:underline"
+									>
+										{pmb.referralContactPhone}
+									</a>
+								) : (
+									"-"
+								)}
+							</dd>
 						</div>
-					) : friendContacts.length === 0 ? (
-						<div className="p-8 text-center text-slate-400 text-xs">
-							Belum ada daftar kontak teman yang tercatat untuk mahasiswa ini.
-						</div>
-					) : (
-						<div className="overflow-x-auto">
-							<table className="w-full text-xs">
-								<thead className="bg-slate-50/70 border-b border-slate-200 text-slate-700 text-[11px] font-semibold">
-									<tr>
-										<th className="py-2.5 px-4 text-left">No</th>
-										<th className="py-2.5 px-4 text-left">Nama Teman</th>
-										<th className="py-2.5 px-4 text-left">Nomor WhatsApp</th>
-										<th className="py-2.5 px-4 text-left">
-											Asal Sekolah / Hubungan
-										</th>
-										<th className="py-2.5 px-4 text-left">
-											Status Follow-Up CRM
-										</th>
-									</tr>
-								</thead>
-								<tbody className="divide-y divide-slate-100 text-slate-800">
-									{friendContacts.map((contact, index) => {
-										const isUpdating = updatingContactId === contact.id;
-										const cleanPhone = contact.phone
-											? contact.phone.replace(/[^0-9]/g, "")
-											: "";
+					</dl>
+				</details>
+			</section>
 
-										return (
-											<tr
-												key={contact.id || index}
-												className="hover:bg-slate-50/50"
-											>
-												<td className="py-3 px-4 font-mono text-slate-400">
-													{index + 1}
-												</td>
-												<td className="py-3 px-4 font-bold text-slate-900">
-													{contact.name || "-"}
-												</td>
-												<td className="py-3 px-4 font-mono">
-													{contact.phone ? (
-														<a
-															href={`https://wa.me/${cleanPhone}`}
-															target="_blank"
-															rel="noreferrer"
-															className="inline-flex items-center gap-1.5 text-[#0517B0] hover:text-emerald-700 font-semibold"
-														>
-															<MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
-															{contact.phone}
-														</a>
-													) : (
-														"-"
-													)}
-												</td>
-												<td className="py-3 px-4 text-slate-600">
-													{contact.schoolOrRelation || "-"}
-												</td>
-												<td className="py-3 px-4">
-													<div className="flex items-center gap-2">
-														<Select
-															value={
-																contact.followUpStatus || "Belum Dihubungi"
-															}
-															onValueChange={(val) =>
-																handleUpdateFollowUp(contact.id, val)
-															}
-															disabled={isUpdating}
-														>
-															<SelectTrigger className="h-8 text-xs w-[160px] bg-white border-slate-200">
-																<SelectValue />
-															</SelectTrigger>
-															<SelectContent>
-																{FOLLOW_UP_OPTIONS.map((opt) => (
-																	<SelectItem key={opt.value} value={opt.value}>
-																		<span className="text-xs">{opt.label}</span>
-																	</SelectItem>
-																))}
-															</SelectContent>
-														</Select>
-														{isUpdating && (
-															<Loader2 className="w-3.5 h-3.5 animate-spin text-[#0517B0]" />
-														)}
-													</div>
-												</td>
-											</tr>
-										);
-									})}
-								</tbody>
-							</table>
-						</div>
-					)}
-				</CardContent>
-			</Card>
+			{/* Kontak teman prospek (follow-up CRM) */}
+			<section className="rounded-xl border border-slate-200 bg-white">
+				<div className="p-4 sm:p-6">
+					<h3 className="text-base font-bold text-slate-900">
+						Kontak Teman Prospek ({friendContacts.length})
+					</h3>
+				</div>
+				{isLoadingFriends ? (
+					<div className="flex items-center justify-center gap-2 border-t border-slate-200 p-4 text-sm text-slate-500">
+						<Loader2 className="w-4 h-4 animate-spin text-[#0517B0]" />
+						Memuat kontak...
+					</div>
+				) : friendContacts.length === 0 ? (
+					<p className="border-t border-slate-200 p-4 text-sm text-slate-500 sm:px-6">
+						Belum ada kontak teman yang tercatat.
+					</p>
+				) : (
+					<ul className="divide-y divide-slate-100 border-t border-slate-200">
+						{friendContacts.map((contact, index) => {
+							const isUpdating = updatingContactId === contact.id;
+							const cleanPhone = contact.phone
+								? contact.phone.replace(/[^0-9]/g, "")
+								: "";
+							return (
+								<li
+									key={contact.id || index}
+									className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"
+								>
+									<div className="min-w-0">
+										<p className="text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">
+											{contact.name || "-"}
+										</p>
+										<p className="mt-0.5 text-xs text-slate-500 [overflow-wrap:anywhere]">
+											{contact.schoolOrRelation || "-"}
+											{contact.phone && (
+												<>
+													{" · "}
+													<a
+														href={`https://wa.me/${cleanPhone}`}
+														target="_blank"
+														rel="noreferrer"
+														className="font-mono text-[#0517B0] hover:underline"
+													>
+														{contact.phone}
+													</a>
+												</>
+											)}
+										</p>
+									</div>
+									<div className="flex items-center gap-2">
+										<Select
+											value={contact.followUpStatus || "Belum Dihubungi"}
+											onValueChange={(val) =>
+												handleUpdateFollowUp(contact.id, val)
+											}
+											disabled={isUpdating}
+										>
+											<SelectTrigger className="h-11 w-full sm:w-44 text-sm bg-white border-slate-200">
+												<SelectValue />
+											</SelectTrigger>
+											<SelectContent>
+												{FOLLOW_UP_OPTIONS.map((opt) => (
+													<SelectItem key={opt.value} value={opt.value}>
+														{opt.label}
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
+										{isUpdating && (
+											<Loader2 className="w-4 h-4 animate-spin text-[#0517B0]" />
+										)}
+									</div>
+								</li>
+							);
+						})}
+					</ul>
+				)}
+			</section>
 		</div>
 	);
 }

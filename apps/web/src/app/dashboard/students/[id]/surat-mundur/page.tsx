@@ -100,91 +100,96 @@ export default function SuratMundurPage() {
 					dirinya sudah disetujui Direksi.
 				</p>
 			) : (
-				<article className="font-dokumen mx-auto max-w-3xl space-y-5 rounded-xl border border-slate-200 bg-white p-6 sm:p-10 print:border-none print:p-0">
-					<KopSurat />
+				<div className="overflow-x-auto print:overflow-visible">
+					<article className="font-dokumen printable-area lembar-a4 space-y-5">
+						<KopSurat />
 
-					<div className="text-center">
-						<h2 className="text-base font-black uppercase underline underline-offset-4">
-							Surat Keterangan Mengundurkan Diri
-						</h2>
-						<p className="font-mono text-[11px] text-slate-500">
-							Nomor: SKM/NUSADAYA/{new Date().getFullYear()}/{request.id}
-						</p>
-					</div>
-
-					<p className="text-sm leading-relaxed">
-						Bagian Akademik Nusadaya Academy menerangkan bahwa:
-					</p>
-					<dl className="grid grid-cols-[8rem_1fr] gap-y-1 text-sm">
-						<dt>Nama</dt>
-						<dd>: {transcript?.name || "-"}</dd>
-						<dt>NIM</dt>
-						<dd>: {transcript?.nim || "-"}</dd>
-						<dt>Angkatan</dt>
-						<dd>: {transcript?.cohort || "-"}</dd>
-						<dt>Program</dt>
-						<dd>: {transcript?.program || "-"}</dd>
-					</dl>
-					<p className="text-sm leading-relaxed">
-						telah mengundurkan diri sebagai mahasiswa berdasarkan persetujuan
-						Direksi pada {formatDate(request.decidedAt)}. Sesuai ketentuan,
-						biaya pendidikan yang telah dibayarkan{" "}
-						<strong>tidak dikembalikan</strong>. Mata kuliah yang telah ditempuh
-						tercantum di bawah ini.
-					</p>
-
-					<div className="overflow-x-auto">
-						<table className="table-zebra w-full border-collapse text-xs">
-							<thead>
-								<tr className="border-y border-black text-left">
-									<th className="py-1.5 pr-2">Kode</th>
-									<th className="py-1.5 pr-2">Mata Kuliah</th>
-									<th className="py-1.5 pr-2 text-center">Sem</th>
-									<th className="py-1.5 pr-2 text-center">SKS</th>
-									<th className="py-1.5 text-center">Nilai</th>
-								</tr>
-							</thead>
-							<tbody>
-								{grades.map((g: any) => (
-									<tr
-										key={g.courseId ?? g.code}
-										className="border-b border-slate-200"
-									>
-										<td className="py-1 pr-2 font-mono">{g.code}</td>
-										<td className="py-1 pr-2">{g.name}</td>
-										<td className="py-1 pr-2 text-center">
-											{g.semester ?? "-"}
-										</td>
-										<td className="py-1 pr-2 text-center">{g.sks}</td>
-										<td className="py-1 text-center font-semibold">
-											{g.grade}
-										</td>
-									</tr>
-								))}
-								{grades.length === 0 && (
-									<tr>
-										<td colSpan={5} className="py-3 text-center text-slate-500">
-											Belum ada mata kuliah yang dinilai.
-										</td>
-									</tr>
-								)}
-							</tbody>
-						</table>
-					</div>
-					<p className="text-xs">
-						Total SKS ditempuh: {transcript?.totalSksTaken ?? 0} · SKS lulus:{" "}
-						{transcript?.totalSksPassed ?? 0} · IPK:{" "}
-						{transcript?.gpaDisplay ?? "0.00"}
-					</p>
-
-					<div className="flex justify-end pt-6">
-						<div className="w-56 text-center text-sm">
-							<p>Kepala Bagian BAAK Akademik</p>
-							<div className="h-16" />
-							<p className="border-t border-black pt-1">(………………………)</p>
+						<div className="text-center">
+							<h2 className="text-base font-black uppercase underline underline-offset-4">
+								Surat Keterangan Mengundurkan Diri
+							</h2>
+							<p className="font-mono text-[11px] text-slate-500">
+								Nomor: SKM/NUSADAYA/{new Date().getFullYear()}/{request.id}
+							</p>
 						</div>
-					</div>
-				</article>
+
+						<p className="text-sm leading-relaxed">
+							Bagian Akademik Nusadaya Academy menerangkan bahwa:
+						</p>
+						<dl className="grid grid-cols-[8rem_1fr] gap-y-1 text-sm">
+							<dt>Nama</dt>
+							<dd>: {transcript?.name || "-"}</dd>
+							<dt>NIM</dt>
+							<dd>: {transcript?.nim || "-"}</dd>
+							<dt>Angkatan</dt>
+							<dd>: {transcript?.cohort || "-"}</dd>
+							<dt>Program</dt>
+							<dd>: {transcript?.program || "-"}</dd>
+						</dl>
+						<p className="text-sm leading-relaxed">
+							telah mengundurkan diri sebagai mahasiswa berdasarkan persetujuan
+							Direksi pada {formatDate(request.decidedAt)}. Sesuai ketentuan,
+							biaya pendidikan yang telah dibayarkan{" "}
+							<strong>tidak dikembalikan</strong>. Mata kuliah yang telah
+							ditempuh tercantum di bawah ini.
+						</p>
+
+						<div className="overflow-x-auto">
+							<table className="table-zebra w-full border-collapse text-xs">
+								<thead>
+									<tr className="border-y border-black text-left">
+										<th className="py-1.5 pr-2">Kode</th>
+										<th className="py-1.5 pr-2">Mata Kuliah</th>
+										<th className="py-1.5 pr-2 text-center">Sem</th>
+										<th className="py-1.5 pr-2 text-center">SKS</th>
+										<th className="py-1.5 text-center">Nilai</th>
+									</tr>
+								</thead>
+								<tbody>
+									{grades.map((g: any) => (
+										<tr
+											key={g.courseId ?? g.code}
+											className="border-b border-slate-200"
+										>
+											<td className="py-1 pr-2 font-mono">{g.code}</td>
+											<td className="py-1 pr-2">{g.name}</td>
+											<td className="py-1 pr-2 text-center">
+												{g.semester ?? "-"}
+											</td>
+											<td className="py-1 pr-2 text-center">{g.sks}</td>
+											<td className="py-1 text-center font-semibold">
+												{g.grade}
+											</td>
+										</tr>
+									))}
+									{grades.length === 0 && (
+										<tr>
+											<td
+												colSpan={5}
+												className="py-3 text-center text-slate-500"
+											>
+												Belum ada mata kuliah yang dinilai.
+											</td>
+										</tr>
+									)}
+								</tbody>
+							</table>
+						</div>
+						<p className="text-xs">
+							Total SKS ditempuh: {transcript?.totalSksTaken ?? 0} · SKS lulus:{" "}
+							{transcript?.totalSksPassed ?? 0} · IPK:{" "}
+							{transcript?.gpaDisplay ?? "0.00"}
+						</p>
+
+						<div className="flex justify-end pt-6">
+							<div className="w-56 text-center text-sm">
+								<p>Kepala Bagian BAAK Akademik</p>
+								<div className="h-16" />
+								<p className="border-t border-black pt-1">(………………………)</p>
+							</div>
+						</div>
+					</article>
+				</div>
 			)}
 		</div>
 	);

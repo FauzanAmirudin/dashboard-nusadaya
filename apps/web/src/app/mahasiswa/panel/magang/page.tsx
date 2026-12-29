@@ -10,6 +10,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { api } from "@/lib/eden";
 import { useAuthStore } from "@/store";
 import { openMahasiswaPreview } from "@/utils/mahasiswa-preview";
+import { isTaiwanDestination } from "@/utils/panel-logic";
 
 export default function MagangPanelMahasiswa() {
 	const { user, isAuthenticated, hasHydrated } = useAuthStore();
@@ -125,7 +126,10 @@ export default function MagangPanelMahasiswa() {
 		{ key: "mouReady", label: "MOU Kampus & Hotel Mitra" },
 		{ key: "loaConfirmed", label: "Surat Penerimaan (LoA)" },
 		{ key: "contractReady", label: "Kontrak Magang Resmi" },
-		{ key: "suhanReady", label: "Suhan Izin Magang Taiwan" },
+		// Suhan hanya berlaku untuk penempatan Taiwan
+		...(isTaiwanDestination(data?.destinationCountry)
+			? [{ key: "suhanReady", label: "Suhan Izin Magang Taiwan" }]
+			: []),
 		{ key: "mcuReady", label: "Medical Check-Up (MCU) Full" },
 		{ key: "visaReady", label: "Penerbitan Visa Magang" },
 		{ key: "ticketReady", label: "Tiket Penerbangan" },

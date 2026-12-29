@@ -34,7 +34,17 @@ export default function SuratKeputusanPage() {
 			const pdfWidth = pdf.internal.pageSize.getWidth();
 			const pdfHeight = (element.offsetHeight * pdfWidth) / element.offsetWidth;
 
-			pdf.addImage(dataUrl, "PNG", 0, 0, pdfWidth, pdfHeight);
+			// Isi yang lebih tinggi dari A4 diperkecil agar tidak terpotong
+			const skala = Math.min(1, pdf.internal.pageSize.getHeight() / pdfHeight);
+			const lebar = pdfWidth * skala;
+			pdf.addImage(
+				dataUrl,
+				"PNG",
+				(pdfWidth - lebar) / 2,
+				0,
+				lebar,
+				pdfHeight * skala,
+			);
 			pdf.save(
 				`SK_Keberangkatan_${data?.student?.nim}_${data?.student?.name.replace(/\s+/g, "_")}.pdf`,
 			);
@@ -78,9 +88,10 @@ export default function SuratKeputusanPage() {
 
 	const s = data.student;
 	const d = data.decision;
+	const decidedAt = d.decidedAt ?? d.updatedAt;
 
 	return (
-		<div className="min-h-screen bg-slate-100 p-8 font-serif print:p-0 print:bg-white text-black">
+		<div className="min-h-screen bg-slate-100 p-8 print:p-0 print:bg-white text-black">
 			{/* Controls (Hidden when printing) */}
 			<div className="max-w-4xl mx-auto mb-8 flex justify-between items-center print:hidden">
 				<button
@@ -100,159 +111,161 @@ export default function SuratKeputusanPage() {
 			</div>
 
 			{/* A4 Paper Container */}
-			<div className="max-w-4xl mx-auto shadow-lg print:shadow-none print:max-w-full">
-				<div id="pdf-content" className="font-dokumen bg-white p-12">
-					<KopSurat className="mb-8" />
+			<div className="overflow-x-auto">
+				<div className="mx-auto w-fit">
+					<div id="pdf-content" className="font-dokumen lembar-a4 border-0!">
+						<KopSurat className="mb-4" />
 
-					{/* Title */}
-					<div className="text-center mb-10">
-						<h2 className="text-xl font-bold uppercase underline">
-							Surat Keputusan Kelayakan Berangkat
-						</h2>
-						<p className="mt-2">
-							No: SK/{s.nim}/{new Date().getFullYear()}/
-							{(Math.random() * 1000).toFixed(0).padStart(3, "0")}
-						</p>
-					</div>
-
-					{/* Content */}
-					<div className="space-y-6 leading-relaxed text-justify">
-						<p>
-							Berdasarkan hasil evaluasi akhir yang dilakukan oleh Tim Evaluator
-							dan Persetujuan Direktur Nusadaya Academy, maka yang bertanda
-							tangan di bawah ini menerangkan bahwa mahasiswa:
-						</p>
-
-						<div className="pl-8">
-							<table className="table-zebra w-full">
-								<tbody>
-									<tr>
-										<td className="w-48 py-1 font-semibold">Nama Lengkap</td>
-										<td className="w-4">:</td>
-										<td>{s.name}</td>
-									</tr>
-									<tr>
-										<td className="py-1 font-semibold">
-											Nomor Induk Mahasiswa
-										</td>
-										<td>:</td>
-										<td>{s.nim}</td>
-									</tr>
-									<tr>
-										<td className="py-1 font-semibold">Program / Jurusan</td>
-										<td>:</td>
-										<td>{s.program}</td>
-									</tr>
-									<tr>
-										<td className="py-1 font-semibold">Angkatan</td>
-										<td>:</td>
-										<td>{s.cohort}</td>
-									</tr>
-									<tr>
-										<td className="py-1 font-semibold">Negara Tujuan</td>
-										<td>:</td>
-										<td>{s.destinationCountry || "-"}</td>
-									</tr>
-								</tbody>
-							</table>
+						{/* Title */}
+						<div className="text-center mb-5">
+							<h2 className="text-xl font-bold uppercase underline">
+								Surat Keputusan Kelayakan Berangkat
+							</h2>
+							<p className="mt-2">
+								No: SK/{s.nim}/{new Date(decidedAt).getFullYear()}/
+								{String(d.id).padStart(3, "0")}
+							</p>
 						</div>
 
-						<p>
-							Telah dinyatakan <strong>MEMENUHI SELURUH PERSYARATAN</strong>{" "}
-							administrasi, akademik, kedisiplinan, keuangan, dan dokumentasi.
-							Oleh karena itu, mahasiswa yang bersangkutan dinyatakan:
-						</p>
-
-						<div className="text-center py-6 text-2xl font-bold uppercase tracking-widest border-2 border-black mx-12">
-							LAYAK BERANGKAT
-						</div>
-
-						<p>
-							Status persetujuan akhir telah diverifikasi dengan detail sebagai
-							berikut:
-						</p>
-
-						<div className="pl-8">
-							<ul className="list-disc space-y-1">
-								<li>
-									Persetujuan Divisi PMB:{" "}
-									<span className="font-semibold">
-										{data.pmb?.isAcc ? "Tuntas" : "-"}
-									</span>
-								</li>
-								<li>
-									Persetujuan Divisi Akademik:{" "}
-									<span className="font-semibold">
-										{data.academic?.isAcc ? "Tuntas" : "-"}
-									</span>
-								</li>
-								<li>
-									Persetujuan Divisi Finance:{" "}
-									<span className="font-semibold">
-										{data.finance?.isAcc ? "Tuntas" : "-"}
-									</span>
-								</li>
-								<li>
-									Persetujuan Divisi CRM:{" "}
-									<span className="font-semibold">
-										{data.crm?.isAcc ? "Tuntas" : "-"}
-									</span>
-								</li>
-								<li>
-									Persetujuan Divisi PA & Magang:{" "}
-									<span className="font-semibold">Tuntas</span>
-								</li>
-							</ul>
-						</div>
-
-						{d.departureDate && (
+						{/* Content */}
+						<div className="space-y-3 text-[11pt] leading-snug text-justify">
 							<p>
-								Adapun rencana keberangkatan dijadwalkan pada:{" "}
-								<strong>
-									{new Date(d.departureDate).toLocaleDateString("id-ID", {
-										weekday: "long",
-										year: "numeric",
-										month: "long",
-										day: "numeric",
-									})}
-								</strong>
-								.
+								Berdasarkan hasil evaluasi akhir yang dilakukan oleh Tim
+								Evaluator dan Persetujuan Direktur Nusadaya Academy, maka yang
+								bertanda tangan di bawah ini menerangkan bahwa mahasiswa:
 							</p>
-						)}
 
-						{d.notes && (
-							<div className="bg-slate-50 p-4 border border-slate-200 print:border-black print:bg-transparent rounded-md mt-4">
-								<strong>Catatan Direktur:</strong>
-								<p className="mt-1">{d.notes}</p>
+							<div className="pl-8">
+								<table className="table-zebra w-full">
+									<tbody>
+										<tr>
+											<td className="w-48 py-0.5 font-semibold">
+												Nama Lengkap
+											</td>
+											<td className="w-4">:</td>
+											<td>{s.name}</td>
+										</tr>
+										<tr>
+											<td className="py-0.5 font-semibold">
+												Nomor Induk Mahasiswa
+											</td>
+											<td>:</td>
+											<td>{s.nim}</td>
+										</tr>
+										<tr>
+											<td className="py-0.5 font-semibold">
+												Program / Jurusan
+											</td>
+											<td>:</td>
+											<td>{s.program}</td>
+										</tr>
+										<tr>
+											<td className="py-0.5 font-semibold">Angkatan</td>
+											<td>:</td>
+											<td>{s.cohort}</td>
+										</tr>
+										<tr>
+											<td className="py-0.5 font-semibold">Negara Tujuan</td>
+											<td>:</td>
+											<td>{s.destinationCountry || "-"}</td>
+										</tr>
+									</tbody>
+								</table>
 							</div>
-						)}
 
-						<p>
-							Demikian Surat Keputusan ini dibuat agar dapat dipergunakan
-							sebagaimana mestinya.
-						</p>
-					</div>
-
-					{/* Signature */}
-					<div className="mt-20 flex justify-end">
-						<div className="text-center w-64">
-							<p className="mb-24">
-								Ditetapkan pada tanggal: <br />
-								<strong>
-									{d.updatedAt
-										? new Date(d.updatedAt).toLocaleDateString("id-ID", {
-												year: "numeric",
-												month: "long",
-												day: "numeric",
-											})
-										: new Date().toLocaleDateString("id-ID", {
-												year: "numeric",
-												month: "long",
-												day: "numeric",
-											})}
-								</strong>
+							<p>
+								Telah dinyatakan <strong>MEMENUHI SELURUH PERSYARATAN</strong>{" "}
+								administrasi, akademik, kedisiplinan, keuangan, dan dokumentasi.
+								Oleh karena itu, mahasiswa yang bersangkutan dinyatakan:
 							</p>
-							<p className="font-bold underline">Direktur Nusadaya Academy</p>
+
+							<div className="text-center py-3 text-xl font-bold uppercase tracking-widest border-2 border-black mx-12">
+								LAYAK BERANGKAT
+							</div>
+
+							<p>
+								Status persetujuan akhir telah diverifikasi dengan detail
+								sebagai berikut:
+							</p>
+
+							<div className="pl-8">
+								<ul className="list-disc">
+									<li>
+										Persetujuan Divisi PMB:{" "}
+										<span className="font-semibold">
+											{data.pmb?.isAcc ? "Tuntas" : "-"}
+										</span>
+									</li>
+									<li>
+										Persetujuan Divisi Akademik:{" "}
+										<span className="font-semibold">
+											{data.academic?.isAcc ? "Tuntas" : "-"}
+										</span>
+									</li>
+									<li>
+										Persetujuan Divisi Finance:{" "}
+										<span className="font-semibold">
+											{data.finance?.isAcc ? "Tuntas" : "-"}
+										</span>
+									</li>
+									<li>
+										Persetujuan Divisi CRM:{" "}
+										<span className="font-semibold">
+											{data.crm?.isAcc ? "Tuntas" : "-"}
+										</span>
+									</li>
+									<li>
+										Persetujuan Divisi PA & Magang:{" "}
+										<span className="font-semibold">
+											{data.internship?.isAcc ? "Tuntas" : "-"}
+										</span>
+									</li>
+								</ul>
+							</div>
+
+							{d.departureDate && (
+								<p>
+									Adapun rencana keberangkatan dijadwalkan pada:{" "}
+									<strong>
+										{new Date(d.departureDate).toLocaleDateString("id-ID", {
+											weekday: "long",
+											year: "numeric",
+											month: "long",
+											day: "numeric",
+										})}
+									</strong>
+									.
+								</p>
+							)}
+
+							{d.notes && (
+								<div className="bg-slate-50 p-4 border border-slate-200 print:border-black print:bg-transparent rounded-md mt-4">
+									<strong>Catatan Direktur:</strong>
+									<p className="mt-1">{d.notes}</p>
+								</div>
+							)}
+
+							<p>
+								Demikian Surat Keputusan ini dibuat agar dapat dipergunakan
+								sebagaimana mestinya.
+							</p>
+						</div>
+
+						{/* Signature */}
+						<div className="mt-6 flex justify-end">
+							<div className="text-center w-64">
+								<p className="mb-16">
+									Ditetapkan pada tanggal: <br />
+									<strong>
+										{new Date(decidedAt).toLocaleDateString("id-ID", {
+											year: "numeric",
+											month: "long",
+											day: "numeric",
+										})}
+									</strong>
+								</p>
+								<p className="font-bold underline">Direktur Nusadaya Academy</p>
+							</div>
 						</div>
 					</div>
 				</div>

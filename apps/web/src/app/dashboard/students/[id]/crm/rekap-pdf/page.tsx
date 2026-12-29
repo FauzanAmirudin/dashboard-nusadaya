@@ -254,7 +254,7 @@ function CrmRekapPdfContent() {
 			) : (
 				<div
 					ref={reportSheetRef}
-					className="printable-area max-w-4xl mx-auto flex flex-col items-center gap-8 print:p-0 print:gap-0"
+					className="printable-area max-w-4xl mx-auto overflow-x-auto print:overflow-visible flex flex-col items-center gap-8 print:p-0 print:gap-0"
 				>
 					<StudentProgressReportSheet
 						student={studentData}

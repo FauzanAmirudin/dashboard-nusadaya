@@ -1755,39 +1755,39 @@ export function TabKeuangan({
 					fetchFinanceDocs();
 					onUpdate();
 				}}
-			/>
-
-			{/* 3. Dana Talangan Section */}
-			<DanaTalanganSection
-				studentId={studentId}
-				formData={formData}
-				canEdit={canEdit}
-				isEditingUtama={isEditingUtama}
-				handleFieldChange={handleFieldChange}
-				intPct={intPct}
-				kebPct={kebPct}
-				talanganSemCount={talanganSemCount}
-				talanganSemListText={talanganSemListText}
-				t1SemesterNominal={t1SemesterNominal}
-				t1InterviewNominal={t1InterviewNominal}
-				totalTahap1Nominal={totalTahap1Nominal}
-				totalTahap2Nominal={totalTahap2Nominal}
-				t1Paid={t1Paid}
-				t2Paid={t2Paid}
-				isTahap1Lunas={isTahap1Lunas}
-				isTahap2Lunas={isTahap2Lunas}
-				t1Installments={t1Installments}
-				t2Installments={t2Installments}
-				openTalanganModal={openTalanganModal}
-				handleDeleteTalanganInstallment={handleDeleteTalanganInstallment}
-				hasAdminTalanganDoc={hasAdminTalanganDoc}
-				preventMinus={preventMinus}
-				handleToggleStatus={handleToggleStatus}
-				onUpdate={() => {
-					fetchFinanceDocs();
-					onUpdate();
-				}}
-			/>
+			>
+				{/* 3. Dana Talangan Section */}
+				<DanaTalanganSection
+					studentId={studentId}
+					formData={formData}
+					canEdit={canEdit}
+					isEditingUtama={isEditingUtama}
+					handleFieldChange={handleFieldChange}
+					intPct={intPct}
+					kebPct={kebPct}
+					talanganSemCount={talanganSemCount}
+					talanganSemListText={talanganSemListText}
+					t1SemesterNominal={t1SemesterNominal}
+					t1InterviewNominal={t1InterviewNominal}
+					totalTahap1Nominal={totalTahap1Nominal}
+					totalTahap2Nominal={totalTahap2Nominal}
+					t1Paid={t1Paid}
+					t2Paid={t2Paid}
+					isTahap1Lunas={isTahap1Lunas}
+					isTahap2Lunas={isTahap2Lunas}
+					t1Installments={t1Installments}
+					t2Installments={t2Installments}
+					openTalanganModal={openTalanganModal}
+					handleDeleteTalanganInstallment={handleDeleteTalanganInstallment}
+					hasAdminTalanganDoc={hasAdminTalanganDoc}
+					preventMinus={preventMinus}
+					handleToggleStatus={handleToggleStatus}
+					onUpdate={() => {
+						fetchFinanceDocs();
+						onUpdate();
+					}}
+				/>
+			</PembayaranUtamaSection>
 
 			{/* 4. Biaya Tambahan Section */}
 			<BiayaTambahanSection

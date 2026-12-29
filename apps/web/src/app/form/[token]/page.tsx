@@ -23,6 +23,7 @@ import {
 import { HealthQuestion } from "@/components/common/HealthQuestion";
 import { OptionSelect } from "@/components/common/OptionSelect";
 import { RegionFields } from "@/components/common/RegionFields";
+import { RumahJuangField } from "@/components/common/RumahJuangField";
 import { YesNoWithDetail } from "@/components/common/YesNoWithDetail";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -168,6 +169,7 @@ const mapExistingDataToFormData = (d: any) => {
 		ayahIncome: d.extraData?.ayahIncome || "",
 		ibuIncome: d.extraData?.ibuIncome || "",
 		waliIncome: d.extraData?.waliIncome || "",
+		rumahJuang: d.extraData?.rumahJuang ? "Ya" : "",
 		congenitalDisease: d.congenitalDisease || "",
 		height: d.height ? String(d.height) : "",
 		weight: d.weight ? String(d.weight) : "",
@@ -422,6 +424,7 @@ export default function FormMahasiswaPublic() {
 
 		// Tab 7: Informasi PMB & Referensi
 		period: "",
+		rumahJuang: "",
 		referralCategory: "",
 		referralInstitutionName: "",
 		referralContactName: "",
@@ -1207,6 +1210,7 @@ export default function FormMahasiswaPublic() {
 				ayahIncome,
 				ibuIncome,
 				waliIncome,
+				rumahJuang,
 				waliRole: _waliRole,
 				...baseData
 			} = formData;
@@ -1218,6 +1222,7 @@ export default function FormMahasiswaPublic() {
 					ayahIncome,
 					ibuIncome,
 					waliIncome,
+					rumahJuang: rumahJuang === "Ya",
 					hasBoneFracture: hasBoneFracture === "Ya",
 					boneFractureLocation,
 					boneFractureYear,
@@ -3686,6 +3691,11 @@ export default function FormMahasiswaPublic() {
 											map={rejectedFieldsMap}
 										/>
 									</div>
+
+									<RumahJuangField
+										value={formData.rumahJuang}
+										onChange={(v) => updateData("rumahJuang", v)}
+									/>
 								</div>
 							</section>
 

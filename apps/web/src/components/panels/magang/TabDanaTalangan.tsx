@@ -7,11 +7,9 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { DocumentUpload } from "@/components/ui/DocumentUpload";
 import { API_URL, getToken } from "@/lib/eden";
 import { openDocumentReview } from "@/utils/document-review";
-import { formatDate } from "@/utils/format";
-import { getAgencyPaymentTermsSummary } from "@/utils/panel-logic";
+import { AgencyPaymentSummary } from "./AgencyPaymentSummary";
 
 interface TabDanaTalanganProps {
 	studentId: number;
@@ -579,115 +577,7 @@ export function TabDanaTalangan({
 			</section>
 
 			{/* Pembayaran kampus ke agensi mitra (dicatat Finance, hanya baca) */}
-			{(() => {
-				const agencyTerms = getAgencyPaymentTermsSummary(data, destCountry);
-				const done = agencyTerms.filter((t) => t.paid).length;
-				return (
-					<section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-						<div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-6">
-							<div className="min-w-0">
-								<h3 className="text-sm sm:text-base font-bold text-slate-900">
-									Pembayaran Kampus ke Agensi
-								</h3>
-								<p className="mt-0.5 text-xs text-slate-500">
-									Data dari Panel Finance, hanya baca.
-								</p>
-							</div>
-							<span
-								className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
-									done >= agencyTerms.length
-										? "bg-emerald-100 text-emerald-800"
-										: "bg-amber-100 text-amber-800"
-								}`}
-							>
-								{done} / {agencyTerms.length} lunas
-							</span>
-						</div>
-
-						<div className="divide-y divide-slate-100 p-4 sm:p-6">
-							{agencyTerms.map((term) => {
-								const docKey = term.key === "dp" ? "agen_dp" : "agen_pelunasan";
-								const pill = term.paid
-									? {
-											text: "Lunas",
-											cls: "border-emerald-200 bg-emerald-50 text-emerald-800",
-										}
-									: term.isOverdue
-										? {
-												text: "Perlu Dibayar",
-												cls: "border-amber-200 bg-amber-50 text-amber-800",
-											}
-										: {
-												text: "Menunggu Pemicu",
-												cls: "border-slate-200 bg-white text-slate-600",
-											};
-
-								return (
-									<div
-										key={term.key}
-										className="space-y-3 py-4 first:pt-0 last:pb-0"
-									>
-										<div className="flex items-start justify-between gap-3">
-											<div className="min-w-0">
-												<h4 className="text-sm font-semibold text-slate-900">
-													{term.label}
-												</h4>
-												<p className="mt-0.5 text-xs text-slate-500">
-													Pemicu: {term.triggerLabel}
-												</p>
-												{term.reminderText && (
-													<p
-														role="status"
-														className="mt-1 text-xs font-medium text-amber-800"
-													>
-														{term.reminderText}
-													</p>
-												)}
-											</div>
-											<span
-												className={`shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${pill.cls}`}
-											>
-												{pill.text}
-											</span>
-										</div>
-
-										<div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200/80 bg-slate-50/50 p-3 text-xs sm:grid-cols-2">
-											<div>
-												<span className="block text-slate-500">Nominal</span>
-												<span className="font-semibold tabular-nums text-slate-900">
-													{term.nominal !== null
-														? formatRupiah(term.nominal)
-														: "Belum diisi"}
-												</span>
-											</div>
-											<div>
-												<span className="block text-slate-500">
-													Tanggal Bayar
-												</span>
-												<span className="font-medium text-slate-900">
-													{term.paidDate ? formatDate(term.paidDate) : "-"}
-												</span>
-											</div>
-										</div>
-
-										<div>
-											<p className="text-xs font-medium text-slate-600">
-												Bukti Pembayaran (Finance)
-											</p>
-											<DocumentUpload
-												studentId={studentId}
-												panel="finance"
-												documentKey={docKey}
-												canEdit={false}
-											/>
-										</div>
-									</div>
-								);
-							})}
-						</div>
-					</section>
-				);
-			})()}
+			<AgencyPaymentSummary studentId={studentId} />
 
 			{/* Modal Pratinjau Bukti Pembayaran */}
 			<FilePreviewDialog

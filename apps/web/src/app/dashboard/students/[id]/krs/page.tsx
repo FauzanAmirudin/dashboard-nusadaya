@@ -1,64 +1,24 @@
 "use client";
 
-import {
-	ArrowLeft,
-	FileText,
-	GraduationCap,
-	Loader2,
-	Printer,
-	ShieldCheck,
-} from "lucide-react";
+import { ArrowLeft, FileText, Loader2, Printer } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { KopSurat } from "@/components/common/KopSurat";
-import { Badge } from "@/components/ui/badge";
+import { KrsDocument } from "@/components/common/KrsDocument";
 import { Button } from "@/components/ui/button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/ui/select";
 import { API_URL, getToken } from "@/lib/eden";
 
 function StudentKrsPrintContent() {
 	const params = useParams();
-	const searchParams = useSearchParams();
-	const router = useRouter();
-
 	const studentId = Number(params.id);
-	const initialSemester = Number(searchParams.get("semester")) || 1;
-
-	const [selectedSemester, setSelectedSemester] =
-		useState<number>(initialSemester);
 	const [isLoading, setIsLoading] = useState(true);
-	const [summaryData, setSummaryData] = useState<any>(null);
 	// AKD-093: isi KRS diambil dari data KRS (bukan KHS)
 	const [krsData, setKrsData] = useState<any>(null);
 
 	const fetchKrsData = useCallback(async () => {
 		setIsLoading(true);
 		try {
-			const res = await fetch(
-				`${API_URL}/students/${studentId}/academic/khs?semester=${selectedSemester}&_t=${Date.now()}`,
-				{
-					headers: {
-						Authorization: `Bearer ${getToken()}`,
-						"Cache-Control": "no-cache",
-						Pragma: "no-cache",
-					},
-					cache: "no-store",
-				},
-			);
-			const json = await res.json();
-			if (json.success && json.data) {
-				setSummaryData(json.data);
-			} else {
-				toast.error(json.message || "Gagal memuat data KRS");
-			}
 			const krsRes = await fetch(
 				`${API_URL}/krs/student/${studentId}?_t=${Date.now()}`,
 				{
@@ -68,12 +28,15 @@ function StudentKrsPrintContent() {
 			);
 			const krsJson = await krsRes.json().catch(() => null);
 			setKrsData(krsJson?.success ? krsJson.data : null);
+			if (!krsJson?.success) {
+				toast.error(krsJson?.message || "Gagal memuat data KRS");
+			}
 		} catch {
 			toast.error("Gagal terhubung ke server");
 		} finally {
 			setIsLoading(false);
 		}
-	}, [studentId, selectedSemester]);
+	}, [studentId]);
 
 	useEffect(() => {
 		if (studentId) {
@@ -128,48 +91,12 @@ function StudentKrsPrintContent() {
 			window.removeEventListener("course-attendance-updated", handleSync);
 			if (bc) bc.close();
 		};
-	}, [studentId, selectedSemester, fetchKrsData]);
+	}, [studentId, fetchKrsData]);
 
-	const grades = (krsData?.courses || []).map((c: any) => ({
-		courseId: c.courseId,
-		name: c.name,
-		code: c.code,
-		sks: c.sks,
-		dosenName: c.dosenName,
-		isCustomEnrollment: c.source === "manual",
-	}));
-	const totalSksTaken = krsData?.totalSks || 0;
+	const semester: number = krsData?.semester || 1;
 	// AKD-094: cetak KRS hanya setelah disetujui PA (atau Final)
 	const krsStatus: string = krsData?.krsStatus || "draf";
 	const canPrintKrs = krsStatus === "disetujui_pa" || krsStatus === "final";
-
-	// Konversi angka semester ke angka Romawi
-	const toRoman = (num: number) => {
-		const romanMap: Record<number, string> = {
-			1: "I",
-			2: "II",
-			3: "III",
-			4: "IV",
-			5: "V",
-			6: "VI",
-			7: "VII",
-			8: "VIII",
-		};
-		return romanMap[num] || num.toString();
-	};
-
-	// Tahun akademik dinamis berdasarkan semester dan tahun saat ini
-	const currentYear = new Date().getFullYear();
-	const isGanjil = selectedSemester % 2 !== 0;
-	const tahunAkademik = isGanjil
-		? `GANJIL ${currentYear} / ${currentYear + 1}`
-		: `GENAP ${currentYear} / ${currentYear + 1}`;
-
-	const todayFormatted = new Date().toLocaleDateString("id-ID", {
-		day: "numeric",
-		month: "long",
-		year: "numeric",
-	});
 
 	return (
 		<div className="min-h-screen bg-slate-100/70 p-4 sm:p-6 lg:p-8 print:p-0 print:bg-white text-slate-900">
@@ -227,7 +154,7 @@ function StudentKrsPrintContent() {
 			/>
 
 			{/* Top Control Bar - Hidden in Print */}
-			<div className="max-w-4xl mx-auto mb-6 flex items-center justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-xs print:hidden">
+			<div className="max-w-4xl mx-auto mb-6 flex flex-wrap items-center justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-xs print:hidden">
 				<div className="flex items-center gap-3">
 					<Link
 						href={`/dashboard/students/${studentId}?tab=akademik&subtab=nilai-khs`}
@@ -244,34 +171,8 @@ function StudentKrsPrintContent() {
 				</div>
 
 				<div className="flex flex-wrap items-center gap-2.5 justify-end">
-					<div className="flex items-center gap-1.5">
-						<span className="text-xs font-semibold text-slate-600">
-							Semester:
-						</span>
-						<Select
-							value={selectedSemester.toString()}
-							onValueChange={(val) => {
-								const s = Number(val);
-								setSelectedSemester(s);
-								router.push(
-									`/dashboard/students/${studentId}/krs?semester=${s}`,
-								);
-							}}
-						>
-							<SelectTrigger className="w-32 h-8 text-xs bg-slate-50 border-slate-200 font-medium">
-								<SelectValue placeholder="Semester" />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value="1">Semester 1</SelectItem>
-								<SelectItem value="2">Semester 2</SelectItem>
-								<SelectItem value="3">Semester 3</SelectItem>
-								<SelectItem value="4">Semester 4</SelectItem>
-							</SelectContent>
-						</Select>
-					</div>
-
 					<Link
-						href={`/dashboard/students/${studentId}/khs?semester=${selectedSemester}`}
+						href={`/dashboard/students/${studentId}/khs?semester=${semester}`}
 					>
 						<Button
 							variant="outline"
@@ -308,7 +209,6 @@ function StudentKrsPrintContent() {
 				</p>
 			)}
 
-			{/* Main Document Paper Sheet (Template Sesuai Gambar User) */}
 			{isLoading ? (
 				<div className="max-w-4xl mx-auto bg-white p-16 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center justify-center space-y-3">
 					<Loader2 className="w-8 h-8 animate-spin text-[#0517B0]" />
@@ -317,213 +217,22 @@ function StudentKrsPrintContent() {
 					</p>
 				</div>
 			) : (
-				<div className="font-dokumen printable-area max-w-4xl mx-auto bg-white p-6 sm:p-10 rounded-xl border border-slate-200 shadow-sm print:shadow-none print:border-none print:p-0 space-y-4 text-black">
-					<KopSurat />
-
-					{/* Judul Dokumen */}
-					<div className="text-center py-1">
-						<h3 className="text-lg sm:text-xl font-bold uppercase tracking-wider text-black underline underline-offset-4">
-							KARTU RENCANA STUDI
-						</h3>
-					</div>
-
-					{/* Identitas Mahasiswa (2 Kolom Rapi dengan Titik Dua Sejajar Sesuai Template) */}
-					<div className="text-[12px] text-black font-sans leading-relaxed pt-1 pb-2">
-						<div className="grid grid-cols-2 gap-x-6 gap-y-1">
-							{/* Kolom Kiri */}
-							<div className="space-y-1">
-								<div className="flex">
-									<span className="w-32 shrink-0">Nama Mahasiswa</span>
-									<span className="mr-2">:</span>
-									<span className="font-bold uppercase tracking-wide">
-										{summaryData?.name || "-"}
-									</span>
-								</div>
-								<div className="flex">
-									<span className="w-32 shrink-0">Kelas</span>
-									<span className="mr-2">:</span>
-									<span className="font-semibold">
-										{summaryData?.rombel || "Kelas A"}
-									</span>
-								</div>
-								<div className="flex">
-									<span className="w-32 shrink-0">Prodi</span>
-									<span className="mr-2">:</span>
-									<span className="font-semibold uppercase">
-										{summaryData?.program || "HOSPITALITY & CRUISE LINE"}
-									</span>
-								</div>
-								<div className="flex">
-									<span className="w-32 shrink-0">Jenis Kelamin</span>
-									<span className="mr-2">:</span>
-									<span>{summaryData?.gender || "Laki-laki"}</span>
-								</div>
-							</div>
-
-							{/* Kolom Kanan */}
-							<div className="space-y-1">
-								<div className="flex">
-									<span className="w-36 shrink-0">No. Induk Mahasiswa</span>
-									<span className="mr-2">:</span>
-									<span className="font-mono font-bold">
-										{summaryData?.nim || studentId}
-									</span>
-								</div>
-								<div className="flex">
-									<span className="w-36 shrink-0">Semester</span>
-									<span className="mr-2">:</span>
-									<span className="font-bold">{toRoman(selectedSemester)}</span>
-								</div>
-								<div className="flex">
-									<span className="w-36 shrink-0">Tahun Akademik</span>
-									<span className="mr-2">:</span>
-									<span className="font-semibold uppercase">
-										{tahunAkademik}
-									</span>
-								</div>
-								<div className="flex">
-									<span className="w-36 shrink-0">Angkatan</span>
-									<span className="mr-2">:</span>
-									<span>{summaryData?.cohort || currentYear}</span>
-								</div>
-							</div>
-						</div>
-					</div>
-
-					{/* Tabel KRS Sesuai Format Gambar Template */}
-					<div className="overflow-hidden">
-						<table className="table-zebra w-full text-[11px] border border-black border-collapse font-sans">
-							<thead>
-								<tr className="border-b border-black text-center font-bold">
-									<th className="border-r border-black w-12 py-1.5 px-2">
-										No. Urut
-									</th>
-									<th className="border-r border-black py-1.5 px-3 text-center">
-										Mata Kuliah
-									</th>
-									<th className="border-r border-black w-24 py-1.5 px-2">
-										Kode MK
-									</th>
-									<th className="border-r border-black w-12 py-1.5 px-2">K</th>
-									<th className="border-r border-black py-1.5 px-3 text-center">
-										Dosen Pembina Mata Kuliah
-									</th>
-									<th className="w-16 py-1.5 px-2 text-center">Ket</th>
-								</tr>
-							</thead>
-							<tbody>
-								{grades.length === 0 ? (
-									<tr>
-										<td
-											colSpan={6}
-											className="border-b border-black text-center py-6 italic text-neutral-500"
-										>
-											Belum ada mata kuliah yang terdaftar untuk semester{" "}
-											{selectedSemester}
-										</td>
-									</tr>
-								) : (
-									grades.map((item: any, idx: number) => (
-										<tr
-											key={item.courseId || idx}
-											className="border-b border-black"
-										>
-											<td className="border-r border-black text-center py-1.5 px-2 font-mono">
-												{idx + 1}
-											</td>
-											<td className="border-r border-black py-1.5 px-3 uppercase font-medium">
-												{item.name}
-											</td>
-											<td className="border-r border-black text-center py-1.5 px-2 font-mono uppercase">
-												{item.code}
-											</td>
-											<td className="border-r border-black text-center py-1.5 px-2 font-bold font-mono">
-												{item.sks}
-											</td>
-											<td className="border-r border-black py-1.5 px-3 uppercase">
-												{item.dosenName || "-"}
-											</td>
-											<td className="text-center py-1.5 px-2">
-												{item.isCustomEnrollment ? "Tambahan" : "Wajib"}
-											</td>
-										</tr>
-									))
-								)}
-
-								{/* Baris Total Jumlah SKS Diambil */}
-								<tr className="border-t-2 border-black font-bold">
-									<td
-										colSpan={3}
-										className="border-r border-black text-center py-1.5 px-3 uppercase tracking-wider"
-									>
-										Jumlah SKS Diambil
-									</td>
-									<td className="border-r border-black text-center py-1.5 px-2 font-bold font-mono text-xs">
-										{totalSksTaken}
-									</td>
-									<td className="border-r border-black" />
-									<td />
-								</tr>
-							</tbody>
-						</table>
-					</div>
-
-					{/* Lembar Pengesahan Resmi */}
-					<div
-						className="grid grid-cols-2 gap-8 pt-8 text-xs text-center border-t border-slate-300 print:pt-6"
-						style={{ pageBreakInside: "avoid" }}
-					>
-						<div className="space-y-16">
-							<div>
-								<p className="text-slate-600">Mengetahui,</p>
-								<p className="font-bold text-slate-900">
-									Dosen Pembimbing Akademik (PA)
-								</p>
-							</div>
-							<div>
-								<p className="font-bold underline text-slate-900 uppercase">
-									{summaryData?.paName || "Dosen Pembimbing Akademik"}
-								</p>
-								<p className="text-[11px] text-slate-500">
-									NIDN / NIP Nusadaya Academy
-								</p>
-							</div>
-						</div>
-
-						<div className="space-y-16">
-							<div>
-								<p className="text-slate-600">Denpasar, {todayFormatted}</p>
-								<p className="font-bold text-slate-900">
-									Kepala Bagian BAAK Akademik
-								</p>
-							</div>
-							<div>
-								<p className="font-bold underline text-slate-900 uppercase">
-									Divisi Akademik Nusadaya
-								</p>
-								<p className="text-[11px] text-slate-500">
-									Biro Administrasi Akademik & Kemahasiswaan
-								</p>
-							</div>
-						</div>
-					</div>
-
-					{/* Footer Catatan Legalitas Dokumen */}
-					<div
-						className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-[10px] text-slate-500 print:pt-2"
-						style={{ pageBreakInside: "avoid" }}
-					>
-						<div className="flex items-center gap-1.5">
-							<ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-							<span>
-								Dokumen Kartu Rencana Studi (KRS) ini diterbitkan secara sah
-								oleh Sistem BAAK Terpadu Nusadaya Academy dan tersinkronisasi
-								langsung ke modul perkuliahan.
-							</span>
-						</div>
-						<div className="font-mono shrink-0 text-slate-400">
-							Dicetak: {new Date().toLocaleString("id-ID")}
-						</div>
+				<div className="overflow-x-auto print:overflow-visible">
+					<div className="printable-area lembar-a4 [--tepi:8mm_10mm]">
+						<KrsDocument
+							name={krsData?.student?.name}
+							nim={krsData?.student?.nim}
+							program={krsData?.student?.program}
+							semester={semester}
+							termName={krsData?.term?.name}
+							courses={(krsData?.courses || []).map((c: any) => ({
+								code: c.code,
+								name: c.name,
+								sks: c.sks,
+								dosen: c.dosenName,
+							}))}
+							totalSks={krsData?.totalSks || 0}
+						/>
 					</div>
 				</div>
 			)}

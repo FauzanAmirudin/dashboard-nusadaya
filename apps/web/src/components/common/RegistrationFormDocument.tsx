@@ -130,263 +130,269 @@ export function RegistrationFormDocument({ data }: { data: Data }) {
 				</Button>
 			</div>
 
-			<article className="font-dokumen printable-area mx-auto max-w-[210mm] bg-white p-[14mm] shadow-sm print:max-w-none print:p-0 print:shadow-none">
-				<KopSurat />
-				<div className="mt-2 flex items-end justify-between text-[11px] text-slate-600">
-					<p className="font-bold text-slate-900">
-						Formulir Pendaftaran Mahasiswa Baru
-					</p>
-					<div className="text-right text-[10px] text-slate-500">
-						<p>Tanggal isi: {fmtDate(data.submittedAt || new Date())}</p>
-						{data.id && <p>No. Formulir: #{data.id}</p>}
+			<div className="overflow-x-auto print:overflow-visible">
+				<article className="font-dokumen printable-area lembar-a4 [--tepi:14mm]">
+					<KopSurat />
+					<div className="mt-2 flex items-end justify-between text-[11px] text-slate-600">
+						<p className="font-bold text-slate-900">
+							Formulir Pendaftaran Mahasiswa Baru
+						</p>
+						<div className="text-right text-[10px] text-slate-500">
+							<p>Tanggal isi: {fmtDate(data.submittedAt || new Date())}</p>
+							{data.id && <p>No. Formulir: #{data.id}</p>}
+						</div>
 					</div>
-				</div>
 
-				<Section title="A. Data Mahasiswa">
-					<Rows
-						rows={[
-							["Nama Lengkap", data.name],
-							["Nama Panggilan", data.nickname],
-							[
-								"Tempat, Tanggal Lahir",
-								`${val(data.birthPlace)}, ${fmtDate(data.birthDate)}`,
-							],
-							["Jenis Kelamin", data.gender],
-							["Agama", data.religion],
-							["Kewarganegaraan", data.nationality],
-							["Alamat", address],
-							["Tinggal Dengan", data.livingWith],
-							["No. HP / WhatsApp", data.phone],
-							["Email", data.email],
-						]}
-					/>
-				</Section>
-
-				<Section title="B. Pendidikan">
-					<Rows
-						rows={[
-							[
-								"Program / Peminatan",
-								[data.program, data.subProgram].filter(Boolean).join(" / "),
-							],
-							["Pilihan Kelas", data.classType],
-							[
-								"Angkatan / Tahun Ajaran",
-								`${val(data.batch)} / ${val(data.academicYear)}`,
-							],
-							["Batch Pendaftaran", data.period],
-							["Pendidikan Terakhir", x.lastEducation],
-							["Sekolah Asal", data.schoolOrigin],
-							[
-								"Jurusan / Tahun Lulus",
-								`${val(data.schoolMajor)} / ${val(data.graduationYear)}`,
-							],
-							[
-								"Pernah Kuliah",
-								x.priorCollege ? `Pernah — ${x.priorCollege}` : "Belum pernah",
-							],
-						]}
-					/>
-				</Section>
-
-				<Section title="C. Kesehatan">
-					<Rows
-						rows={[
-							[
-								"Golongan Darah / Ukuran Baju",
-								`${val(data.bloodType)} / ${val(data.clothingSize)}`,
-							],
-							[
-								"Tinggi / Berat Badan",
-								`${data.height ? `${data.height} cm` : "-"} / ${data.weight ? `${data.weight} kg` : "-"}`,
-							],
-							["Riwayat Penyakit", data.diseaseHistory],
-							["Penyakit Bawaan", data.congenitalDisease],
-							[
-								"Patah Tulang",
-								x.hasBoneFracture
-									? `Pernah — ${val(x.boneFractureLocation)} (${val(x.boneFractureYear)})`
-									: "Tidak pernah",
-							],
-							[
-								"Operasi",
-								x.hasSurgery
-									? `Pernah — ${val(x.surgeryType)} (${val(x.surgeryYear)})`
-									: "Tidak pernah",
-							],
-						]}
-					/>
-				</Section>
-
-				<Section title="D. Orang Tua / Wali">
-					<table className="table-zebra w-full border-collapse text-[11px] leading-snug">
-						<thead>
-							<tr className="bg-slate-100 text-left">
-								<th className="border border-slate-300 px-1.5 py-1 w-[22%]" />
-								{parents.map(([label]) => (
-									<th
-										key={label}
-										className="border border-slate-300 px-1.5 py-1"
-									>
-										{label}
-									</th>
-								))}
-							</tr>
-						</thead>
-						<tbody>
-							{(
+					<Section title="A. Data Mahasiswa">
+						<Rows
+							rows={[
+								["Nama Lengkap", data.name],
+								["Nama Panggilan", data.nickname],
 								[
-									["Nama", "name"],
-									["Tempat, Tgl Lahir", "ttl"],
-									["Keadaan / Hubungan", "status"],
-									["Pendidikan", "education"],
-									["Pekerjaan", "job"],
-									["Rentang Pendapatan", "income"],
-									["No. HP", "phone"],
-									["Email", "email"],
-								] as const
-							).map(([label, key]) => (
-								<tr key={key} className="align-top">
-									<td className="border border-slate-300 px-1.5 py-1 text-slate-600">
-										{label}
-									</td>
-									{parents.map(([who, p]) => (
-										<td
-											key={who}
-											className="border border-slate-300 px-1.5 py-1 font-medium [overflow-wrap:anywhere]"
-										>
-											{val((p as any)[key])}
-										</td>
-									))}
-								</tr>
-							))}
-						</tbody>
-					</table>
-				</Section>
+									"Tempat, Tanggal Lahir",
+									`${val(data.birthPlace)}, ${fmtDate(data.birthDate)}`,
+								],
+								["Jenis Kelamin", data.gender],
+								["Agama", data.religion],
+								["Kewarganegaraan", data.nationality],
+								["Alamat", address],
+								["Tinggal Dengan", data.livingWith],
+								["No. HP / WhatsApp", data.phone],
+								["Email", data.email],
+							]}
+						/>
+					</Section>
 
-				<Section title="E. Kontak Darurat">
-					<table className="table-zebra w-full border-collapse text-[11px]">
-						<thead>
-							<tr className="bg-slate-100 text-left">
-								<th className="w-6 border border-slate-300 px-1.5 py-1 text-center">
-									No
-								</th>
-								<th className="border border-slate-300 px-1.5 py-1">Nama</th>
-								<th className="border border-slate-300 px-1.5 py-1">
-									No. WhatsApp
-								</th>
-								<th className="border border-slate-300 px-1.5 py-1">
-									Hubungan
-								</th>
-							</tr>
-						</thead>
-						<tbody>
-							{emergency.length === 0 && (
-								<tr>
-									<td
-										colSpan={4}
-										className="border border-slate-300 px-1.5 py-1"
-									>
-										-
-									</td>
-								</tr>
-							)}
-							{emergency.map((c, i) => (
-								<tr key={i}>
-									<td className="w-6 border border-slate-300 px-1.5 py-1 text-center">
-										{i + 1}
-									</td>
-									<td className="border border-slate-300 px-1.5 py-1 font-medium">
-										{val(c.name)}
-									</td>
-									<td className="border border-slate-300 px-1.5 py-1">
-										{val(c.phone)}
-									</td>
-									<td className="border border-slate-300 px-1.5 py-1">
-										{val(c.relation)}
-										{c.note ? ` — ${c.note}` : ""}
-									</td>
-								</tr>
-							))}
-						</tbody>
-					</table>
-				</Section>
+					<Section title="B. Pendidikan">
+						<Rows
+							rows={[
+								[
+									"Program / Peminatan",
+									[data.program, data.subProgram].filter(Boolean).join(" / "),
+								],
+								["Pilihan Kelas", data.classType],
+								[
+									"Angkatan / Tahun Ajaran",
+									`${val(data.batch)} / ${val(data.academicYear)}`,
+								],
+								["Batch Pendaftaran", data.period],
+								["Pendidikan Terakhir", x.lastEducation],
+								["Sekolah Asal", data.schoolOrigin],
+								[
+									"Jurusan / Tahun Lulus",
+									`${val(data.schoolMajor)} / ${val(data.graduationYear)}`,
+								],
+								[
+									"Pernah Kuliah",
+									x.priorCollege
+										? `Pernah — ${x.priorCollege}`
+										: "Belum pernah",
+								],
+							]}
+						/>
+					</Section>
 
-				<Section title="F. Referral & Rekomendasi">
-					<Rows
-						rows={[
-							[
-								"Direkomendasikan oleh",
-								[data.recommendedBy, data.recommenderName]
-									.filter(Boolean)
-									.join(" — "),
-							],
-							[
-								"Asal Referral",
-								[data.referralInstitutionName, data.referralContactName]
-									.filter(Boolean)
-									.join(" — "),
-							],
-						]}
-					/>
-					{friends.length > 0 && (
-						<table className="table-zebra mt-2 w-full border-collapse text-[11px]">
+					<Section title="C. Kesehatan">
+						<Rows
+							rows={[
+								[
+									"Golongan Darah / Ukuran Baju",
+									`${val(data.bloodType)} / ${val(data.clothingSize)}`,
+								],
+								[
+									"Tinggi / Berat Badan",
+									`${data.height ? `${data.height} cm` : "-"} / ${data.weight ? `${data.weight} kg` : "-"}`,
+								],
+								["Riwayat Penyakit", data.diseaseHistory],
+								["Penyakit Bawaan", data.congenitalDisease],
+								[
+									"Patah Tulang",
+									x.hasBoneFracture
+										? `Pernah — ${val(x.boneFractureLocation)} (${val(x.boneFractureYear)})`
+										: "Tidak pernah",
+								],
+								[
+									"Operasi",
+									x.hasSurgery
+										? `Pernah — ${val(x.surgeryType)} (${val(x.surgeryYear)})`
+										: "Tidak pernah",
+								],
+							]}
+						/>
+					</Section>
+
+					<Section title="D. Orang Tua / Wali">
+						<table className="table-zebra w-full border-collapse text-[11px] leading-snug">
 							<thead>
 								<tr className="bg-slate-100 text-left">
-									<th className="w-6 border border-slate-300 px-1.5 py-1">#</th>
-									<th className="border border-slate-300 px-1.5 py-1">
-										Kontak Prospek
+									<th className="border border-slate-300 px-1.5 py-1 w-[22%]" />
+									{parents.map(([label]) => (
+										<th
+											key={label}
+											className="border border-slate-300 px-1.5 py-1"
+										>
+											{label}
+										</th>
+									))}
+								</tr>
+							</thead>
+							<tbody>
+								{(
+									[
+										["Nama", "name"],
+										["Tempat, Tgl Lahir", "ttl"],
+										["Keadaan / Hubungan", "status"],
+										["Pendidikan", "education"],
+										["Pekerjaan", "job"],
+										["Rentang Pendapatan", "income"],
+										["No. HP", "phone"],
+										["Email", "email"],
+									] as const
+								).map(([label, key]) => (
+									<tr key={key} className="align-top">
+										<td className="border border-slate-300 px-1.5 py-1 text-slate-600">
+											{label}
+										</td>
+										{parents.map(([who, p]) => (
+											<td
+												key={who}
+												className="border border-slate-300 px-1.5 py-1 font-medium [overflow-wrap:anywhere]"
+											>
+												{val((p as any)[key])}
+											</td>
+										))}
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</Section>
+
+					<Section title="E. Kontak Darurat">
+						<table className="table-zebra w-full border-collapse text-[11px]">
+							<thead>
+								<tr className="bg-slate-100 text-left">
+									<th className="w-6 border border-slate-300 px-1.5 py-1 text-center">
+										No
 									</th>
+									<th className="border border-slate-300 px-1.5 py-1">Nama</th>
 									<th className="border border-slate-300 px-1.5 py-1">
 										No. WhatsApp
 									</th>
 									<th className="border border-slate-300 px-1.5 py-1">
-										Asal / Hubungan
+										Hubungan
 									</th>
 								</tr>
 							</thead>
 							<tbody>
-								{friends.map((f, i) => (
+								{emergency.length === 0 && (
+									<tr>
+										<td
+											colSpan={4}
+											className="border border-slate-300 px-1.5 py-1"
+										>
+											-
+										</td>
+									</tr>
+								)}
+								{emergency.map((c, i) => (
 									<tr key={i}>
-										<td className="border border-slate-300 px-1.5 py-1 text-center">
+										<td className="w-6 border border-slate-300 px-1.5 py-1 text-center">
 											{i + 1}
 										</td>
 										<td className="border border-slate-300 px-1.5 py-1 font-medium">
-											{val(f.name)}
+											{val(c.name)}
 										</td>
 										<td className="border border-slate-300 px-1.5 py-1">
-											{val(f.phone)}
+											{val(c.phone)}
 										</td>
 										<td className="border border-slate-300 px-1.5 py-1">
-											{val(f.schoolOrRelation || f.school_or_relation)}
+											{val(c.relation)}
+											{c.note ? ` — ${c.note}` : ""}
 										</td>
 									</tr>
 								))}
 							</tbody>
 						</table>
-					)}
-				</Section>
+					</Section>
 
-				<Section title="G. Pernyataan">
-					<p className="text-[11px] leading-relaxed text-slate-800">
-						Saya menyatakan bahwa seluruh data pada formulir ini adalah benar
-						dan dapat dipertanggungjawabkan. Apabila di kemudian hari ditemukan
-						ketidaksesuaian, saya bersedia menerima konsekuensi sesuai ketentuan
-						yang berlaku di OneData Nusadaya.
-					</p>
-				</Section>
+					<Section title="F. Referral & Rekomendasi">
+						<Rows
+							rows={[
+								[
+									"Direkomendasikan oleh",
+									[data.recommendedBy, data.recommenderName]
+										.filter(Boolean)
+										.join(" — "),
+								],
+								[
+									"Asal Referral",
+									[data.referralInstitutionName, data.referralContactName]
+										.filter(Boolean)
+										.join(" — "),
+								],
+							]}
+						/>
+						{friends.length > 0 && (
+							<table className="table-zebra mt-2 w-full border-collapse text-[11px]">
+								<thead>
+									<tr className="bg-slate-100 text-left">
+										<th className="w-6 border border-slate-300 px-1.5 py-1">
+											#
+										</th>
+										<th className="border border-slate-300 px-1.5 py-1">
+											Kontak Prospek
+										</th>
+										<th className="border border-slate-300 px-1.5 py-1">
+											No. WhatsApp
+										</th>
+										<th className="border border-slate-300 px-1.5 py-1">
+											Asal / Hubungan
+										</th>
+									</tr>
+								</thead>
+								<tbody>
+									{friends.map((f, i) => (
+										<tr key={i}>
+											<td className="border border-slate-300 px-1.5 py-1 text-center">
+												{i + 1}
+											</td>
+											<td className="border border-slate-300 px-1.5 py-1 font-medium">
+												{val(f.name)}
+											</td>
+											<td className="border border-slate-300 px-1.5 py-1">
+												{val(f.phone)}
+											</td>
+											<td className="border border-slate-300 px-1.5 py-1">
+												{val(f.schoolOrRelation || f.school_or_relation)}
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						)}
+					</Section>
 
-				<div className="mt-4 break-inside-avoid">
-					<p className="mb-2 text-right text-[11px] text-slate-700">
-						................................, ........................ 20....
-					</p>
-					<div className="grid grid-cols-3 gap-4">
-						<Signature title="Calon Mahasiswa" name={data.name} />
-						<Signature title="Orang Tua / Wali" name={guardianName} />
-						<Signature title="Petugas PMB" />
+					<Section title="G. Pernyataan">
+						<p className="text-[11px] leading-relaxed text-slate-800">
+							Saya menyatakan bahwa seluruh data pada formulir ini adalah benar
+							dan dapat dipertanggungjawabkan. Apabila di kemudian hari
+							ditemukan ketidaksesuaian, saya bersedia menerima konsekuensi
+							sesuai ketentuan yang berlaku di OneData Nusadaya.
+						</p>
+					</Section>
+
+					<div className="mt-4 break-inside-avoid">
+						<p className="mb-2 text-right text-[11px] text-slate-700">
+							................................, ........................ 20....
+						</p>
+						<div className="grid grid-cols-3 gap-4">
+							<Signature title="Calon Mahasiswa" name={data.name} />
+							<Signature title="Orang Tua / Wali" name={guardianName} />
+							<Signature title="Petugas PMB" />
+						</div>
 					</div>
-				</div>
-			</article>
+				</article>
+			</div>
 		</div>
 	);
 }

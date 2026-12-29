@@ -5,7 +5,6 @@ import {
 	ArrowRight,
 	Loader2,
 	MessageCircle,
-	RefreshCw,
 	Search,
 } from "lucide-react";
 import Link from "next/link";
@@ -628,20 +627,6 @@ export function KehadiranPiketDashboard({
 			/>
 		</div>
 	);
-	const refreshButton = (onClick: () => void, loading: boolean) => (
-		<Button
-			variant="outline"
-			size="icon"
-			onClick={onClick}
-			aria-label="Muat ulang"
-			className="h-11 w-11 shrink-0 sm:h-9 sm:w-9"
-		>
-			<RefreshCw
-				className={cn("h-4 w-4", loading && "animate-spin")}
-				aria-hidden="true"
-			/>
-		</Button>
-	);
 	const loadingState = (text: string) => (
 		<div
 			className="flex items-center justify-center gap-2 px-4 py-12 text-sm text-slate-500"
@@ -892,7 +877,6 @@ export function KehadiranPiketDashboard({
 									setHistorySearch,
 									"Cari kelompok, ruangan, mahasiswa",
 								)}
-								{refreshButton(fetchHistory, isHistoryLoading)}
 							</div>
 						</div>
 
@@ -1041,7 +1025,6 @@ export function KehadiranPiketDashboard({
 									setStudentSearch,
 									"Cari NIM atau nama",
 								)}
-								{refreshButton(fetchStudentSummary, isStudentSummaryLoading)}
 							</div>
 						</div>
 

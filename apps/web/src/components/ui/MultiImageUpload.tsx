@@ -16,6 +16,8 @@ interface MultiImageUploadProps {
 	API_URL: string;
 	onUpload: (photos: UploadedPhoto[]) => void;
 	disabled?: boolean;
+	/** Area unggah selebar penuh dan rendah (bukan kotak persegi). */
+	wide?: boolean;
 }
 
 export function MultiImageUpload({
@@ -24,6 +26,7 @@ export function MultiImageUpload({
 	API_URL,
 	onUpload,
 	disabled,
+	wide,
 }: MultiImageUploadProps) {
 	const [photos, setPhotos] = useState<UploadedPhoto[]>([]);
 	const [isUploading, setIsUploading] = useState(false);
@@ -126,9 +129,11 @@ export function MultiImageUpload({
 					// biome-ignore lint/a11y/noStaticElementInteractions: upload area
 					<div
 						onClick={() => !isUploading && fileInputRef.current?.click()}
-						className={`relative aspect-square rounded-md border-2 border-dashed border-slate-300 flex flex-col items-center justify-center gap-2 text-slate-500 hover:bg-slate-50 transition-colors cursor-pointer ${
-							isUploading ? "opacity-50 cursor-not-allowed" : ""
-						}`}
+						className={`relative rounded-md border-2 border-dashed border-slate-300 flex items-center justify-center gap-2 text-slate-500 hover:bg-slate-50 transition-colors cursor-pointer ${
+							wide
+								? "col-span-full min-h-14 flex-row px-4 py-3"
+								: "aspect-square flex-col"
+						} ${isUploading ? "opacity-50 cursor-not-allowed" : ""}`}
 					>
 						{isUploading ? (
 							<Loader2 className="w-6 h-6 animate-spin text-blue-500" />
@@ -137,7 +142,8 @@ export function MultiImageUpload({
 								<UploadCloud className="w-6 h-6 text-slate-400" />
 								<span className="text-xs font-medium text-center px-2">
 									Pilih Foto
-									<br /> (Maks 1MB)
+									{wide ? " " : <br />}
+									(Maks 1MB)
 								</span>
 							</>
 						)}

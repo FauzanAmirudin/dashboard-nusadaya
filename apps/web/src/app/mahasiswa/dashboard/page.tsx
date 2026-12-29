@@ -7,7 +7,7 @@ import { JadwalHariIni } from "@/components/mahasiswa/JadwalHariIni";
 import {
 	formatTanggal,
 	htmlToText,
-	OVERALL_TEXT,
+	kesiapanOf,
 } from "@/components/mahasiswa/portal-shared";
 import type {
 	BerandaData,
@@ -36,7 +36,6 @@ type Me = {
 	cohort?: number;
 	currentSemester?: number | null;
 	program?: string | null;
-	overallStatus?: string | null;
 };
 
 function TodoList({ todos }: { todos: TodoItem[] }) {
@@ -133,6 +132,7 @@ function AnnouncementItem({
 export default function MahasiswaDashboard() {
 	const { user, isAuthenticated, hasHydrated } = useAuthStore();
 	const [me, setMe] = useState<Me | null>(null);
+	const [progress, setProgress] = useState<Record<string, any> | null>(null);
 	const [home, setHome] = useState<BerandaData | null>(null);
 	const [announcements, setAnnouncements] = useState<Announcement[]>([]);
 	const [loading, setLoading] = useState(true);
@@ -142,12 +142,15 @@ export default function MahasiswaDashboard() {
 		setLoading(true);
 		setError(null);
 		try {
-			const [meRes, homeRes] = await Promise.all([
+			const [meRes, homeRes, progRes] = await Promise.all([
 				api.mahasiswa.me.get(),
 				api.mahasiswa.beranda.get(),
+				api.mahasiswa.progress.get(),
 			]);
 			const meData = meRes.data?.success ? (meRes.data.data as Me) : null;
 			setMe(meData);
+			if (progRes.data?.success)
+				setProgress(progRes.data.data as Record<string, any>);
 			const homeBody = homeRes.data as {
 				success?: boolean;
 				data?: BerandaData;
@@ -188,10 +191,7 @@ export default function MahasiswaDashboard() {
 		);
 	}
 
-	const overall = OVERALL_TEXT[me?.overallStatus ?? ""] ?? {
-		label: "Dalam proses",
-		kategori: "perlu" as const,
-	};
+	const kesiapan = kesiapanOf(progress);
 	const meta = [
 		me?.nim ? `NIM ${me.nim}` : null,
 		me?.currentSemester ? `Semester ${me.currentSemester}` : null,
@@ -219,17 +219,19 @@ export default function MahasiswaDashboard() {
 				{meta.length > 0 && (
 					<p className="text-sm text-slate-500">{meta.join(" · ")}</p>
 				)}
-				<p className="inline-flex flex-wrap items-center gap-2 text-sm text-slate-700">
-					Status kesiapan:{" "}
-					<Link
-						href="/mahasiswa/saya#progres"
-						className="font-semibold underline-offset-2 hover:underline"
-					>
-						<StatusBadge kategori={overall.kategori}>
-							{overall.label}
-						</StatusBadge>
-					</Link>
-				</p>
+				{kesiapan && (
+					<p className="inline-flex flex-wrap items-center gap-2 text-sm text-slate-700">
+						Status kesiapan:{" "}
+						<Link
+							href="/mahasiswa/saya#progres"
+							className="font-semibold underline-offset-2 hover:underline"
+						>
+							<StatusBadge kategori={kesiapan.kategori}>
+								{kesiapan.label}
+							</StatusBadge>
+						</Link>
+					</p>
+				)}
 				{home?.studentStatus === "cuti" && (
 					<p className="text-sm text-slate-600">
 						Anda sedang cuti. Akun hanya bisa dipakai untuk melihat data.

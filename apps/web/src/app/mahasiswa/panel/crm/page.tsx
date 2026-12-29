@@ -26,6 +26,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { api } from "@/lib/eden";
 import { useAuthStore } from "@/store";
 import { openMahasiswaPreview } from "@/utils/mahasiswa-preview";
+import { ODS_TOTAL } from "@/utils/panel-logic";
 
 export default function CrmPanelMahasiswa() {
 	const { user, token, isAuthenticated, hasHydrated } = useAuthStore();
@@ -96,13 +97,9 @@ export default function CrmPanelMahasiswa() {
 		}
 	}
 
-	const odsFlags = [
-		Boolean(data?.isOds1Report || odsList[0]?.isDone),
-		Boolean(data?.isOds2Report || odsList[1]?.isDone),
-		Boolean(data?.isOds3Report || odsList[2]?.isDone),
-		Boolean(data?.isOds4Report || odsList[3]?.isDone),
-		Boolean(data?.isOds5Report || odsList[4]?.isDone),
-	];
+	const odsFlags = Array.from({ length: ODS_TOTAL }, (_, i) =>
+		Boolean(data?.[`isOds${i + 1}Report`] || odsList[i]?.isDone),
+	);
 
 	const isPramagangDone = Boolean(
 		data?.isPrammagangReport || data?.pramagangVideoStatus === "DISETUJUI",
@@ -127,22 +124,18 @@ export default function CrmPanelMahasiswa() {
 		data?.isMonitoringParent,
 		data?.isMonitoringIndustry,
 		data?.isVocabComplete,
-		data?.practiceAttendance,
 		...odsFlags,
 		isPramagangDone,
 		isMonthlyDone,
 		isTriDharmaDone,
 	].filter(Boolean).length;
-	const totalCrmChecks = 12;
+	const totalCrmChecks = 6 + ODS_TOTAL;
 	const checklistPercentage = (completedCount / totalCrmChecks) * 100;
 
-	const odsDocKeys = [
-		"ods_1_report",
-		"ods_2_report",
-		"ods_3_report",
-		"ods_4_report",
-		"ods_5_report",
-	];
+	const odsDocKeys = Array.from(
+		{ length: ODS_TOTAL },
+		(_, i) => `ods_${i + 1}_report`,
+	);
 
 	const isCrmAcc = Boolean(data?.isAcc);
 
@@ -505,10 +498,7 @@ export default function CrmPanelMahasiswa() {
 						<div className="flex flex-wrap justify-between gap-x-3">
 							<dt className="text-slate-600">Kehadiran praktik</dt>
 							<dd className="text-slate-900">
-								{present} dari {total} hari ·{" "}
-								{data?.practiceAttendance
-									? "Memenuhi target"
-									: "Belum memenuhi"}
+								{present} dari {total} hari
 							</dd>
 						</div>
 						{crmChecks.map((c) => (

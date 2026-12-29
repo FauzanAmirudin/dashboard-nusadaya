@@ -11,6 +11,23 @@ import {
 // 1. CRM PANEL LOGIC (Tasks 3.1 & 3.2)
 // ==========================================
 
+/** Cermin api/src/lib/crm-checklist.ts: total ODS dan ambang pra magang. */
+export const ODS_TOTAL = 10;
+export const ODS_MIN_PRAMAGANG = 5;
+
+export function canTakePraMagang(odsDone: number): boolean {
+	return odsDone >= ODS_MIN_PRAMAGANG;
+}
+
+/** Batas akhir pra magang: 1 bulan sejak tanggal mulai (YYYY-MM-DD). */
+export function praMagangMaxEnd(start: string): string {
+	// DB menyimpan "YYYY-MM-DD HH:mm:ss" (spasi), klien kirim "YYYY-MM-DD" atau ISO ("T")
+	const d = new Date(`${start.split(/[T ]/)[0]}T00:00:00Z`);
+	if (Number.isNaN(d.getTime())) return ""; // tanggal tidak valid = tanpa batas, jangan crash
+	d.setUTCMonth(d.getUTCMonth() + 1);
+	return d.toISOString().split("T")[0];
+}
+
 export function calculateCrmChecklist(crm: any): {
 	completedCount: number;
 	totalChecks: number;
@@ -35,32 +52,15 @@ export function calculateCrmChecklist(crm: any): {
 			triDharmaList.some((t: any) => t.isDone || t.status === "DISETUJUI"),
 	);
 
-	// 12 indikator — satu-satunya sumber progres CRM (panel detail & dashboard)
+	// 16 indikator (ODS 1–10) — satu-satunya sumber progres CRM (panel detail & dashboard)
 	const items = [
 		{ name: "Monitoring Orang Tua", done: Boolean(crm?.isMonitoringParent) },
 		{ name: "Monitoring Industri", done: Boolean(crm?.isMonitoringIndustry) },
 		{ name: "Kendali Vocab/Bahasa", done: Boolean(crm?.isVocabComplete) },
-		{ name: "Kehadiran & Pembiasaan", done: Boolean(crm?.practiceAttendance) },
-		{
-			name: "Laporan ODS 1",
-			done: Boolean(crm?.isOds1Report || odsList[0]?.isDone),
-		},
-		{
-			name: "Laporan ODS 2",
-			done: Boolean(crm?.isOds2Report || odsList[1]?.isDone),
-		},
-		{
-			name: "Laporan ODS 3",
-			done: Boolean(crm?.isOds3Report || odsList[2]?.isDone),
-		},
-		{
-			name: "Laporan ODS 4",
-			done: Boolean(crm?.isOds4Report || odsList[3]?.isDone),
-		},
-		{
-			name: "Laporan ODS 5",
-			done: Boolean(crm?.isOds5Report || odsList[4]?.isDone),
-		},
+		...Array.from({ length: ODS_TOTAL }, (_, i) => ({
+			name: `Laporan ODS ${i + 1}`,
+			done: Boolean(crm?.[`isOds${i + 1}Report`] || odsList[i]?.isDone),
+		})),
 		{
 			name: "Laporan Pra-Magang",
 			done: Boolean(
@@ -353,28 +353,6 @@ export function calculateFinanceChecklist(
 		isFinanceReady: completedCount === totalChecks,
 		items,
 	};
-}
-
-export const PEMBIASAAN_MIN_RATE = 80;
-
-/**
- * Syarat persetujuan Kehadiran & Pembiasaan oleh CRM:
- * setiap jenis pembiasaan harus punya sesi tercatat dan kehadiran >= 80%.
- * Dulu persetujuan bisa diberikan walau semua 0/0 sesi.
- * Cermin di server: checkPembiasaanEligible (apps/api/src/lib/crm-pembiasaan.ts).
- */
-export function checkPembiasaanEligible(
-	groups: Array<{ label: string; total: number; rate: number }>,
-): { ok: boolean; blockers: string[] } {
-	const blockers: string[] = [];
-	for (const g of groups) {
-		if (!g.total || g.total <= 0) {
-			blockers.push(`${g.label}: belum ada sesi tercatat`);
-		} else if (g.rate < PEMBIASAAN_MIN_RATE) {
-			blockers.push(`${g.label}: ${g.rate}% (min. ${PEMBIASAAN_MIN_RATE}%)`);
-		}
-	}
-	return { ok: blockers.length === 0, blockers };
 }
 
 // ==========================================

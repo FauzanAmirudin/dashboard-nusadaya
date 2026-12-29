@@ -1,22 +1,8 @@
 "use client";
 
-import {
-	BookOpen,
-	Briefcase,
-	CalendarDays,
-	CheckCircle,
-	CheckCircle2,
-	Clock,
-	CreditCard,
-	FileDown,
-	Loader2,
-	PhoneCall,
-	Search,
-	Zap,
-} from "lucide-react";
+import { FileDown, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AccPanelStatusCard } from "@/components/ui/AccPanelStatusCard";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -27,30 +13,27 @@ import {
 	AlertDialogTitle,
 	AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { PanelHeader } from "@/components/ui/PanelHeader";
-import { PanelStatusBadge } from "@/components/ui/PanelStatusBadge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { api } from "@/lib/eden";
 import { hasRole, useAuthStore } from "@/store";
-import { formatDeviceDateTime } from "@/utils/format";
 import { calculateCrmChecklist, updateCrmField } from "@/utils/panel-logic";
+import { CrmAccSummary } from "./crm/CrmAccSummary";
 import { CrmReportExportModal } from "./crm/CrmReportExportModal";
 import { RumahJuangSection } from "./crm/RumahJuangSection";
 import { TabHafalan } from "./crm/TabHafalan";
-import { TabKehadiran } from "./crm/TabKehadiran";
 import { TabMonitoring } from "./crm/TabMonitoring";
 import { TabOds } from "./crm/TabOds";
 import { TabPraMagang } from "./crm/TabPraMagang";
 import { TabRegistrasiAwal } from "./crm/TabRegistrasiAwal";
+
+const CRM_TABS = [
+	{ value: "registrasi-awal", label: "Registrasi Awal" },
+	{ value: "hafalan", label: "Hafalan" },
+	{ value: "ods", label: "ODS" },
+	{ value: "pramagang", label: "Pra Magang" },
+	{ value: "monitoring", label: "Monitoring" },
+] as const;
 
 interface CrmPanelProps {
 	studentId: number;
@@ -93,7 +76,10 @@ export function CrmPanel({
 	} | null>(null);
 
 	const [isLoading, setIsLoading] = useState(true);
+	const [activeTab, setActiveTab] = useState<string>("registrasi-awal");
 	const [isAccSaving, setIsAccSaving] = useState(false);
+	// null = otomatis: terbuka bila belum ACC & belum lengkap
+	const [checklistOpen, setChecklistOpen] = useState<boolean | null>(null);
 	const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 	const [fetchedStudent, setFetchedStudent] = useState<any>(null);
 
@@ -253,7 +239,7 @@ export function CrmPanel({
 	}, [studentId]);
 
 	const crm = crmState?.crm;
-	const { completedCount, totalChecks, isAllChecksDone } =
+	const { completedCount, totalChecks, isAllChecksDone, items } =
 		calculateCrmChecklist(crm);
 
 	const onProgressChangeRef = useRef(onProgressChange);
@@ -361,223 +347,213 @@ export function CrmPanel({
 		}
 	};
 
+	const isAcc = Boolean(crm?.isAcc);
+	const accButton = (extraClass = "") => (
+		<Button
+			onClick={handleAcc}
+			disabled={!isAllChecksDone || isAccSaving}
+			className={`h-11 bg-[#0517B0] hover:bg-blue-800 text-white text-sm font-semibold ${extraClass}`}
+		>
+			{isAccSaving ? "Memproses..." : "Beri ACC CRM"}
+		</Button>
+	);
+
+	const showChecklist = checklistOpen ?? false;
+
 	return (
-		<TooltipProvider>
-			<div className="space-y-6">
-				{isWaitingPayment && (
-					<div
-						role="status"
-						className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-					>
-						<span className="font-semibold">Menunggu pembayaran DP.</span> Data
-						CRM bisa dilihat, dan dapat diisi setelah Finance memverifikasi
-						pembayaran.
-					</div>
-				)}
-				<PanelHeader
-					icon={<PhoneCall className="w-5 h-5 text-[#0517B0]" />}
-					title="CRM — Customer Relationship Management"
-					subtitle="Dikelola oleh: Admin CRM & Superadmin"
-					progressTag={
-						<span className="text-xs font-bold text-slate-700 bg-slate-200/70 px-2.5 py-0.5 rounded-full border border-slate-300/40">
-							Progres: {completedCount}/{totalChecks}
-						</span>
-					}
-					actions={
-						<Button
-							type="button"
-							onClick={() => setIsExportModalOpen(true)}
-							className="bg-[#0517B0] hover:bg-blue-800 text-white font-bold text-xs h-9 px-3.5 gap-2 rounded-xl shadow-xs cursor-pointer transition-all"
-							title="Eksport Rekap"
-						>
-							<FileDown className="w-4 h-4" />
-							<span>Eksport Rekap</span>
-						</Button>
-					}
-					badge={
-						<PanelStatusBadge
-							isAcc={crm?.isAcc}
-							completed={completedCount}
-							total={totalChecks}
-							size="lg"
-						/>
-					}
-				/>
+		<div className="space-y-6">
+			{isWaitingPayment && (
+				<div
+					role="status"
+					className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+				>
+					<span className="font-semibold">Menunggu pembayaran DP.</span> Data
+					CRM bisa dilihat, dan dapat diisi setelah Finance memverifikasi
+					pembayaran.
+				</div>
+			)}
+			<CrmAccSummary
+				tabs={CRM_TABS}
+				items={items}
+				completedCount={completedCount}
+				totalChecks={totalChecks}
+				isAcc={isAcc}
+				isAllChecksDone={isAllChecksDone}
+				accByName={crm?.accBy?.fullName}
+				accAt={crm?.accAt}
+				showChecklist={showChecklist}
+				onToggleChecklist={() => setChecklistOpen(!showChecklist)}
+				onOpenTab={setActiveTab}
+			>
+				<Button
+					type="button"
+					variant="outline"
+					onClick={() => setIsExportModalOpen(true)}
+					className="h-11 border-slate-200 bg-white text-slate-700 text-sm font-semibold gap-2"
+				>
+					<FileDown className="w-4 h-4" />
+					Eksport Rekap
+				</Button>
+				{canEdit &&
+					(isAcc ? (
+						<AlertDialog>
+							<AlertDialogTrigger
+								render={
+									<Button
+										variant="outline"
+										disabled={isAccSaving}
+										className="h-11 border-slate-200 bg-white text-slate-700 text-sm font-semibold"
+									/>
+								}
+							>
+								Batalkan ACC
+							</AlertDialogTrigger>
+							<AlertDialogContent>
+								<AlertDialogHeader>
+									<AlertDialogTitle>
+										Konfirmasi Pembatalan ACC CRM
+									</AlertDialogTitle>
+									<AlertDialogDescription>
+										Apakah Anda yakin ingin membatalkan status ACC untuk panel
+										CRM mahasiswa ini? Status CRM akan kembali ke tahap
+										berproses.
+									</AlertDialogDescription>
+								</AlertDialogHeader>
+								<div className="flex justify-end gap-2">
+									<AlertDialogCancel>Batal</AlertDialogCancel>
+									<AlertDialogAction onClick={handleCancelAcc}>
+										Ya, batalkan ACC
+									</AlertDialogAction>
+								</div>
+							</AlertDialogContent>
+						</AlertDialog>
+					) : (
+						<div className="hidden sm:block">{accButton()}</div>
+					))}
+			</CrmAccSummary>
 
-				<Tabs defaultValue="registrasi-awal" className="w-full">
-					<TabsList className="mb-6 grid w-full grid-cols-6 bg-slate-100 p-1 rounded-lg">
-						<TabsTrigger
-							value="registrasi-awal"
-							className="data-[state=active]:bg-white data-[state=active]:text-slate-800 data-[state=active]:shadow-sm rounded-md py-2 transition-all flex items-center justify-center gap-2 font-bold"
-						>
-							<CreditCard className="w-4 h-4" /> Registrasi Awal
-						</TabsTrigger>
-						<TabsTrigger
-							value="hafalan"
-							className="data-[state=active]:bg-white data-[state=active]:text-slate-800 data-[state=active]:shadow-sm rounded-md py-2 transition-all flex items-center justify-center gap-2 font-bold"
-						>
-							<BookOpen className="w-4 h-4" /> Hafalan
-						</TabsTrigger>
-						<TabsTrigger
-							value="kehadiran"
-							className="data-[state=active]:bg-white data-[state=active]:text-slate-800 data-[state=active]:shadow-sm rounded-md py-2 transition-all flex items-center justify-center gap-2 font-bold"
-						>
-							<CalendarDays className="w-4 h-4" /> Kehadiran
-						</TabsTrigger>
-						<TabsTrigger
-							value="ods"
-							className="data-[state=active]:bg-white data-[state=active]:text-slate-800 data-[state=active]:shadow-sm rounded-md py-2 transition-all flex items-center justify-center gap-2 font-bold"
-						>
-							<Zap className="w-4 h-4" /> ODS
-						</TabsTrigger>
-						<TabsTrigger
-							value="pramagang"
-							className="data-[state=active]:bg-white data-[state=active]:text-slate-800 data-[state=active]:shadow-sm rounded-md py-2 transition-all flex items-center justify-center gap-2 font-bold"
-						>
-							<Briefcase className="w-4 h-4" /> Pra Magang
-						</TabsTrigger>
-						<TabsTrigger
-							value="monitoring"
-							className="data-[state=active]:bg-white data-[state=active]:text-slate-800 data-[state=active]:shadow-sm rounded-md py-2 transition-all flex items-center justify-center gap-2 font-bold"
-						>
-							<Search className="w-4 h-4" /> Monitoring
-						</TabsTrigger>
+			<Tabs
+				value={activeTab}
+				onValueChange={setActiveTab}
+				className="w-full space-y-6"
+			>
+				<div className="overflow-x-auto">
+					<TabsList className="inline-flex h-auto w-max gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
+						{CRM_TABS.map((t) => (
+							<TabsTrigger
+								key={t.value}
+								value={t.value}
+								className="min-h-11 h-auto flex-none whitespace-nowrap rounded-lg border border-transparent px-4 sm:px-5 py-2 text-[13px] sm:text-[15px] font-semibold text-slate-600 hover:bg-white hover:text-slate-900 data-active:border-slate-200 data-active:bg-white data-active:text-[#0517B0] data-active:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40"
+							>
+								{t.label}
+							</TabsTrigger>
+						))}
 					</TabsList>
+				</div>
 
-					<TabsContent value="registrasi-awal" className="space-y-6">
-						<TabRegistrasiAwal
-							studentId={studentId}
-							crmState={crmState}
-							canEdit={canEdit}
-							onUpdate={fetchCrmData}
-							API_URL={API_URL}
-						/>
-						{/* Fasilitas Rumah Juang: dikelola CRM setelah DP diverifikasi Finance */}
-						<RumahJuangSection
-							studentId={studentId}
-							studentStatus={currentStudent?.studentStatus}
-							canEdit={canEdit}
-						/>
-					</TabsContent>
+				<TabsContent value="registrasi-awal" className="space-y-6">
+					<TabRegistrasiAwal
+						studentId={studentId}
+						crmState={crmState}
+						canEdit={canEdit}
+						onUpdate={fetchCrmData}
+						API_URL={API_URL}
+					/>
+					{/* Rumah Juang: pilihan dari form PMB, CRM mengatur penempatan */}
+					<RumahJuangSection
+						studentId={studentId}
+						studentStatus={currentStudent?.studentStatus}
+						canEdit={canEdit}
+					/>
+				</TabsContent>
 
-					<TabsContent value="hafalan" className="space-y-6">
-						<TabHafalan
-							studentId={studentId}
-							paData={paState?.data || paState?.pa || crmState?.pa}
-							hafalanSessions={
-								paState?.hafalanSessions && paState.hafalanSessions.length > 0
-									? paState.hafalanSessions
-									: crmState?.hafalanSessions || []
-							}
-							vocabLogs={
-								paState?.vocabLogs && paState.vocabLogs.length > 0
-									? paState.vocabLogs
-									: crmState?.vocabLogs || []
-							}
-							crmState={crmState}
-							canEdit={canEdit}
-							fetchCrmData={fetchCrmData}
-							fetchPaData={fetchPaData}
-							onUpdate={onUpdate}
-							onUpdateField={handleUpdateCrmField}
-						/>
-					</TabsContent>
+				<TabsContent value="hafalan" className="space-y-6">
+					<TabHafalan
+						studentId={studentId}
+						paData={paState?.data || paState?.pa || crmState?.pa}
+						hafalanSessions={
+							paState?.hafalanSessions && paState.hafalanSessions.length > 0
+								? paState.hafalanSessions
+								: crmState?.hafalanSessions || []
+						}
+						vocabLogs={
+							paState?.vocabLogs && paState.vocabLogs.length > 0
+								? paState.vocabLogs
+								: crmState?.vocabLogs || []
+						}
+						crmState={crmState}
+						canEdit={canEdit}
+						fetchCrmData={fetchCrmData}
+						fetchPaData={fetchPaData}
+						onUpdate={onUpdate}
+						onUpdateField={handleUpdateCrmField}
+					/>
+				</TabsContent>
 
-					<TabsContent value="kehadiran" className="space-y-6">
-						<TabKehadiran
-							studentId={studentId}
-							crmState={crmState}
-							kehadiranState={kehadiranState}
-							canEdit={canEdit}
-							fetchCrmData={fetchCrmData}
-							fetchKehadiranData={fetchKehadiranData}
-							onUpdate={onUpdate}
-							onUpdateField={handleUpdateCrmField}
-						/>
-					</TabsContent>
+				<TabsContent value="ods" className="space-y-6">
+					<TabOds
+						studentId={studentId}
+						crmState={crmState}
+						canEdit={canEdit}
+						fetchCrmData={fetchCrmData}
+						onUpdate={onUpdate}
+						onUpdateField={handleUpdateCrmField}
+					/>
+				</TabsContent>
 
-					<TabsContent value="ods" className="space-y-6">
-						<TabOds
-							studentId={studentId}
-							crmState={crmState}
-							canEdit={canEdit}
-							fetchCrmData={fetchCrmData}
-							onUpdate={onUpdate}
-							onUpdateField={handleUpdateCrmField}
-						/>
-					</TabsContent>
+				<TabsContent value="pramagang" className="space-y-6">
+					<TabPraMagang
+						studentId={studentId}
+						crmState={crmState}
+						fetchCrmData={fetchCrmData}
+						canEdit={canEdit}
+						onUpdate={onUpdate}
+						onUpdateField={handleUpdateCrmField}
+					/>
+				</TabsContent>
 
-					<TabsContent value="pramagang" className="space-y-6">
-						<TabPraMagang
-							studentId={studentId}
-							crmState={crmState}
-							fetchCrmData={fetchCrmData}
-							canEdit={canEdit}
-							onUpdate={onUpdate}
-							onUpdateField={handleUpdateCrmField}
-						/>
-					</TabsContent>
+				<TabsContent value="monitoring" className="space-y-6">
+					<TabMonitoring
+						studentId={studentId}
+						crmState={crmState}
+						fetchCrmData={fetchCrmData}
+						canEdit={canEdit}
+						API_URL={API_URL}
+						token={token as string}
+						onUpdate={onUpdate}
+						onUpdateField={handleUpdateCrmField}
+					/>
+				</TabsContent>
+			</Tabs>
 
-					<TabsContent value="monitoring" className="space-y-6">
-						<TabMonitoring
-							studentId={studentId}
-							crmState={crmState}
-							fetchCrmData={fetchCrmData}
-							canEdit={canEdit}
-							API_URL={API_URL}
-							token={token as string}
-							onUpdate={onUpdate}
-							onUpdateField={handleUpdateCrmField}
-						/>
-					</TabsContent>
-				</Tabs>
+			{canEdit && !isAcc && (
+				<div className="sm:hidden sticky bottom-0 z-20 -mx-4 border-t border-slate-200 bg-white px-4 py-3">
+					{accButton("w-full")}
+				</div>
+			)}
 
-				{/* Status ACC Panel CRM Card (Persistent across all tabs) */}
-				<AccPanelStatusCard
-					isAcc={Boolean(crm?.isAcc)}
-					accByUser={crm?.accBy?.fullName || "Admin CRM"}
-					accAt={crm?.accAt}
-					isReadyForAcc={isAllChecksDone}
-					title="ACC Divisi CRM"
-					pendingTitle={
-						!isAllChecksDone
-							? `Menunggu Kelengkapan Checklist (${totalChecks - completedCount} item belum selesai)`
-							: "ACC Panel CRM (Customer Relationship Management)"
-					}
-					pendingDescription={`Selesaikan semua ${totalChecks} indikator monitoring CRM sebelum memberikan persetujuan ACC.`}
-					readyDescription={`Seluruh ${totalChecks} checklist CRM telah lengkap. Anda dapat memberikan persetujuan ACC resmi sekarang.`}
-					canEdit={canEdit}
-					isSaving={isAccSaving}
-					onAcc={handleAcc}
-					onCancelAcc={handleCancelAcc}
-					cancelDialogTitle="Konfirmasi Pembatalan ACC CRM"
-					cancelDialogDescription="Apakah Anda yakin ingin membatalkan status ACC untuk panel CRM mahasiswa ini? Status CRM akan kembali ke tahap berproses."
-					disabledReason={`Harus menyelesaikan ${totalChecks}/${totalChecks} checklist CRM sebelum ACC`}
-				/>
-
-				{/* Modal Ekspor Rekapitulasi PDF untuk Orang Tua / Wali */}
-				<CrmReportExportModal
-					open={isExportModalOpen}
-					onOpenChange={setIsExportModalOpen}
-					studentId={studentId}
-					student={currentStudent}
-					crm={crm}
-					summary={kehadiranState?.summary}
-					courses={kehadiranState?.courses}
-					pa={paState?.data || paState?.pa || crmState?.pa}
-					hafalanSessions={
-						paState?.hafalanSessions && paState.hafalanSessions.length > 0
-							? paState.hafalanSessions
-							: crmState?.hafalanSessions || []
-					}
-					vocabLogs={
-						paState?.vocabLogs && paState.vocabLogs.length > 0
-							? paState.vocabLogs
-							: crmState?.vocabLogs || []
-					}
-					counselingLogs={paState?.data?.counselingLogs || []}
-				/>
-			</div>
-		</TooltipProvider>
+			{/* Modal Ekspor Rekapitulasi PDF untuk Orang Tua / Wali */}
+			<CrmReportExportModal
+				open={isExportModalOpen}
+				onOpenChange={setIsExportModalOpen}
+				studentId={studentId}
+				student={currentStudent}
+				crm={crm}
+				summary={kehadiranState?.summary}
+				courses={kehadiranState?.courses}
+				pa={paState?.data || paState?.pa || crmState?.pa}
+				hafalanSessions={
+					paState?.hafalanSessions && paState.hafalanSessions.length > 0
+						? paState.hafalanSessions
+						: crmState?.hafalanSessions || []
+				}
+				vocabLogs={
+					paState?.vocabLogs && paState.vocabLogs.length > 0
+						? paState.vocabLogs
+						: crmState?.vocabLogs || []
+				}
+				counselingLogs={paState?.data?.counselingLogs || []}
+			/>
+		</div>
 	);
 }

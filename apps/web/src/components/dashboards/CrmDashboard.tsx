@@ -1,33 +1,18 @@
 "use client";
 
 import {
-	CheckCircle,
-	CheckCircle2,
-	Clock,
-	Eye,
-	HeartHandshake,
-	HelpCircle,
+	ChevronRight,
 	MessageCircle,
-	PhoneCall,
 	RotateCcw,
 	Search,
-	ShieldAlert,
-	ShieldCheck,
-	User,
-	Users,
-	XCircle,
+	X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { NeumorphicStatCard } from "@/components/ui/NeumorphicStatCard";
-import { PanelStatusBadge } from "@/components/ui/PanelStatusBadge";
 import { PeminatanBadge } from "@/components/ui/PeminatanBadge";
-import { Progress } from "@/components/ui/progress";
 import {
 	Select,
 	SelectContent,
@@ -55,7 +40,7 @@ import {
 	getAcademicYearFromCohort,
 } from "@/lib/cohort-generator";
 import { calculateCrmChecklist } from "@/utils/panel-logic";
-import { normalizeStatus } from "@/utils/status";
+import { calculateProgressStatus, normalizeStatus } from "@/utils/status";
 
 function formatWhatsAppUrl(phone: string | null | undefined) {
 	if (!phone) return null;
@@ -133,11 +118,6 @@ export function CrmDashboard({
 			(s: any) =>
 				normalizeStatus(s.crm?.status, s.crm?.isAcc) === "BUTUH_PERHATIAN",
 		).length;
-	const countPracticeOk = cohortData
-		.filter((x: any) => !isWaiting(x))
-		.filter(
-			(s: any) => s.crm?.practiceAttendance || s.crm?.isMonitoringIndustry,
-		).length;
 
 	// Filtered students for Table
 	const filteredData = useMemo(() => {
@@ -156,6 +136,8 @@ export function CrmDashboard({
 			let matchStatus = true;
 			if (selectedStatus === "menunggu") return matchSearch && isWaiting(s);
 			if (selectedStatus !== "all" && isWaiting(s)) return false;
+			if (selectedStatus === "selesai")
+				matchStatus = crmStatus === "ACC" || crmStatus === "AMAN";
 			if (selectedStatus === "acc") matchStatus = crmStatus === "ACC";
 			if (selectedStatus === "aman") matchStatus = crmStatus === "AMAN";
 			if (selectedStatus === "proses") matchStatus = crmStatus === "PROSES";
@@ -188,95 +170,191 @@ export function CrmDashboard({
 		};
 	};
 
+	const kpiTiles = [
+		{
+			key: "all",
+			label: "Total Mahasiswa",
+			value: totalStudents,
+			tone: "bg-blue-50/70 border-blue-100 hover:border-blue-300",
+			activeTone: "bg-blue-50 border-[#0517B0]",
+			valueTone: "text-[#0517B0]",
+		},
+		{
+			key: "butuh_perhatian",
+			label: "Perlu Perhatian",
+			value: countPerhatian,
+			tone: "bg-rose-50/70 border-rose-100 hover:border-rose-300",
+			activeTone: "bg-rose-50 border-rose-500",
+			valueTone: "text-rose-700",
+		},
+		{
+			key: "proses",
+			label: "Berproses",
+			value: countProses,
+			tone: "bg-amber-50/70 border-amber-100 hover:border-amber-300",
+			activeTone: "bg-amber-50 border-amber-500",
+			valueTone: "text-amber-700",
+		},
+		{
+			key: "selesai",
+			label: "Aman / ACC",
+			value: countAman + countAcc,
+			tone: "bg-emerald-50/70 border-emerald-100 hover:border-emerald-300",
+			activeTone: "bg-emerald-50 border-emerald-500",
+			valueTone: "text-emerald-700",
+		},
+	];
+
+	// Satu-satunya penanda status per baris (konsisten dengan KPI & filter)
+	const STATUS_PILL: Record<
+		string,
+		{ label: string; className: string; dot: string }
+	> = {
+		ACC: {
+			label: "ACC",
+			className: "bg-blue-50 text-[#0517B0] border-blue-200",
+			dot: "bg-[#0517B0]",
+		},
+		AMAN: {
+			label: "Aman",
+			className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+			dot: "bg-emerald-500",
+		},
+		PROSES: {
+			label: "Berproses",
+			className: "bg-amber-50 text-amber-800 border-amber-200",
+			dot: "bg-amber-500",
+		},
+		BUTUH_PERHATIAN: {
+			label: "Perlu Perhatian",
+			className: "bg-rose-50 text-rose-700 border-rose-200",
+			dot: "bg-rose-500",
+		},
+		MENUNGGU: {
+			label: "Menunggu Pembayaran",
+			className: "bg-amber-50 text-amber-800 border-amber-200",
+			dot: "bg-amber-500",
+		},
+	};
+
+	const getPill = (s: any, completed: number, total: number) =>
+		STATUS_PILL[
+			isWaiting(s)
+				? "MENUNGGU"
+				: calculateProgressStatus(completed, total, s.crm?.isAcc)
+		];
+
+	const statusFilterLabel = (key: string) =>
+		({
+			acc: "Sudah ACC",
+			aman: "Aman",
+			proses: "Berproses",
+			butuh_perhatian: "Perlu Perhatian",
+			selesai: "Aman / ACC",
+			menunggu: `Menunggu Pembayaran (${countWaiting})`,
+		})[key] ?? "Semua Status";
+
+	const renderWhatsApp = (s: any, className: string) => {
+		const waUrl = formatWhatsAppUrl(s.student?.phone);
+		if (!s.student?.phone) return <span className="text-slate-400">—</span>;
+		if (!waUrl)
+			return (
+				<span className="font-mono text-slate-700">{s.student.phone}</span>
+			);
+		return (
+			<a
+				href={waUrl}
+				target="_blank"
+				rel="noopener noreferrer"
+				className={className}
+				aria-label={`Chat WhatsApp ${s.student.name}`}
+			>
+				<MessageCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+				{s.student.phone}
+			</a>
+		);
+	};
+
+	const academicYear = (st: any) =>
+		st.academicYear ||
+		(st.cohort && !Number.isNaN(Number(st.cohort))
+			? getAcademicYearFromCohort(Number(st.cohort))
+			: st.period);
+
 	return (
 		<div className="space-y-6 pb-12">
-			{/* Top Header */}
-			<div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-				<div>
-					<div className="flex items-center gap-3">
-						<div className="p-2.5 bg-violet-50 text-violet-600 rounded-lg border border-violet-100">
-							<PhoneCall className="w-6 h-6" />
-						</div>
-						<div>
-							<h1 className="text-2xl font-bold text-slate-900">
-								Dashboard Divisi CRM
-							</h1>
-							<p className="text-slate-500 text-xs sm:text-sm mt-0.5">
-								Monitoring relasi industri, komunikasi orang tua/wali, kendali
-								vocab, dan presensi praktik ODS.
-							</p>
-						</div>
-					</div>
+			<div className="min-w-0">
+				<h1 className="text-xl sm:text-2xl font-bold text-slate-900">
+					Dashboard CRM
+				</h1>
+				<p className="text-slate-500 text-xs sm:text-sm mt-0.5">
+					Pantau komunikasi orang tua/wali, hafalan, dan praktik ODS mahasiswa.
+				</p>
+			</div>
+
+			{/* KPI: 4 kotak, klik untuk memfilter tabel */}
+			<div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+				{kpiTiles.map((k) => {
+					const active = selectedStatus === k.key;
+					return (
+						<button
+							key={k.key}
+							type="button"
+							aria-pressed={active}
+							onClick={() =>
+								setSelectedStatus(active || k.key === "all" ? "all" : k.key)
+							}
+							className={`rounded-xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40 ${
+								active ? k.activeTone : k.tone
+							}`}
+						>
+							<span
+								className={`block text-2xl sm:text-3xl font-bold leading-none tabular-nums ${k.valueTone}`}
+							>
+								{k.value}
+							</span>
+							<span className="mt-1.5 block text-xs sm:text-sm font-medium leading-tight text-slate-700">
+								{k.label}
+							</span>
+						</button>
+					);
+				})}
+			</div>
+
+			{selectedStatus !== "all" && (
+				<div className="flex items-center gap-2 text-xs text-slate-600">
+					<span>Filter aktif:</span>
+					<button
+						type="button"
+						onClick={() => setSelectedStatus("all")}
+						className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 font-medium hover:bg-slate-50"
+					>
+						{statusFilterLabel(selectedStatus)}
+						<X className="w-3 h-3" />
+					</button>
 				</div>
+			)}
 
-				<div className="flex flex-wrap items-center gap-2.5"></div>
-			</div>
-
-			{/* KPI Summary Cards */}
-			<div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
-				<NeumorphicStatCard
-					label="Total Mahasiswa"
-					value={totalStudents}
-					icon={<Users className="h-5 w-5" />}
-					color="blue"
-				/>
-				<NeumorphicStatCard
-					label="ACC Divisi CRM"
-					value={countAcc}
-					icon={<ShieldCheck className="h-5 w-5" />}
-					color="sky"
-				/>
-				<NeumorphicStatCard
-					label="Status Aman"
-					value={countAman}
-					icon={<CheckCircle className="h-5 w-5" />}
-					color="green"
-				/>
-				<NeumorphicStatCard
-					label="Berproses"
-					value={countProses}
-					icon={<Clock className="h-5 w-5" />}
-					color="amber"
-				/>
-				<NeumorphicStatCard
-					label="Butuh Perhatian"
-					value={countPerhatian}
-					icon={<XCircle className="h-5 w-5" />}
-					color="rose"
-				/>
-				<NeumorphicStatCard
-					label="Presensi Praktik OK"
-					value={countPracticeOk}
-					icon={<HeartHandshake className="h-5 w-5" />}
-					color="indigo"
-				/>
-			</div>
-
-			{/* Main Monitoring Table */}
-			<Card className="bg-white border-slate-200 shadow-sm overflow-hidden">
-				<CardHeader className="border-b border-slate-200 bg-slate-50/70 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+			<section className="rounded-xl border border-slate-200 bg-white">
+				<div className="space-y-4 p-4 sm:p-6">
 					<div>
-						<CardTitle className="text-slate-900 text-base font-bold flex items-center gap-2">
-							<Users className="w-4 h-4 text-[#0517B0]" />
-							Daftar Monitoring Mahasiswa CRM
-						</CardTitle>
-						<p className="text-xs text-slate-500 mt-0.5">
-							Menampilkan {filteredData.length} dari {cohortData.length}{" "}
-							mahasiswa
+						<h2 className="text-base sm:text-lg font-bold text-slate-900">
+							Daftar Mahasiswa
+						</h2>
+						<p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+							{filteredData.length} dari {cohortData.length} mahasiswa
 							{countWaiting > 0
-								? ` (termasuk ${countWaiting} menunggu pembayaran, tidak dihitung pada KPI status)`
-								: ""}
-							.
+								? `. ${countWaiting} menunggu pembayaran tidak dihitung di ringkasan.`
+								: "."}
 						</p>
 					</div>
 
-					{/* Search & Filter */}
-					<div className="flex flex-wrap items-center gap-2.5">
-						<div className="relative w-full sm:w-64">
+					<div className="flex flex-col gap-2.5 md:flex-row md:items-center">
+						<div className="relative w-full md:flex-1 md:max-w-md">
 							<Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
 							<Input
-								placeholder="Cari Nama, NIM, Peminatan, WA..."
-								className="pl-9 h-9 text-xs bg-white border-slate-200"
+								placeholder="Cari nama, NIM, peminatan, WA..."
+								className="pl-9 h-10 text-sm bg-white border-slate-200"
 								value={searchQuery !== undefined ? searchQuery : localSearch}
 								onChange={(e) => {
 									setLocalSearch(e.target.value);
@@ -285,349 +363,311 @@ export function CrmDashboard({
 							/>
 						</div>
 
-						<Select
-							value={selectedCohort}
-							onValueChange={(val) => setSelectedCohort(val || "all")}
-						>
-							<SelectTrigger className="w-[140px] h-9 text-xs bg-white border-slate-200">
-								<SelectValue placeholder="Semua Angkatan">
-									{selectedCohort === "all"
-										? "Semua Angkatan"
-										: `Angkatan ${selectedCohort}`}
-								</SelectValue>
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value="all">Semua Angkatan</SelectItem>
-								{availableCohorts.map((cohort) => (
-									<SelectItem key={cohort} value={cohort}>
-										Angkatan {cohort}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-
-						<Select
-							value={selectedStatus}
-							onValueChange={(val) => setSelectedStatus(val || "all")}
-						>
-							<SelectTrigger className="w-[155px] h-9 text-xs bg-white border-slate-200">
-								<SelectValue placeholder="Status Filter">
-									{selectedStatus === "all"
-										? "Semua Status"
-										: selectedStatus === "menunggu"
-											? `Menunggu Pembayaran (${countWaiting})`
-											: selectedStatus === "acc"
-												? "Sudah ACC"
-												: selectedStatus === "aman"
-													? "Aman"
-													: selectedStatus === "proses"
-														? "Berproses"
-														: "Butuh Perhatian"}
-								</SelectValue>
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value="all">Semua Status</SelectItem>
-								<SelectItem value="acc">Sudah ACC</SelectItem>
-								<SelectItem value="aman">Aman</SelectItem>
-								<SelectItem value="proses">Berproses</SelectItem>
-								<SelectItem value="butuh_perhatian">Butuh Perhatian</SelectItem>
-								<SelectItem value="menunggu">
-									Menunggu Pembayaran ({countWaiting})
-								</SelectItem>
-							</SelectContent>
-						</Select>
-
-						{/* Reset Button Inline */}
-						{((searchQuery !== undefined ? searchQuery : localSearch).trim() !==
-							"" ||
-							selectedCohort !== "all" ||
-							selectedStatus !== "all") && (
-							<Button
-								variant="outline"
-								size="sm"
-								onClick={() => {
-									setLocalSearch("");
-									setSearchQuery?.("");
-									setSelectedCohort("all");
-									setSelectedStatus("all");
-								}}
-								className="h-9 px-3 text-xs border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100 gap-1.5 font-medium transition-colors"
+						<div className="grid grid-cols-2 gap-2.5 md:flex md:items-center">
+							<Select
+								value={selectedCohort}
+								onValueChange={(val) => setSelectedCohort(val || "all")}
 							>
-								<RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-								Reset
-							</Button>
-						)}
+								<SelectTrigger className="w-full md:w-44 h-10 text-sm bg-white border-slate-200">
+									<SelectValue placeholder="Angkatan">
+										{selectedCohort === "all"
+											? "Semua Angkatan"
+											: `Angkatan ${selectedCohort}`}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">Semua Angkatan</SelectItem>
+									{availableCohorts.map((cohort) => (
+										<SelectItem key={cohort} value={cohort}>
+											Angkatan {cohort}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+
+							<Select
+								value={selectedStatus}
+								onValueChange={(val) => setSelectedStatus(val || "all")}
+							>
+								<SelectTrigger className="w-full md:w-56 h-10 text-sm bg-white border-slate-200">
+									<SelectValue placeholder="Status Filter">
+										{selectedStatus === "all"
+											? "Semua Status"
+											: statusFilterLabel(selectedStatus)}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">Semua Status</SelectItem>
+									<SelectItem value="butuh_perhatian">
+										Perlu Perhatian
+									</SelectItem>
+									<SelectItem value="proses">Berproses</SelectItem>
+									<SelectItem value="aman">Aman</SelectItem>
+									<SelectItem value="acc">Sudah ACC</SelectItem>
+									<SelectItem value="selesai">Aman / ACC</SelectItem>
+									<SelectItem value="menunggu">
+										Menunggu Pembayaran ({countWaiting})
+									</SelectItem>
+								</SelectContent>
+							</Select>
+
+							{((searchQuery !== undefined
+								? searchQuery
+								: localSearch
+							).trim() !== "" ||
+								selectedCohort !== "all" ||
+								selectedStatus !== "all") && (
+								<Button
+									variant="outline"
+									size="sm"
+									onClick={() => {
+										setLocalSearch("");
+										setSearchQuery?.("");
+										setSelectedCohort("all");
+										setSelectedStatus("all");
+									}}
+									className="col-span-2 md:col-span-1 h-10 px-3 text-sm border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100 gap-1.5 font-medium"
+								>
+									<RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+									Reset
+								</Button>
+							)}
+						</div>
 					</div>
-				</CardHeader>
+				</div>
 
-				<CardContent className="p-0">
-					<div className="overflow-x-auto">
-						<Table>
-							<TableHeader className="bg-slate-50 sticky top-0 z-10">
-								<TableRow className="border-slate-200">
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs min-w-[180px]">
-										Nama Mahasiswa & NIM
-									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs text-center w-28">
-										Angkatan
-									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs text-center w-32">
-										Tahun Ajaran
-									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs min-w-[160px]">
-										Peminatan
-									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs min-w-[140px]">
-										No. WhatsApp
-									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs text-center w-36">
-										Progress (12)
-									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs text-center w-36">
-										Status CRM
-									</TableHead>
-									<TableHead className="py-3.5 font-bold text-slate-700 text-xs text-right pr-6 w-24">
-										Aksi
-									</TableHead>
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{paginatedData.map((s: any) => {
-									const { items, completed, total, isDone } = getCrmChecklist(
-										s.crm,
-									);
-									const waUrl = formatWhatsAppUrl(s.student?.phone);
+				{/* Desktop & tablet: tabel */}
+				<div className="hidden md:block overflow-x-auto border-t border-slate-200">
+					<Table>
+						<TableHeader className="bg-slate-100/80">
+							<TableRow className="border-slate-200 hover:bg-transparent">
+								<TableHead className="py-3 pl-6 text-xs font-semibold text-slate-600">
+									Mahasiswa
+								</TableHead>
+								<TableHead className="py-3 text-xs font-semibold text-slate-600">
+									Peminatan
+								</TableHead>
+								<TableHead className="hidden xl:table-cell py-3 text-xs font-semibold text-slate-600">
+									WhatsApp
+								</TableHead>
+								<TableHead className="py-3 text-xs font-semibold text-slate-600 w-56">
+									Kelengkapan
+								</TableHead>
+								<TableHead className="py-3 pr-6 text-right w-20">
+									<span className="sr-only">Aksi</span>
+								</TableHead>
+							</TableRow>
+						</TableHeader>
+						<TableBody>
+							{paginatedData.map((s: any) => {
+								const { items, completed, total } = getCrmChecklist(s.crm);
+								const pill = getPill(s, completed, total);
+								const ta = academicYear(s.student);
 
-									return (
-										<TableRow
-											key={s.student.id}
-											className="border-slate-100 hover:bg-blue-50/40 transition-colors"
-										>
-											{/* Nama & NIM */}
-											<TableCell>
-												<div className="font-bold text-slate-900 text-sm">
-													{s.student.name}
-												</div>
-												<div className="flex items-center gap-1.5 mt-0.5">
-													<span className="font-mono text-xs font-semibold text-slate-500">
-														{s.student.nim || "Belum ada NIM"}
-													</span>
-													{s.student.nickname && (
-														<span className="text-[11px] text-slate-400">
-															({s.student.nickname})
-														</span>
+								return (
+									<TableRow
+										key={s.student.id}
+										className="border-slate-100 hover:bg-blue-50/40 transition-colors"
+									>
+										<TableCell className="py-4 pl-6 whitespace-normal min-w-0">
+											<Link
+												href={`/dashboard/students/${s.student.id}/profile`}
+												className="font-semibold text-slate-900 text-sm hover:text-[#0517B0] hover:underline underline-offset-2 [overflow-wrap:anywhere] rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40"
+												title="Lihat profil mahasiswa"
+											>
+												{s.student.name}
+											</Link>
+											<div className="mt-0.5 text-xs text-slate-500">
+												<span className="font-mono">
+													{s.student.nim || "Belum ada NIM"}
+												</span>
+												{s.student.cohort && (
+													<span> · Angkatan {s.student.cohort}</span>
+												)}
+												{ta && <span> · {ta}</span>}
+											</div>
+											{s.student?.phone && (
+												<div className="xl:hidden mt-1 text-xs">
+													{renderWhatsApp(
+														s,
+														"inline-flex items-center gap-1 font-mono text-slate-600 hover:text-emerald-700",
 													)}
 												</div>
-											</TableCell>
+											)}
+										</TableCell>
 
-											{/* Angkatan */}
-											<TableCell className="text-center">
-												<Badge
-													variant="outline"
-													className="text-xs font-bold text-slate-700 bg-slate-50 border-slate-200 px-2 py-0.5"
-												>
-													{s.student.cohort
-														? `Angkatan ${s.student.cohort}`
-														: "-"}
-												</Badge>
-											</TableCell>
+										<TableCell className="py-4 whitespace-normal">
+											<PeminatanBadge
+												subProgram={s.student.subProgram}
+												destinationCountry={s.student.destinationCountry}
+												program={s.student.program}
+												variant="inline"
+												className="text-sm"
+											/>
+										</TableCell>
 
-											{/* Tahun Ajaran */}
-											<TableCell className="text-center font-medium text-xs text-slate-700">
-												{s.student.academicYear ||
-													(s.student.cohort &&
-													!Number.isNaN(Number(s.student.cohort))
-														? getAcademicYearFromCohort(
-																Number(s.student.cohort),
-															)
-														: s.student.period || (
-																<span className="text-slate-400 italic">-</span>
-															))}
-											</TableCell>
+										<TableCell className="hidden xl:table-cell py-4 text-sm">
+											{renderWhatsApp(
+												s,
+												"inline-flex items-center gap-1.5 font-mono text-slate-700 hover:text-emerald-700 transition-colors",
+											)}
+										</TableCell>
 
-											{/* Peminatan with Country Flag */}
-											<TableCell>
-												<PeminatanBadge
-													subProgram={s.student.subProgram}
-													destinationCountry={s.student.destinationCountry}
-													program={s.student.program}
-												/>
-											</TableCell>
-
-											{/* No. WhatsApp */}
-											<TableCell>
-												{s.student?.phone ? (
-													waUrl ? (
-														<a
-															href={waUrl}
-															target="_blank"
-															rel="noopener noreferrer"
-															className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:text-emerald-800 bg-emerald-50/80 hover:bg-emerald-100 border border-emerald-200 px-2 py-1 rounded-md transition-colors group"
-															title="Chat WhatsApp"
-														>
-															<MessageCircle className="w-3.5 h-3.5 text-emerald-600 group-hover:scale-110 transition-transform shrink-0" />
-															<span className="font-mono">
-																{s.student.phone}
+										{/* Kelengkapan: satu pill status + hitungan; tooltip rinci per item */}
+										<TableCell className="py-4">
+											<TooltipProvider>
+												<Tooltip>
+													<TooltipTrigger className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40">
+														<span className="inline-flex items-center gap-2">
+															<span
+																className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${pill.className}`}
+															>
+																<span
+																	className={`size-1.5 rounded-full ${pill.dot}`}
+																/>
+																{pill.label}
 															</span>
-														</a>
-													) : (
-														<span className="text-xs font-mono text-slate-700">
-															{s.student.phone}
+															<span className="text-xs tabular-nums text-slate-500">
+																{completed}/{total}
+															</span>
 														</span>
-													)
-												) : (
-													<span className="text-slate-400 text-xs italic">
-														-
-													</span>
-												)}
-											</TableCell>
-
-											{/* Checklist Progress with Tooltip */}
-											<TableCell className="text-center">
-												<TooltipProvider>
-													<Tooltip>
-														<TooltipTrigger className="w-full">
-															<div className="flex flex-col items-center gap-1">
-																<div className="flex items-center justify-between w-full text-[11px] font-bold text-slate-700 px-1">
-																	<span>
-																		{completed}/{total} Item
-																	</span>
+													</TooltipTrigger>
+													<TooltipContent className="bg-slate-900 text-white rounded-lg px-3 py-2 text-xs">
+														<ul className="space-y-1">
+															{items.map((it) => (
+																<li
+																	key={it.name}
+																	className="flex items-center gap-2"
+																>
 																	<span
 																		className={
-																			isDone
-																				? "text-emerald-600"
-																				: "text-slate-500"
+																			it.done
+																				? "text-emerald-400"
+																				: "text-rose-400"
 																		}
+																		aria-hidden="true"
 																	>
-																		{Math.round((completed / total) * 100)}%
+																		{it.done ? "✓" : "✗"}
 																	</span>
-																</div>
-																<div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200/60">
-																	<div
-																		className={`h-full rounded-full transition-all duration-300 ${
-																			isDone
-																				? "bg-emerald-500"
-																				: completed >= 2
-																					? "bg-blue-500"
-																					: "bg-amber-500"
-																		}`}
-																		style={{
-																			width: `${(completed / total) * 100}%`,
-																		}}
-																	/>
-																</div>
-															</div>
-														</TooltipTrigger>
-														<TooltipContent className="w-64 p-3.5 bg-slate-950 text-white rounded-xl shadow-2xl border border-slate-800 text-xs flex flex-col space-y-2 z-50">
-															<div className="flex items-center justify-between border-b border-slate-800 pb-1.5 w-full">
-																<span className="font-bold text-slate-100 text-xs">
-																	Indikator CRM (8):
-																</span>
-																<span className="text-[11px] font-mono text-emerald-400 font-bold">
-																	{completed}/{total} Selesai
-																</span>
-															</div>
-															<div className="flex flex-col space-y-1.5 w-full">
-																{items.map((it) => (
-																	<div
-																		key={it.name}
-																		className="flex items-center justify-between text-[11px] w-full"
-																	>
-																		<span className="text-slate-300 font-medium truncate max-w-[150px]">
-																			{it.name}
-																		</span>
-																		<span
-																			className={`font-semibold ${
-																				it.done
-																					? "text-emerald-400"
-																					: "text-slate-500"
-																			}`}
-																		>
-																			{it.done ? "✓ Selesai" : "Belum"}
-																		</span>
-																	</div>
-																))}
-															</div>
-														</TooltipContent>
-													</Tooltip>
-												</TooltipProvider>
-											</TableCell>
+																	{it.name}
+																	<span className="sr-only">
+																		{it.done ? "lengkap" : "belum lengkap"}
+																	</span>
+																</li>
+															))}
+														</ul>
+													</TooltipContent>
+												</Tooltip>
+											</TooltipProvider>
+										</TableCell>
 
-											{/* Status CRM */}
-											<TableCell className="text-center">
-												{isWaiting(s) ? (
-													<span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 whitespace-nowrap">
-														<span className="size-1.5 rounded-full bg-amber-500" />
-														Menunggu Pembayaran
-													</span>
-												) : (
-													<PanelStatusBadge
-														status={s.crm?.status}
-														isAcc={s.crm?.isAcc}
-														completed={completed}
-														total={total}
-														size="sm"
-													/>
-												)}
-											</TableCell>
+										<TableCell className="py-4 pr-6 text-right">
+											<Button
+												variant="outline"
+												onClick={() =>
+													router.push(
+														`/dashboard/students/${s.student.id}?tab=crm`,
+													)
+												}
+												title="Periksa CRM"
+												className="h-11 sm:h-9 gap-1 px-3 text-sm font-semibold text-[#0517B0] border-blue-200 hover:bg-blue-50 hover:text-[#0517B0]"
+											>
+												Periksa
+												<ChevronRight className="w-4 h-4" />
+											</Button>
+										</TableCell>
+									</TableRow>
+								);
+							})}
+						</TableBody>
+					</Table>
+				</div>
 
-											{/* Action */}
-											<TableCell className="text-right pr-6">
-												<div className="flex items-center justify-end gap-1.5">
-													<Link
-														href={`/dashboard/students/${s.student.id}/profile`}
-													>
-														<Button
-															size="sm"
-															variant="outline"
-															className="h-8 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-slate-900 gap-1 font-medium"
-														>
-															<User className="w-3.5 h-3.5 text-slate-500" />
-															Lihat
-														</Button>
-													</Link>
-													<Link
-														href={`/dashboard/students/${s.student.id}?tab=crm`}
-													>
-														<Button
-															size="sm"
-															variant="outline"
-															className="h-8 text-xs border-blue-200 text-[#0517B0] hover:bg-blue-50 hover:border-blue-300 gap-1 font-bold shadow-2xs"
-														>
-															<Eye className="w-3.5 h-3.5" />
-															Periksa
-														</Button>
-													</Link>
-												</div>
-											</TableCell>
-										</TableRow>
-									);
-								})}
-							</TableBody>
-						</Table>
+				{/* HP: daftar satu kolom, tanpa gulir samping */}
+				<ul className="md:hidden divide-y divide-slate-100 border-t border-slate-200">
+					{paginatedData.map((s: any) => {
+						const { completed, total } = getCrmChecklist(s.crm);
+						const pill = getPill(s, completed, total);
+						return (
+							<li key={s.student.id} className="space-y-2.5 p-4">
+								<div className="min-w-0">
+									<Link
+										href={`/dashboard/students/${s.student.id}/profile`}
+										className="font-semibold text-slate-900 text-base [overflow-wrap:anywhere] hover:text-[#0517B0]"
+									>
+										{s.student.name}
+									</Link>
+									<div className="mt-0.5 text-xs text-slate-500">
+										<span className="font-mono">
+											{s.student.nim || "Belum ada NIM"}
+										</span>
+										{s.student.cohort && (
+											<span> · Angkatan {s.student.cohort}</span>
+										)}
+									</div>
+								</div>
+								<PeminatanBadge
+									subProgram={s.student.subProgram}
+									destinationCountry={s.student.destinationCountry}
+									program={s.student.program}
+									variant="inline"
+									className="text-sm min-w-0"
+								/>
+								<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+									<span
+										className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${pill.className}`}
+									>
+										<span className={`size-1.5 rounded-full ${pill.dot}`} />
+										{pill.label}
+									</span>
+									<span className="text-xs tabular-nums text-slate-500">
+										{completed}/{total} item
+									</span>
+									{s.student?.phone && (
+										<span className="text-xs min-h-11 inline-flex items-center">
+											{renderWhatsApp(
+												s,
+												"inline-flex min-h-11 items-center gap-1 font-mono text-slate-700",
+											)}
+										</span>
+									)}
+								</div>
+								<Button
+									variant="outline"
+									onClick={() =>
+										router.push(`/dashboard/students/${s.student.id}?tab=crm`)
+									}
+									className="w-full h-11 text-sm font-semibold text-[#0517B0] border-blue-200 hover:bg-blue-50 hover:text-[#0517B0] gap-1"
+								>
+									Periksa
+									<ChevronRight className="w-4 h-4" />
+								</Button>
+							</li>
+						);
+					})}
+				</ul>
 
-						{filteredData.length === 0 && (
-							<div className="text-center py-12 text-slate-500">
-								<HelpCircle className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-								<p className="text-sm font-semibold">
-									Tidak ada data mahasiswa CRM ditemukan.
-								</p>
-								<p className="text-xs text-slate-400 mt-0.5">
-									Coba ubah kata kunci pencarian atau filter yang digunakan.
-								</p>
-							</div>
-						)}
-
-						<TablePagination
-							currentPage={currentPage}
-							totalItems={filteredData.length}
-							pageSize={pageSize}
-							onPageChange={setCurrentPage}
-							itemName="Mahasiswa CRM"
-						/>
+				{filteredData.length === 0 && (
+					<div className="border-t border-slate-200 px-4 py-12 text-center">
+						<p className="text-sm font-semibold text-slate-700">
+							Tidak ada mahasiswa yang cocok.
+						</p>
+						<p className="text-sm text-slate-500 mt-1">
+							Ubah kata kunci atau filter, atau tekan Reset.
+						</p>
 					</div>
-				</CardContent>
-			</Card>
+				)}
+
+				<div className="border-t border-slate-200">
+					<TablePagination
+						currentPage={currentPage}
+						totalItems={filteredData.length}
+						pageSize={pageSize}
+						onPageChange={setCurrentPage}
+						itemName="Mahasiswa CRM"
+					/>
+				</div>
+			</section>
 		</div>
 	);
 }
