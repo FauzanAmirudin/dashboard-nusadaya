@@ -97,8 +97,8 @@ export function SharedDashboardLoader({
 		refetch,
 	} = useStudentsList({
 		all: true,
-		// CRM ikut melihat calon mahasiswa yang menunggu pembayaran DP
-		includeWaiting: module === "crm",
+		// CRM melihat semua calon yang menunggu DP; PMB yang sudah membayar sebagian
+		includeWaiting: module === "crm" || (module === "pmb" && "dp"),
 	});
 
 	const data = (studentsResult?.data || []) as any[];

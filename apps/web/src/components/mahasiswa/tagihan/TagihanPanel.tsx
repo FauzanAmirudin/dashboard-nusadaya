@@ -8,6 +8,7 @@ import { api } from "@/lib/eden";
 import { useAuthStore } from "@/store";
 import { formatRupiah } from "@/utils/format";
 import { openMahasiswaPreview } from "@/utils/mahasiswa-preview";
+import { getFinancePaymentStatus } from "@/utils/panel-logic";
 
 export function TagihanPanel() {
 	const { user, isAuthenticated, hasHydrated } = useAuthStore();
@@ -46,129 +47,18 @@ export function TagihanPanel() {
 		);
 	}
 
-	const isTalangan = data?.metodePembayaran === "dana_talangan";
-
-	// Kalkulasi Tahapan/Partisi & Progress Terpadu
-	const defaultItems = isTalangan
-		? [
-				{
-					key: "registrasi",
-					label: "1. Registrasi Awal",
-					desc: "Pembayaran biaya registrasi awal masuk kuliah",
-					status: Boolean(data?.registrasiStatus),
-					paidDate: data?.registrasiPaidDate,
-					nominal: data?.registrasiNominal || 0,
-					badge: "Partisi 1",
-				},
-				{
-					key: "admin_talangan",
-					label: "2. Administrasi Talangan",
-					desc: "Biaya administrasi perjanjian notaris & lembaga keuangan",
-					status: Boolean(data?.adminTalaganStatus),
-					paidDate: data?.adminTalaganPaidDate,
-					nominal: data?.adminTalaganNominal || 0,
-					badge: "Biaya Admin",
-				},
-				{
-					key: "tahap_1",
-					label: "3. Dana Talangan Tahap 1",
-					desc: "Plafon SPP Semester 1 & Kontrak Magang / Suhan ditalangi",
-					status: Boolean(data?.t1InterviewStatus || data?.t1SemesterStatus),
-					paidDate: data?.t1InterviewPaidDate || data?.t1SemesterPaidDate,
-					nominal:
-						(data?.t1SemesterNominalTotal || 0) +
-						(data?.t1InterviewNominal || 0),
-					badge: "Talangan Tahap 1",
-				},
-				{
-					key: "tahap_2",
-					label: "4. Dana Talangan Tahap 2",
-					desc: "Plafon penempatan magang Taiwan / keberangkatan ditalangi",
-					status: Boolean(data?.t2KeberangkatanStatus),
-					paidDate: data?.t2KeberangkatanPaidDate,
-					nominal: data?.t2KeberangkatanNominal || 0,
-					badge: "Talangan Tahap 2",
-				},
-			]
-		: [
-				{
-					key: "registrasi",
-					label: "1. Registrasi Awal",
-					desc: "Pembayaran biaya registrasi awal masuk kuliah",
-					status: Boolean(data?.registrasiStatus),
-					paidDate: data?.registrasiPaidDate,
-					nominal: data?.registrasiNominal || 0,
-					badge: "Partisi 1",
-				},
-				{
-					key: "semester",
-					label: "2. Pembayaran SPP Semester 1",
-					desc: "Biaya perkuliahan berjalan Semester 1 (cicilan bulanan persiapan)",
-					status: Boolean(data?.mandiriSemesterStatus),
-					paidDate: data?.mandiriSemesterPaidDate,
-					nominal: data?.mandiriSemesterNominal || 0,
-					badge: "Partisi 2",
-				},
-				{
-					key: "interview",
-					label: "3. Kontrak Magang / Suhan",
-					desc: "Biaya proses turun kontrak kerja & surat izin Suhan Taiwan",
-					status: Boolean(
-						data?.kontrakMagangStatus ||
-							data?.suhanStatus ||
-							data?.mandiriInterviewStatus,
-					),
-					paidDate:
-						data?.kontrakMagangPaidDate || data?.mandiriInterviewPaidDate,
-					nominal: data?.mandiriInterviewNominal || 0,
-					badge: "Partisi 3",
-				},
-				{
-					key: "keberangkatan",
-					label: "4. Penempatan Magang Taiwan / Keberangkatan",
-					desc: "Biaya penempatan magang, visa, dan tiket penerbangan",
-					status: Boolean(data?.mandiriKeberangkatanStatus),
-					paidDate: data?.mandiriKeberangkatanPaidDate,
-					nominal: data?.mandiriKeberangkatanNominal || 0,
-					badge: "Partisi 4",
-				},
-			];
-
-	const progress = data?.progress || {
-		items: defaultItems,
-		completedItems: defaultItems.filter((i) => i.status).length,
-		totalItems: defaultItems.length,
-		completedPartitions: defaultItems.filter((i) => i.status).length,
-		totalPartitions: defaultItems.length,
-		progressPercent: Math.round(
-			(defaultItems.filter((i) => i.status).length / defaultItems.length) * 100,
-		),
-		totalBiayaPendidikan: data?.totalBiayaPendidikan || 0,
-		totalTerbayar: 0,
-		sisaTagihan: data?.totalBiayaPendidikan || 0,
-		nominalPercent: 0,
-		registrasiStatus: Boolean(data?.registrasiStatus),
-		semesterStatus: Boolean(
-			isTalangan ? data?.t1SemesterStatus : data?.mandiriSemesterStatus,
-		),
-		interviewStatus: Boolean(
-			isTalangan ? data?.t1InterviewStatus : data?.mandiriInterviewStatus,
-		),
-		keberangkatanStatus: Boolean(
-			isTalangan
-				? data?.t2KeberangkatanStatus
-				: data?.mandiriKeberangkatanStatus,
-		),
-		adminTalaganStatus: Boolean(data?.adminTalaganStatus),
-	};
+	// Aturan lunas per termin dihitung server (computeFinanceProgress)
+	const progress = data?.progress ?? {};
+	const { isTalangan, kontrakDitalangi } = getFinancePaymentStatus(data);
+	const semesterDitalangi = isTalangan && Boolean(data?.t1SemesterStatus);
 
 	const totalBiayaPendidikan =
 		progress.totalBiayaPendidikan || data?.totalBiayaPendidikan || 0;
 	const regNominal = data?.registrasiNominal || 0;
-	const semNominal = isTalangan
+	const semNominal = semesterDitalangi
 		? data?.t1SemesterNominalTotal || 0
 		: data?.mandiriSemesterNominal || 0;
-	const intNominal = isTalangan
+	const intNominal = kontrakDitalangi
 		? data?.t1InterviewNominal || 0
 		: data?.mandiriInterviewNominal || 0;
 	const kebNominal = isTalangan
@@ -204,7 +94,8 @@ export function TagihanPanel() {
 	);
 
 	const t1TotalBill =
-		(data?.t1SemesterNominalTotal || 0) + (data?.t1InterviewNominal || 0);
+		(semesterDitalangi ? data?.t1SemesterNominalTotal || 0 : 0) +
+		(data?.t1InterviewNominal || 0);
 	const t2TotalBill = data?.t2KeberangkatanNominal || 0;
 
 	const lunas = (done: boolean) =>
@@ -217,41 +108,11 @@ export function TagihanPanel() {
 		date ? `Lunas ${formatDate(date)}` : fallback;
 
 	const tahapan: { label: string; done: boolean; note: string }[] = isTalangan
-		? [
-				{
-					label: "Registrasi awal (DP)",
-					done: Boolean(progress.registrasiStatus),
-					note: paidNote(
-						data?.registrasiPaidDate,
-						"Kewajiban awal pendaftaran",
-					),
-				},
-				{
-					label: "Administrasi talangan",
-					done: Boolean(data?.adminTalaganStatus),
-					note: paidNote(
-						data?.adminTalaganPaidDate,
-						"Biaya perjanjian lembaga keuangan",
-					),
-				},
-				{
-					label: "Dana talangan tahap 1",
-					done: Boolean(
-						data?.t1InterviewStatus ||
-							data?.t1SemesterStatus ||
-							(t1TotalBill > 0 && t1Paid >= t1TotalBill),
-					),
-					note: "SPP semester 1 dan kontrak magang / Suhan",
-				},
-				{
-					label: "Dana talangan tahap 2",
-					done: Boolean(
-						data?.t2KeberangkatanStatus ||
-							(t2TotalBill > 0 && t2Paid >= t2TotalBill),
-					),
-					note: "Penempatan dan keberangkatan magang",
-				},
-			]
+		? (progress.items ?? []).map((item: any) => ({
+				label: item.label.replace(/^\d+\. /, ""),
+				done: item.status,
+				note: paidNote(item.status ? item.paidDate : null, item.desc),
+			}))
 		: [
 				{
 					label: "Registrasi awal (DP)",
@@ -262,11 +123,11 @@ export function TagihanPanel() {
 					),
 				},
 				{
-					label: "SPP semester 1",
+					label: "Cicilan biaya pendidikan semester 1",
 					done: Boolean(progress.semesterStatus),
 					note: paidNote(
 						data?.mandiriSemesterPaidDate,
-						"SPP semester berjalan",
+						"Biaya semester berjalan",
 					),
 				},
 				{
@@ -299,33 +160,23 @@ export function TagihanPanel() {
 				status: lunas(Boolean(data?.registrasiStatus)),
 			},
 			{
-				label: "SPP semester 1",
+				label: "Cicilan biaya pendidikan semester 1",
 				nominal: semNominal,
-				status: isTalangan ? (
+				status: semesterDitalangi ? (
 					<span className="text-st-info-fg">Ditalangi</span>
 				) : (
-					lunas(Boolean(data?.mandiriSemesterStatus))
+					lunas(Boolean(progress.semesterStatus))
 				),
 			},
 			{
 				label: "Kontrak / Suhan",
 				nominal: intNominal,
-				status: lunas(
-					Boolean(
-						isTalangan ? data?.t1InterviewStatus : data?.mandiriInterviewStatus,
-					),
-				),
+				status: lunas(Boolean(progress.interviewStatus)),
 			},
 			{
 				label: "Penempatan magang",
 				nominal: kebNominal,
-				status: lunas(
-					Boolean(
-						isTalangan
-							? data?.t2KeberangkatanStatus
-							: data?.mandiriKeberangkatanStatus,
-					),
-				),
+				status: lunas(Boolean(progress.keberangkatanStatus)),
 			},
 		];
 
@@ -377,16 +228,24 @@ export function TagihanPanel() {
 	const semesters: any[] = data?.semesters ?? [];
 	const documents: any[] = data?.documents ?? [];
 	const talanganStages = [
-		{
-			key: "t1",
-			label: "Tahap 1 · perkuliahan dan interview",
-			bill: t1TotalBill,
-			paid: t1Paid,
-			items: t1Installments,
-		},
+		...(kontrakDitalangi
+			? [
+					{
+						key: "t1",
+						label: semesterDitalangi
+							? "Tahap 1 · kontrak magang dan semester 1"
+							: "Tahap 1 · kontrak magang",
+						bill: t1TotalBill,
+						paid: t1Paid,
+						items: t1Installments,
+					},
+				]
+			: []),
 		{
 			key: "t2",
-			label: "Tahap 2 · keberangkatan magang",
+			label: kontrakDitalangi
+				? "Tahap 2 · keberangkatan magang"
+				: "Keberangkatan magang",
 			bill: t2TotalBill,
 			paid: t2Paid,
 			items: t2Installments,

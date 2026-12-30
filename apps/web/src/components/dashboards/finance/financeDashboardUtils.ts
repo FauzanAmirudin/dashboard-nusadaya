@@ -1,3 +1,5 @@
+import { getFinancePaymentStatus } from "@/utils/panel-logic";
+
 export function formatRupiah(num: number): string {
 	return new Intl.NumberFormat("id-ID", {
 		style: "currency",
@@ -63,6 +65,8 @@ export function calculateTotalPaidStudent(s: any): number {
 			if (fin.mandiriKeberangkatanStatus) {
 				total += Number(fin.mandiriKeberangkatanNominal) || 0;
 			}
+		} else if (fin.talanganTipe === "1_tahap" && fin.mandiriInterviewStatus) {
+			total += Number(fin.mandiriInterviewNominal) || 0;
 		}
 	}
 
@@ -176,20 +180,9 @@ export function formatWhatsAppUrl(phone: string | null | undefined) {
 }
 
 export function getFinanceChecklist(fin: any, destCountry?: string | null) {
-	const isTalangan = fin?.metodePembayaran === "dana_talangan";
-	const isSemesterDone = isTalangan
-		? Boolean(fin?.t1SemesterStatus || fin?.mandiriSemesterStatus)
-		: Boolean(fin?.mandiriSemesterStatus);
-	const isInterviewDone = isTalangan
-		? Boolean(fin?.t1InterviewStatus)
-		: Boolean(
-				fin?.kontrakMagangStatus ||
-					fin?.suhanStatus ||
-					fin?.mandiriInterviewStatus,
-			);
-	const isKeberangkatanDone = isTalangan
-		? Boolean(fin?.t2KeberangkatanStatus)
-		: Boolean(fin?.mandiriKeberangkatanStatus);
+	const { isTalangan, isSemesterDone, isInterviewDone, isKeberangkatanDone } =
+		getFinancePaymentStatus(fin);
+	const semesterDitalangi = isTalangan && Boolean(fin?.t1SemesterStatus);
 
 	const penempatanLabel = (destCountry || "").toLowerCase().includes("malaysia")
 		? "Penempatan Magang D3 Malaysia / Keberangkatan"
@@ -201,9 +194,9 @@ export function getFinanceChecklist(fin: any, destCountry?: string | null) {
 			done: Boolean(fin?.registrasiStatus || fin?.registrationPaid),
 		},
 		{
-			name: isTalangan
-				? "Pembayaran SPP Semester 1 (Talangan)"
-				: "Pembayaran SPP Semester 1",
+			name: semesterDitalangi
+				? "Cicilan Biaya Pendidikan Semester 1 (Talangan)"
+				: "Cicilan Biaya Pendidikan Semester 1",
 			done: isSemesterDone,
 		},
 		{

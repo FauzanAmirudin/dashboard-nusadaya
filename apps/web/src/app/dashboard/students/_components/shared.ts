@@ -1,3 +1,5 @@
+import { getFinancePaymentStatus } from "@/utils/panel-logic";
+
 export type StudentData = {
 	student: {
 		id: number;
@@ -113,16 +115,8 @@ export const getAcademicChecklist = (s: any) => {
 };
 
 export const getFinanceChecklist = (fin: any) => {
-	const isTalangan = fin?.metodePembayaran === "dana_talangan";
-	const isSemesterDone = isTalangan
-		? Boolean(fin?.t1SemesterStatus || fin?.mandiriSemesterStatus)
-		: Boolean(fin?.mandiriSemesterStatus);
-	const isInterviewDone = isTalangan
-		? Boolean(fin?.t1InterviewStatus)
-		: Boolean(fin?.mandiriInterviewStatus);
-	const isKeberangkatanDone = isTalangan
-		? Boolean(fin?.t2KeberangkatanStatus)
-		: Boolean(fin?.mandiriKeberangkatanStatus);
+	const { isTalangan, kontrakDitalangi, ...lunas } =
+		getFinancePaymentStatus(fin);
 
 	const items = [
 		{
@@ -130,18 +124,18 @@ export const getFinanceChecklist = (fin: any) => {
 			done: Boolean(fin?.registrasiStatus || fin?.registrationPaid),
 		},
 		{
-			name: isTalangan
-				? "Perkuliahan Semester (Talangan)"
-				: "Perkuliahan 6 Semester",
-			done: isSemesterDone,
+			name: "Cicilan Biaya Pendidikan Semester 1",
+			done: lunas.isSemesterDone,
 		},
 		{
-			name: isTalangan ? "Interview Magang (Tahap 1)" : "Interview Magang",
-			done: isInterviewDone,
+			name: kontrakDitalangi
+				? "Interview Magang (Tahap 1)"
+				: "Interview Magang",
+			done: lunas.isInterviewDone,
 		},
 		{
-			name: isTalangan ? "Keberangkatan (Tahap 2)" : "Keberangkatan",
-			done: isKeberangkatanDone,
+			name: isTalangan ? "Keberangkatan (Talangan)" : "Keberangkatan",
+			done: lunas.isKeberangkatanDone,
 		},
 		{
 			name: "Biaya Sertifikasi Bahasa (TOEIC)",

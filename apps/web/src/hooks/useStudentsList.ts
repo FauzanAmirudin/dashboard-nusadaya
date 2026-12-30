@@ -57,8 +57,8 @@ export interface UseStudentsListParams {
 	search?: string;
 	archived?: boolean;
 	all?: boolean;
-	/** Sertakan mahasiswa waiting list (belum lunas DP), mis. untuk Panel CRM */
-	includeWaiting?: boolean;
+	/** Sertakan waiting list: true = semua, "dp" = yang sudah membayar sebagian DP */
+	includeWaiting?: boolean | "dp";
 	enabled?: boolean;
 	refetchInterval?: number | false;
 }
@@ -109,7 +109,7 @@ export function useStudentsList(params: UseStudentsListParams = {}) {
 			if (cleanStatus) queryObj.status = cleanStatus;
 			if (cleanSearch) queryObj.search = cleanSearch;
 			if (all) queryObj.all = "true";
-			if (includeWaiting) queryObj.includeWaiting = "true";
+			if (includeWaiting) queryObj.includeWaiting = String(includeWaiting);
 
 			const res = await api.students.get({
 				$query: queryObj as any,

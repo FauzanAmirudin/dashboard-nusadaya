@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { DEFAULT_DP_PENDAFTARAN } from "@/components/panels/pmb/BiayaPendaftaranDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -30,6 +31,12 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import { authFetch } from "@/lib/eden";
+import {
+	BILLING_LABEL,
+	type BillingType,
+	CatatPembayaranDpDialog,
+	type DpPayment,
+} from "./CatatPembayaranDpDialog";
 
 interface WaitingRow {
 	id: number;
@@ -44,6 +51,8 @@ interface WaitingRow {
 	billingAccountHolder: string | null;
 	isOverdue: boolean;
 	daysLeft: number | null;
+	payments: DpPayment[];
+	totalPaid: number;
 }
 
 interface BankAccount {
@@ -54,6 +63,10 @@ interface BankAccount {
 	isDefault: boolean;
 }
 
+/** Tagihan tunai tidak punya nomor, jadi penandanya jenis tagihannya. */
+const sudahDitagih = (r: WaitingRow) =>
+	Boolean(r.billingNumber) || r.billingType === "tunai";
+
 const rupiah = (n: number | null | undefined) =>
 	`Rp ${(n ?? 0).toLocaleString("id-ID")}`;
 
@@ -62,7 +75,7 @@ export function WaitingListSection() {
 	const [archived, setArchived] = useState(false);
 	const [loading, setLoading] = useState(true);
 	const [target, setTarget] = useState<WaitingRow | null>(null);
-	const [billingType, setBillingType] = useState<"va" | "rekening">("va");
+	const [billingType, setBillingType] = useState<BillingType>("va");
 	const [billingNumber, setBillingNumber] = useState("");
 	const [bankName, setBankName] = useState("");
 	const [holder, setHolder] = useState("");
@@ -70,9 +83,7 @@ export function WaitingListSection() {
 	const [saving, setSaving] = useState(false);
 	const [accounts, setAccounts] = useState<BankAccount[]>([]);
 	const [pickedAccount, setPickedAccount] = useState("");
-	const [approveTarget, setApproveTarget] = useState<WaitingRow | null>(null);
-	const [proofFile, setProofFile] = useState<File | null>(null);
-	const [approving, setApproving] = useState(false);
+	const [payTarget, setPayTarget] = useState<WaitingRow | null>(null);
 
 	const load = useCallback(async () => {
 		setLoading(true);
@@ -106,8 +117,13 @@ export function WaitingListSection() {
 		setPickedAccount(String(a.id));
 	};
 
-	const chooseBillingType = (v: "va" | "rekening") => {
+	const chooseBillingType = (v: BillingType) => {
 		setBillingType(v);
+		// Nomor VA dan rekening tidak boleh terbawa ke jenis tagihan lain
+		setPickedAccount("");
+		setBillingNumber(
+			v === target?.billingType ? (target.billingNumber ?? "") : "",
+		);
 		// Beralih ke rekening dari tagihan yang belum berupa rekening: isi dari rekening utama
 		const main = accounts.find((a) => a.isDefault);
 		if (v === "rekening" && target?.billingType !== "rekening" && main) {
@@ -118,23 +134,27 @@ export function WaitingListSection() {
 	const openBilling = (r: WaitingRow) => {
 		setTarget(r);
 		setPickedAccount("");
-		setBillingType(r.billingType === "rekening" ? "rekening" : "va");
+		setBillingType((r.billingType as BillingType | null) ?? "va");
 		setBillingNumber(r.billingNumber ?? "");
 		setBankName(r.billingBankName ?? "");
 		setHolder(r.billingAccountHolder ?? "");
-		setNominal(r.pendaftaranDp ? String(r.pendaftaranDp) : "");
+		setNominal(String(r.pendaftaranDp || DEFAULT_DP_PENDAFTARAN));
 	};
 
 	const submitBilling = async () => {
 		if (!target) return;
 		const nominalNum = Number(nominal.replace(/\D/g, ""));
 		const isVa = billingType === "va";
-		if (!billingNumber.trim()) {
+		if (billingType !== "tunai" && !billingNumber.trim()) {
 			toast.error(isVa ? "Nomor VA wajib diisi" : "Nomor rekening wajib diisi");
 			return;
 		}
-		if (!isVa && (!bankName.trim() || !holder.trim() || !nominalNum)) {
-			toast.error("Nama bank, atas nama, dan nominal wajib diisi");
+		if (billingType === "rekening" && (!bankName.trim() || !holder.trim())) {
+			toast.error("Nama bank dan atas nama wajib diisi");
+			return;
+		}
+		if (!nominalNum) {
+			toast.error("Nominal DP wajib diisi");
 			return;
 		}
 		setSaving(true);
@@ -146,10 +166,11 @@ export function WaitingListSection() {
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({
 						billingType,
+						// Server mengabaikan isian yang tidak dipakai jenis tagihan ini
 						billingNumber: billingNumber.trim(),
-						billingBankName: isVa ? undefined : bankName.trim(),
-						billingAccountHolder: isVa ? undefined : holder.trim(),
-						nominal: isVa ? undefined : nominalNum,
+						billingBankName: bankName.trim(),
+						billingAccountHolder: holder.trim(),
+						nominal: nominalNum,
 					}),
 				},
 			);
@@ -158,7 +179,7 @@ export function WaitingListSection() {
 				toast.error(json?.message || "Gagal menerbitkan tagihan");
 				return;
 			}
-			toast.success("Tagihan DP diterbitkan (batas bayar 2 hari)");
+			toast.success("Tagihan DP diterbitkan");
 			setTarget(null);
 			load();
 		} finally {
@@ -166,62 +187,36 @@ export function WaitingListSection() {
 		}
 	};
 
-	const approvePaid = (r: WaitingRow) => {
-		setProofFile(null);
-		setApproveTarget(r);
-	};
-
-	const confirmApprove = async () => {
-		if (!approveTarget) return;
-		const r = approveTarget;
-		setApproving(true);
+	// Uang yang masuk sudah menutup DP (mis. nominal DP diturunkan): tinggal disetujui.
+	const setujuiLunas = async (r: WaitingRow) => {
+		setSaving(true);
 		try {
-			// Bukti opsional: bila ada, unggah dulu. Gagal unggah = persetujuan dibatalkan.
-			let buktiUrl: string | undefined;
-			if (proofFile) {
-				const form = new FormData();
-				form.append("file", proofFile);
-				const up = await authFetch(`/finance/waiting-list/${r.id}/bukti`, {
-					method: "POST",
-					body: form,
-				});
-				const upJson = await up.json().catch(() => null);
-				if (!up.ok || !upJson?.success) {
-					toast.error(upJson?.message || "Gagal mengunggah bukti pembayaran");
-					return;
-				}
-				buktiUrl = upJson.data.url;
-			}
 			const res = await authFetch(`/finance/student/${r.id}/registrasi`, {
 				method: "PATCH",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					registrasiStatus: true,
-					registrasiBuktiBayarUrl: buktiUrl,
-				}),
+				body: JSON.stringify({ registrasiStatus: true }),
 			});
 			const json = await res.json();
 			if (!res.ok || !json?.success) {
 				toast.error(json?.message || "Gagal memverifikasi pembayaran");
 				return;
 			}
-			toast.success(
-				json.nimIssued
-					? `${r.name} aktif. NIM ${json.nimIssued} diterbitkan`
-					: `${r.name} kini Mahasiswa Aktif`,
-			);
-			setApproveTarget(null);
+			toast.success(`DP lunas. ${r.name} kini Mahasiswa Aktif`);
 			load();
 		} finally {
-			setApproving(false);
+			setSaving(false);
 		}
 	};
 
 	const billingInfo = (r: WaitingRow) =>
-		r.billingNumber ? (
+		sudahDitagih(r) ? (
 			<span className="break-words">
-				<span className="font-semibold uppercase">
-					{r.billingType === "rekening" ? "Rek" : "VA"}
+				<span className="font-semibold">
+					{r.billingType === "tunai"
+						? "Tunai"
+						: r.billingType === "rekening"
+							? "REK"
+							: "VA"}
 				</span>{" "}
 				{r.billingBankName ? `${r.billingBankName} · ` : ""}
 				{r.billingNumber}
@@ -229,6 +224,17 @@ export function WaitingListSection() {
 		) : (
 			<span className="text-slate-400">Belum ditagih</span>
 		);
+
+	const dpInfo = (r: WaitingRow) => (
+		<>
+			{rupiah(r.pendaftaranDp)}
+			{r.totalPaid > 0 && (
+				<span className="block text-amber-700">
+					Masuk {rupiah(r.totalPaid)} ({r.payments.length}x)
+				</span>
+			)}
+		</>
+	);
 
 	const deadline = (r: WaitingRow) =>
 		r.daysLeft === null ? (
@@ -241,13 +247,23 @@ export function WaitingListSection() {
 			<span>{Math.max(r.daysLeft ?? 0, 0)} hari lagi</span>
 		);
 
-	// Satu CTA utama per tahap: belum ditagih -> Terbitkan; sudah ditagih -> Setujui Lunas.
+	// Satu CTA utama per tahap: belum ditagih -> Terbitkan; sudah ditagih -> Catat Pembayaran.
 	const actions = (r: WaitingRow) =>
-		r.billingNumber ? (
+		sudahDitagih(r) ? (
 			<>
-				<Button className="h-11 sm:h-8" onClick={() => approvePaid(r)}>
-					Setujui Lunas
-				</Button>
+				{(r.pendaftaranDp ?? 0) > r.totalPaid ? (
+					<Button className="h-11 sm:h-8" onClick={() => setPayTarget(r)}>
+						Catat Pembayaran
+					</Button>
+				) : (
+					<Button
+						className="h-11 sm:h-8"
+						disabled={saving}
+						onClick={() => setujuiLunas(r)}
+					>
+						Setujui Lunas
+					</Button>
+				)}
 				<Button
 					variant="ghost"
 					className="h-11 text-slate-600 sm:h-8"
@@ -350,8 +366,8 @@ export function WaitingListSection() {
 												<TableCell className="whitespace-normal text-xs">
 													{billingInfo(r)}
 												</TableCell>
-												<TableCell className="text-xs">
-													{rupiah(r.pendaftaranDp)}
+												<TableCell className="whitespace-normal text-xs">
+													{dpInfo(r)}
 												</TableCell>
 												<TableCell className="whitespace-normal text-xs">
 													{deadline(r)}
@@ -383,7 +399,7 @@ export function WaitingListSection() {
 											<dt className="text-slate-500">Tagihan</dt>
 											<dd className="min-w-0">{billingInfo(r)}</dd>
 											<dt className="text-slate-500">Nominal DP</dt>
-											<dd>{rupiah(r.pendaftaranDp)}</dd>
+											<dd>{dpInfo(r)}</dd>
 											<dt className="text-slate-500">Batas Bayar</dt>
 											<dd>{deadline(r)}</dd>
 										</dl>
@@ -398,52 +414,16 @@ export function WaitingListSection() {
 				</CardContent>
 			</Card>
 
-			<Dialog
-				open={!!approveTarget}
-				onOpenChange={(o) => !o && !approving && setApproveTarget(null)}
-			>
-				<DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
-					<DialogHeader>
-						<DialogTitle>Setujui Lunas — {approveTarget?.name}</DialogTitle>
-					</DialogHeader>
-					<div className="space-y-3">
-						<p className="text-sm text-slate-600">
-							Verifikasi pembayaran DP sudah lunas? Mahasiswa akan menjadi Aktif
-							dan NIM diterbitkan.
-						</p>
-						<div>
-							<Label htmlFor="bukti-dp" className="text-sm sm:text-xs">
-								Bukti pembayaran (opsional)
-							</Label>
-							<Input
-								id="bukti-dp"
-								type="file"
-								accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-								className="mt-1 h-11 text-base sm:h-9 sm:text-xs"
-								onChange={(e) => setProofFile(e.target.files?.[0] ?? null)}
-							/>
-							<p className="mt-1 text-xs text-slate-500">PDF, JPG, atau PNG.</p>
-						</div>
-					</div>
-					<DialogFooter>
-						<Button
-							variant="outline"
-							className="h-11 sm:h-8"
-							onClick={() => setApproveTarget(null)}
-							disabled={approving}
-						>
-							Batal
-						</Button>
-						<Button
-							className="h-11 sm:h-8"
-							onClick={confirmApprove}
-							disabled={approving}
-						>
-							{approving ? "Menyimpan..." : "Setujui Lunas"}
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+			{payTarget && (
+				<CatatPembayaranDpDialog
+					mahasiswa={payTarget}
+					onClose={() => setPayTarget(null)}
+					onSaved={() => {
+						setPayTarget(null);
+						load();
+					}}
+				/>
+			)}
 
 			<Dialog open={!!target} onOpenChange={(o) => !o && setTarget(null)}>
 				<DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
@@ -455,32 +435,33 @@ export function WaitingListSection() {
 							<Label className="text-sm sm:text-xs">Bentuk Tagihan</Label>
 							<Select
 								value={billingType}
-								onValueChange={(v) => chooseBillingType(v as "va" | "rekening")}
+								onValueChange={(v) => chooseBillingType(v as BillingType)}
 							>
 								<SelectTrigger className="mt-1 h-11 text-base sm:h-9 sm:text-xs">
-									<SelectValue>
-										{billingType === "va"
-											? "Virtual Account (VA)"
-											: "Nomor Rekening"}
-									</SelectValue>
+									<SelectValue>{BILLING_LABEL[billingType]}</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value="va">Virtual Account (VA)</SelectItem>
-									<SelectItem value="rekening">Nomor Rekening</SelectItem>
+									{Object.entries(BILLING_LABEL).map(([value, label]) => (
+										<SelectItem key={value} value={value}>
+											{label}
+										</SelectItem>
+									))}
 								</SelectContent>
 							</Select>
 						</div>
-						<div>
-							<Label className="text-sm sm:text-xs">
-								{billingType === "va" ? "Nomor VA" : "Nomor Rekening"}
-							</Label>
-							<Input
-								className="mt-1 h-11 text-base sm:h-9 sm:text-xs"
-								value={billingNumber}
-								onChange={(e) => setBillingNumber(e.target.value)}
-								inputMode="numeric"
-							/>
-						</div>
+						{billingType !== "tunai" && (
+							<div>
+								<Label className="text-sm sm:text-xs">
+									{billingType === "va" ? "Nomor VA" : "Nomor Rekening"}
+								</Label>
+								<Input
+									className="mt-1 h-11 text-base sm:h-9 sm:text-xs"
+									value={billingNumber}
+									onChange={(e) => setBillingNumber(e.target.value)}
+									inputMode="numeric"
+								/>
+							</div>
+						)}
 						{billingType === "rekening" && (
 							<>
 								{accounts.length > 1 && (
@@ -532,19 +513,24 @@ export function WaitingListSection() {
 										onChange={(e) => setHolder(e.target.value)}
 									/>
 								</div>
-								<div>
-									<Label className="text-sm sm:text-xs">Nominal DP (Rp)</Label>
-									<Input
-										className="mt-1 h-11 text-base sm:h-9 sm:text-xs"
-										value={nominal}
-										onChange={(e) => setNominal(e.target.value)}
-										inputMode="numeric"
-									/>
-								</div>
 							</>
 						)}
+						<div>
+							<Label htmlFor="nominal-dp" className="text-sm sm:text-xs">
+								Nominal DP (Rp)
+							</Label>
+							<Input
+								id="nominal-dp"
+								className="mt-1 h-11 text-base sm:h-9 sm:text-xs"
+								value={nominal}
+								onChange={(e) => setNominal(e.target.value)}
+								inputMode="numeric"
+							/>
+						</div>
 						<p className="text-[10px] text-slate-500">
-							Batas bayar otomatis 2 hari sejak tagihan diterbitkan.
+							{target?.totalPaid
+								? "Batas bayar sisa DP tidak berubah."
+								: "Batas bayar otomatis 2 hari sejak tagihan diterbitkan."}
 						</p>
 					</div>
 					<DialogFooter>

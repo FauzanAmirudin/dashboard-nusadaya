@@ -13,7 +13,9 @@ export interface StreamItem {
 		| "spp_taiwan"
 		| "spp_malaysia"
 		| "spp_indonesia"
-		| "spp_timur_tengah";
+		| "spp_timur_tengah"
+		| "kontrak_suhan"
+		| "visa_penempatan";
 	label: string;
 	subLabel: string;
 	target: number;
@@ -25,15 +27,10 @@ export interface StreamItem {
 	surplus: number;
 }
 
-export interface CohortBreakdownItem {
-	cohort: number;
-	pmb: number;
-	spp_taiwan: number;
-	spp_malaysia: number;
-	spp_indonesia: number;
-	spp_timur_tengah: number;
-	total: number;
-}
+export type CohortBreakdownItem = { cohort: number; total: number } & Record<
+	StreamItem["category"],
+	number
+>;
 
 export interface FinanceProjectionsData {
 	cohort: string;

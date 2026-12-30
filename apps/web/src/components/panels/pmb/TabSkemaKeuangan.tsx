@@ -4,9 +4,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
 	AlertCircle,
 	Building,
-	CheckCircle2,
-	ChevronDown,
-	Eye,
 	FileText,
 	GraduationCap,
 	HeartPulse,
@@ -21,15 +18,15 @@ import { toast } from "sonner";
 import { FilePreviewDialog } from "@/components/panels/finance/FilePreviewDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-	Collapsible,
-	CollapsibleContent,
-	CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { API_URL, getToken } from "@/lib/eden";
-import { openDocumentReview } from "@/utils/document-review";
+import { getFinancePaymentStatus } from "@/utils/panel-logic";
+import {
+	formatRupiah,
+	type StageItemProps,
+	TahapPembayaran,
+} from "./TahapPembayaran";
 
 interface TabSkemaKeuanganProps {
 	studentId: number;
@@ -287,14 +284,6 @@ export function TabSkemaKeuangan({
 		setIsEditing(false);
 	};
 
-	const formatRupiah = (num: number) => {
-		return new Intl.NumberFormat("id-ID", {
-			style: "currency",
-			currency: "IDR",
-			maximumFractionDigits: 0,
-		}).format(num || 0);
-	};
-
 	const financeState = financeDetail?.finance || {};
 	const customFields = financeDetail?.customFields || [];
 	// Gunakan pmbData dari parent sebagai Single Source of Truth agar reaktif saat diubah di Tab Data Tambahan
@@ -303,216 +292,24 @@ export function TabSkemaKeuangan({
 
 	const isDanaTalangan = financeState?.metodePembayaran === "dana_talangan";
 	const isDanaMandiri = financeState?.metodePembayaran === "mandiri";
+	const { kontrakDitalangi } = getFinancePaymentStatus(financeState);
 
-	interface StageItemProps {
-		title: string;
+	// DP bisa dicicil di antrean Finance
+	const dpPayments: {
 		nominal: number;
-		desc: string;
-		status: "LUNAS" | "SEBAGIAN" | "BELUM_BAYAR" | boolean;
-		statusBadgeLabel?: string;
-		paidDate?: string | null;
-		buktiBayarUrl?: string | null;
-		secondaryBuktiUrl?: string | null;
-		secondaryBuktiLabel?: string;
-		progress?: {
-			paid: number;
-			total: number;
-			percentage: number;
-		};
-		subDetails?: Array<{
-			label: string;
-			nominal: number;
-			paidDate?: string | null;
-			buktiBayarUrl?: string | null;
-		}>;
-	}
+		paidDate: string;
+		proofUrl: string | null;
+	}[] = financeDetail?.dpPayments ?? [];
+	const dpMasuk = dpPayments.reduce((sum, p) => sum + p.nominal, 0);
+	const dpNominal =
+		financeState?.termin1?.nominal ?? (financeState?.registrasiNominal || 0);
+	const dpLunas = Boolean(
+		financeState?.termin1?.status ?? financeState?.registrasiStatus,
+	);
 
-	const renderStage = ({
-		title,
-		nominal,
-		desc,
-		status,
-		statusBadgeLabel,
-		paidDate,
-		buktiBayarUrl,
-		secondaryBuktiUrl,
-		secondaryBuktiLabel,
-		progress,
-		subDetails,
-	}: StageItemProps) => {
-		const isLunas = status === "LUNAS" || status === true;
-		const isSebagian = status === "SEBAGIAN";
-
-		const pill = isLunas
-			? {
-					cls: "bg-emerald-100 text-emerald-800",
-					text: statusBadgeLabel || "Lunas",
-				}
-			: isSebagian
-				? {
-						cls: "bg-amber-100 text-amber-800",
-						text:
-							statusBadgeLabel || `Sebagian (${progress?.percentage ?? 0}%)`,
-					}
-				: {
-						cls: "bg-slate-100 text-slate-700",
-						text: statusBadgeLabel || "Belum lunas",
-					};
-
-		return (
-			<div
-				className={`rounded-lg border p-4 space-y-3 ${isLunas ? "border-emerald-200 bg-emerald-50/50" : "border-slate-200 bg-white"}`}
-			>
-				<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-					<div className="min-w-0 flex-1">
-						<h4 className="text-sm font-semibold text-slate-900">{title}</h4>
-						<p className="text-xs text-slate-500 mt-0.5">{desc}</p>
-						<p className="mt-1.5 font-mono text-base font-bold text-slate-900">
-							{formatRupiah(nominal)}
-						</p>
-					</div>
-					<div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
-						<span
-							className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${pill.cls}`}
-						>
-							{pill.text}
-						</span>
-						<div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
-							{buktiBayarUrl && (
-								<Button
-									type="button"
-									variant="outline"
-									size="sm"
-									onClick={() =>
-										openDocumentReview(
-											studentId,
-											buktiBayarUrl,
-											`Bukti Pembayaran — ${title}.pdf`,
-										)
-									}
-									className="h-9 px-3 text-xs font-semibold text-[#0517B0] border-blue-200 hover:bg-blue-50 gap-1.5 cursor-pointer"
-								>
-									<Eye className="w-3 h-3" />
-									Lihat Bukti
-								</Button>
-							)}
-
-							{secondaryBuktiUrl && (
-								<Button
-									type="button"
-									variant="outline"
-									size="sm"
-									onClick={() =>
-										openDocumentReview(
-											studentId,
-											secondaryBuktiUrl,
-											`Bukti ${secondaryBuktiLabel || "Dokumen"} — ${title}.pdf`,
-										)
-									}
-									className="h-9 px-3 text-xs font-semibold text-[#0517B0] border-blue-200 hover:bg-blue-50 gap-1.5 cursor-pointer"
-								>
-									<Eye className="w-3 h-3" />
-									{secondaryBuktiLabel || "Bukti Dokumen"}
-								</Button>
-							)}
-						</div>
-					</div>
-				</div>
-
-				{/* Progress bar realisasi cicilan */}
-				{progress && (isSebagian || (progress.paid > 0 && !isLunas)) && (
-					<div>
-						<div className="flex items-center justify-between text-xs text-slate-600 mb-1">
-							<span>
-								Realisasi:{" "}
-								<strong className="text-amber-700 font-mono">
-									{formatRupiah(progress.paid)}
-								</strong>{" "}
-								/ {formatRupiah(progress.total)}
-							</span>
-							<span className="font-bold text-amber-700">
-								{progress.percentage}%
-							</span>
-						</div>
-						<div className="w-full bg-amber-100 h-2 rounded-full overflow-hidden">
-							<div
-								className="bg-amber-500 h-full rounded-full transition-all duration-300"
-								style={{
-									width: `${Math.min(100, Math.max(0, progress.percentage))}%`,
-								}}
-							/>
-						</div>
-					</div>
-				)}
-
-				{/* Riwayat cicilan: tertutup secara default */}
-				{subDetails && subDetails.length > 0 && (
-					<Collapsible>
-						<CollapsibleTrigger className="group inline-flex min-h-9 items-center gap-1.5 rounded-md text-xs font-semibold text-[#0517B0] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0517B0]/40">
-							Lihat riwayat cicilan ({subDetails.length})
-							<ChevronDown className="w-3.5 h-3.5 transition-transform group-data-[panel-open]:rotate-180" />
-						</CollapsibleTrigger>
-						<CollapsibleContent>
-							<div className="mt-2 grid gap-1.5">
-								{subDetails.map((sub, idx) => (
-									<div
-										key={idx}
-										className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 text-[11px]"
-									>
-										<div className="flex items-center gap-2 min-w-0">
-											<CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-											<div className="min-w-0 truncate">
-												<span className="font-semibold text-slate-800">
-													{sub.label}
-												</span>
-												<span className="text-slate-400 mx-1">•</span>
-												<span className="font-mono font-bold text-emerald-700">
-													{formatRupiah(sub.nominal)}
-												</span>
-												{sub.paidDate && (
-													<span className="text-[10px] text-slate-400 block sm:inline sm:ml-1">
-														(
-														{new Date(sub.paidDate).toLocaleDateString(
-															"id-ID",
-															{
-																day: "numeric",
-																month: "short",
-																year: "numeric",
-															},
-														)}
-														)
-													</span>
-												)}
-											</div>
-										</div>
-
-										{sub.buktiBayarUrl && (
-											<Button
-												type="button"
-												variant="ghost"
-												size="sm"
-												onClick={() =>
-													openDocumentReview(
-														studentId,
-														sub.buktiBayarUrl!,
-														`Bukti Pembayaran — ${sub.label}.pdf`,
-													)
-												}
-												className="h-5 px-1.5 text-[10px] font-semibold text-[#0517B0] hover:bg-blue-50 gap-1 shrink-0 cursor-pointer"
-											>
-												<Eye className="w-3 h-3" />
-												Bukti
-											</Button>
-										)}
-									</div>
-								))}
-							</div>
-						</CollapsibleContent>
-					</Collapsible>
-				)}
-			</div>
-		);
-	};
+	const renderStage = (stage: StageItemProps) => (
+		<TahapPembayaran studentId={studentId} {...stage} />
+	);
 
 	const renderTambahan = (
 		_icon: React.ReactNode,
@@ -760,13 +557,21 @@ export function TabSkemaKeuangan({
 						</h4>
 						{renderStage({
 							title: "1. Registrasi Awal (DP Masuk)",
-							nominal:
-								financeState?.termin1?.nominal ??
-								(financeState?.registrasiNominal || 0),
+							nominal: dpNominal,
 							desc: "Pendaftaran masuk awal & syarat clearance NIM",
-							status: Boolean(
-								financeState?.termin1?.status ?? financeState?.registrasiStatus,
-							),
+							status: dpLunas || (dpMasuk > 0 ? "SEBAGIAN" : false),
+							progress: {
+								paid: dpMasuk,
+								total: dpNominal,
+								percentage:
+									dpNominal > 0 ? Math.round((dpMasuk / dpNominal) * 100) : 0,
+							},
+							subDetails: dpPayments.map((p, i) => ({
+								label: `Pembayaran ke-${i + 1}`,
+								nominal: p.nominal,
+								paidDate: p.paidDate,
+								buktiBayarUrl: p.proofUrl,
+							})),
 							paidDate:
 								financeState?.termin1?.paidDate ??
 								financeState?.registrasiPaidDate,
@@ -796,9 +601,9 @@ export function TabSkemaKeuangan({
 								<div className="text-sm text-slate-600 text-center py-6 rounded-lg bg-slate-50 border border-dashed border-slate-300">
 									Metode pembayaran lanjutan belum dipilih oleh Finance.
 								</div>
-							) : isDanaMandiri ? (
+							) : (
 								<>
-									{/* 2. SPP Semester 1 */}
+									{/* 2. Cicilan Biaya Pendidikan Semester 1 */}
 									{(() => {
 										const t2 = financeState?.termin2;
 										const sem1Installments =
@@ -842,7 +647,10 @@ export function TabSkemaKeuangan({
 													: "BELUM_BAYAR");
 
 										return renderStage({
-											title: "2. SPP Semester 1",
+											title:
+												isDanaTalangan && financeState?.t1SemesterStatus
+													? "2. Cicilan Biaya Pendidikan Semester 1 (Ditalangi)"
+													: "2. Cicilan Biaya Pendidikan Semester 1",
 											nominal,
 											desc: "Biaya perkuliahan berjalan (cicilan bulanan)",
 											status: statusString,
@@ -862,145 +670,138 @@ export function TabSkemaKeuangan({
 										});
 									})()}
 
-									{/* 3. Kontrak Magang / Suhan */}
-									{(() => {
-										const t3 = financeState?.termin3;
-										const isKontrak = Boolean(
-											t3?.kontrakStatus ??
-												financeState?.kontrakMagangStatus ??
-												financeState?.mandiriInterviewStatus,
-										);
-										const isSuhan = Boolean(
-											t3?.suhanStatus ?? financeState?.suhanStatus,
-										);
-										const isAllPaid = Boolean(
-											t3?.isLunas ?? (isKontrak && isSuhan),
-										);
+									{/* 3. Kontrak Magang / Suhan (bila dibayar sendiri) */}
+									{!kontrakDitalangi &&
+										(() => {
+											const t3 = financeState?.termin3;
+											const isKontrak = Boolean(
+												t3?.kontrakStatus ??
+													financeState?.kontrakMagangStatus ??
+													financeState?.mandiriInterviewStatus,
+											);
+											const isSuhan = Boolean(
+												t3?.suhanStatus ?? financeState?.suhanStatus,
+											);
+											const isAllPaid = Boolean(
+												t3?.isLunas ?? (isKontrak && isSuhan),
+											);
 
-										let statusStr: "LUNAS" | "SEBAGIAN" | "BELUM_BAYAR" =
-											"BELUM_BAYAR";
-										let badgeLabel: string | undefined;
-										if (isAllPaid) {
-											statusStr = "LUNAS";
-										} else if (isKontrak && !isSuhan) {
-											statusStr = "SEBAGIAN";
-											badgeLabel = "Kontrak Siap";
-										} else if (isSuhan && !isKontrak) {
-											statusStr = "SEBAGIAN";
-											badgeLabel = "Suhan Siap";
-										}
+											let statusStr: "LUNAS" | "SEBAGIAN" | "BELUM_BAYAR" =
+												"BELUM_BAYAR";
+											let badgeLabel: string | undefined;
+											if (isAllPaid) {
+												statusStr = "LUNAS";
+											} else if (isKontrak && !isSuhan) {
+												statusStr = "SEBAGIAN";
+												badgeLabel = "Kontrak Siap";
+											} else if (isSuhan && !isKontrak) {
+												statusStr = "SEBAGIAN";
+												badgeLabel = "Suhan Siap";
+											}
 
-										return renderStage({
-											title: "3. Kontrak Magang / Suhan",
-											nominal:
-												t3?.nominal ??
-												(financeState?.mandiriInterviewNominal || 0),
-											desc: "Biaya turun kontrak kerja & izin Suhan",
-											status: statusStr,
-											statusBadgeLabel: badgeLabel,
-											buktiBayarUrl:
-												t3?.kontrakBuktiBayarUrl ??
-												t3?.buktiBayarUrl ??
-												financeState?.kontrakMagangBuktiBayarUrl ??
-												financeState?.mandiriInterviewBuktiBayarUrl,
-											secondaryBuktiUrl:
-												t3?.suhanBuktiBayarUrl ??
-												financeState?.suhanBuktiBayarUrl,
-											secondaryBuktiLabel: "Bukti Suhan",
-										});
-									})()}
+											return renderStage({
+												title: "3. Kontrak Magang / Suhan",
+												nominal:
+													t3?.nominal ??
+													(financeState?.mandiriInterviewNominal || 0),
+												desc: "Biaya turun kontrak kerja & izin Suhan",
+												status: statusStr,
+												statusBadgeLabel: badgeLabel,
+												buktiBayarUrl:
+													t3?.kontrakBuktiBayarUrl ??
+													t3?.buktiBayarUrl ??
+													financeState?.kontrakMagangBuktiBayarUrl ??
+													financeState?.mandiriInterviewBuktiBayarUrl,
+												secondaryBuktiUrl:
+													t3?.suhanBuktiBayarUrl ??
+													financeState?.suhanBuktiBayarUrl,
+												secondaryBuktiLabel: "Bukti Suhan",
+											});
+										})()}
 
 									{/* 4. Penempatan Magang / Keberangkatan */}
-									{(() => {
-										const t4 = financeState?.termin4;
-										const isPaid = Boolean(
-											t4?.status ?? financeState?.mandiriKeberangkatanStatus,
-										);
-										return renderStage({
-											title: "4. Penempatan Magang / Keberangkatan",
-											nominal:
-												t4?.nominal ??
-												(financeState?.mandiriKeberangkatanNominal || 0),
-											desc: "Tahap akhir penempatan & visa magang",
-											status: isPaid ? "LUNAS" : "BELUM_BAYAR",
-											buktiBayarUrl:
-												t4?.buktiBayarUrl ??
-												financeState?.mandiriKeberangkatanBuktiBayarUrl,
-											paidDate:
-												t4?.paidDate ??
-												financeState?.mandiriKeberangkatanPaidDate,
-										});
-									})()}
-								</>
-							) : isDanaTalangan ? (
-								<>
-									{(() => {
-										const isTalanganSatuTahap =
-											financeState?.talanganTipe === "1_tahap";
-										if (isTalanganSatuTahap) {
-											const t2Status = Boolean(
-												financeState?.t2KeberangkatanStatus,
+									{isDanaMandiri &&
+										(() => {
+											const t4 = financeState?.termin4;
+											const isPaid = Boolean(
+												t4?.status ?? financeState?.mandiriKeberangkatanStatus,
 											);
-											const t2Nominal =
-												financeState?.talanganTotalPengajuan ||
-												financeState?.t2KeberangkatanNominal ||
-												0;
 											return renderStage({
-												title:
-													"Tahap Akad Tunggal — Penempatan Magang / Keberangkatan",
-												nominal: t2Nominal,
-												desc: "Talangan penuh visa & penempatan keberangkatan magang (100% plafon)",
-												status: t2Status ? "LUNAS" : "BELUM_BAYAR",
+												title: "4. Penempatan Magang / Keberangkatan",
+												nominal:
+													t4?.nominal ??
+													(financeState?.mandiriKeberangkatanNominal || 0),
+												desc: "Tahap akhir penempatan & visa magang",
+												status: isPaid ? "LUNAS" : "BELUM_BAYAR",
 												buktiBayarUrl:
-													financeState?.t2KeberangkatanBuktiBayarUrl,
+													t4?.buktiBayarUrl ??
+													financeState?.mandiriKeberangkatanBuktiBayarUrl,
+												paidDate:
+													t4?.paidDate ??
+													financeState?.mandiriKeberangkatanPaidDate,
 											});
-										}
-
-										const t1Status = Boolean(
-											financeState?.t1SemesterStatus &&
-												financeState?.t1InterviewStatus,
-										);
-										const t1Partial = Boolean(
-											financeState?.t1SemesterStatus ||
-												financeState?.t1InterviewStatus,
-										);
-										const t2Status = Boolean(
-											financeState?.t2KeberangkatanStatus,
-										);
-
-										return (
-											<>
-												{renderStage({
-													title: "Tahap 1 — SPP Semester & Kontrak/Suhan",
-													nominal:
-														financeState.t1SemesterNominalTotal ||
-														financeState.t1InterviewNominal ||
-														0,
-													desc: "Talangan perkuliahan & kontrak kerja magang",
-													status: t1Status
-														? "LUNAS"
-														: t1Partial
-															? "SEBAGIAN"
-															: "BELUM_BAYAR",
-													statusBadgeLabel:
-														t1Partial && !t1Status ? "Sebagian" : undefined,
-													buktiBayarUrl:
-														financeState?.t1SemesterBuktiBayarUrl ??
-														financeState?.t1InterviewBuktiBayarUrl,
-												})}
-												{renderStage({
-													title: "Tahap 2 — Penempatan Magang / Keberangkatan",
-													nominal: financeState.t2KeberangkatanNominal || 0,
-													desc: "Talangan visa & tiket keberangkatan magang",
+										})()}
+									{isDanaTalangan &&
+										(() => {
+											const isTalanganSatuTahap =
+												financeState?.talanganTipe === "1_tahap";
+											if (isTalanganSatuTahap) {
+												const t2Status = Boolean(
+													financeState?.t2KeberangkatanStatus,
+												);
+												const t2Nominal =
+													financeState?.talanganTotalPengajuan ||
+													financeState?.t2KeberangkatanNominal ||
+													0;
+												return renderStage({
+													title:
+														"Talangan 1 Tahap — Penempatan Magang / Keberangkatan",
+													nominal: t2Nominal,
+													desc: "Talangan penuh visa & penempatan keberangkatan magang (100% plafon)",
 													status: t2Status ? "LUNAS" : "BELUM_BAYAR",
 													buktiBayarUrl:
 														financeState?.t2KeberangkatanBuktiBayarUrl,
-												})}
-											</>
-										);
-									})()}
+												});
+											}
+
+											const semesterDitalangi = Boolean(
+												financeState?.t1SemesterStatus,
+											);
+											const t1Status = Boolean(financeState?.t1InterviewStatus);
+											const t2Status = Boolean(
+												financeState?.t2KeberangkatanStatus,
+											);
+
+											return (
+												<>
+													{renderStage({
+														title: semesterDitalangi
+															? "Talangan Tahap 1 — Kontrak Magang/Suhan & Semester 1"
+															: "Talangan Tahap 1 — Kontrak Magang/Suhan",
+														nominal:
+															(financeState.t1InterviewNominal || 0) +
+															(semesterDitalangi
+																? financeState.t1SemesterNominalTotal || 0
+																: 0),
+														desc: "Talangan kontrak kerja magang",
+														status: t1Status ? "LUNAS" : "BELUM_BAYAR",
+														buktiBayarUrl:
+															financeState?.t1InterviewBuktiBayarUrl,
+													})}
+													{renderStage({
+														title:
+															"Talangan Tahap 2 — Penempatan Magang / Keberangkatan",
+														nominal: financeState.t2KeberangkatanNominal || 0,
+														desc: "Talangan visa & tiket keberangkatan magang",
+														status: t2Status ? "LUNAS" : "BELUM_BAYAR",
+														buktiBayarUrl:
+															financeState?.t2KeberangkatanBuktiBayarUrl,
+													})}
+												</>
+											);
+										})()}
 								</>
-							) : null}
+							)}
 						</div>
 					</div>
 				</div>

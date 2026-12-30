@@ -52,7 +52,7 @@ function ProgressCard({
 	doneText,
 	remainText,
 }: CardProps) {
-	const done = realisasi >= target;
+	const done = target > 0 && realisasi >= target;
 	return (
 		<div
 			className={`rounded-xl border bg-white p-4 sm:p-5 ${
@@ -82,14 +82,16 @@ function ProgressCard({
 				/>
 			</div>
 			<div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-500">
-				{done ? (
+				{target <= 0 ? (
+					<span>Target belum diisi</span>
+				) : done ? (
 					<span className="font-semibold text-emerald-700">{doneText}</span>
 				) : (
 					<span>
 						{remainText}: {formatRupiah(sisa)}
 					</span>
 				)}
-				{surplus > 0 && (
+				{target > 0 && surplus > 0 && (
 					<span className="font-semibold text-[#0517B0]">
 						+{formatRupiah(surplus)}
 					</span>

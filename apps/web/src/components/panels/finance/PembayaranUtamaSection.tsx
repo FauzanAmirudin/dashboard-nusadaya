@@ -1,33 +1,10 @@
 "use client";
 
-import {
-	AlertCircle,
-	Banknote,
-	Calendar,
-	CheckCircle,
-	Clock,
-	CreditCard,
-	Edit,
-	Eye,
-	FileText,
-	GraduationCap,
-	Info,
-	Loader2,
-	Paperclip,
-	Plus,
-	Save,
-	Sparkles,
-	Trash2,
-	Wallet,
-	X,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 import type React from "react";
 import { useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
-import { DocumentUpload } from "@/components/ui/DocumentUpload";
 import {
 	Select,
 	SelectContent,
@@ -35,9 +12,6 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { API_URL } from "@/lib/eden";
-import { openDocumentReview } from "@/utils/document-review";
-import { formatRupiah } from "@/utils/format";
 import { FilePreviewDialog } from "./FilePreviewDialog";
 import { PembayaranMandiriTermin } from "./PembayaranMandiriTermin";
 
@@ -52,10 +26,10 @@ export interface PembayaranUtamaSectionProps {
 	formData: any;
 	handleFieldChange: (field: string, val: any) => void;
 	isRegistrasiLunas: boolean;
-	regPct: number;
 	financeDocs: Record<string, any[]>;
 	isSemesterAllLunas: boolean;
-	semPct: number;
+	/** Biaya semester 1 dialihkan Finance ke dana talangan. */
+	semesterDitalangi: boolean;
 	curSemestersTotal: number;
 	curSemesterPerSem: number;
 	semesters: any[];
@@ -63,25 +37,27 @@ export interface PembayaranUtamaSectionProps {
 	loadingSemesters: boolean;
 	expandedSemesters: number[];
 	toggleSemesterExpand: (num: number) => void;
-	handleToggleTalangan: (semester: any) => void;
+	handleToggleTalangan: () => void;
 	openInstallmentModal: (semester: any, installment?: any) => void;
 	openScheduleModal?: (semester: any, installment?: any) => void;
 	openPaymentModal?: (semester: any, installment: any) => void;
 	handleDeleteInstallment: (semesterId: number, installmentId: number) => void;
-	handleToggleStatus?: (fieldKey: string, nextStatus: boolean) => void;
+	handleToggleStatus?: (
+		fieldKey: string | string[],
+		nextStatus: boolean,
+	) => void;
 	isInterviewLunas: boolean;
 	isKeberangkatanLunas: boolean;
-	intPct: number;
-	kebPct: number;
 	destinationCountry?: string | null;
 	onUpdate: () => void;
-	/** Rincian Dana Talangan, tampil di kartu yang sama saat metode talangan. */
+	/** Ringkasan akad, tampil di bawah metode saat memakai talangan. */
+	skemaTalangan?: React.ReactNode;
+	/** Card termin yang ditanggung talangan. */
 	children?: React.ReactNode;
 }
 
 export function PembayaranUtamaSection(props: PembayaranUtamaSectionProps) {
 	const {
-		studentId,
 		canEdit,
 		isEditingUtama,
 		setIsEditingUtama,
@@ -90,37 +66,8 @@ export function PembayaranUtamaSection(props: PembayaranUtamaSectionProps) {
 		triggerSave,
 		formData,
 		handleFieldChange,
-		isRegistrasiLunas,
-		regPct,
-		financeDocs,
-		isSemesterAllLunas,
-		semPct,
-		curSemestersTotal,
-		curSemesterPerSem,
-		semesters,
-		semestersLunasCount,
-		loadingSemesters,
-		expandedSemesters,
-		toggleSemesterExpand,
-		handleToggleTalangan,
-		openInstallmentModal,
-		openScheduleModal,
-		openPaymentModal,
-		handleDeleteInstallment,
-		handleToggleStatus,
-		isInterviewLunas,
-		isKeberangkatanLunas,
-		intPct,
-		kebPct,
-		destinationCountry,
-		onUpdate,
 	} = props;
 	const isMetodeTalangan = formData?.metodePembayaran === "dana_talangan";
-	const destCountry = formData?.destinationCountry || destinationCountry;
-	const isMalaysia = (destCountry || "").toLowerCase().includes("malaysia");
-	const penempatanLabel = isMalaysia
-		? "Penempatan Magang D3 Malaysia / Keberangkatan"
-		: "Penempatan Magang Taiwan / Keberangkatan";
 
 	const [previewModal, setPreviewModal] = useState<{
 		open: boolean;
@@ -187,10 +134,8 @@ export function PembayaranUtamaSection(props: PembayaranUtamaSectionProps) {
 				)}
 
 				{/* Metode Pembayaran Lanjutan */}
-				<div className="space-y-4">
-					<h4 className="text-sm font-semibold text-slate-900">
-						Metode Pembayaran Lanjutan
-					</h4>
+				<div className="space-y-2">
+					<h4 className="text-sm text-slate-500">Metode pembayaran</h4>
 
 					{isEditingUtama ? (
 						<div className="space-y-3">
@@ -216,7 +161,7 @@ export function PembayaranUtamaSection(props: PembayaranUtamaSectionProps) {
 											<div className="flex items-center gap-2 text-left">
 												<span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
 												<span className="font-semibold text-slate-900 text-sm">
-													Dana Talangan 2 Tahap
+													Dana Talangan
 												</span>
 												<span className="text-xs text-slate-500 font-normal">
 													(Fasilitas Lembaga Mitra)
@@ -245,11 +190,11 @@ export function PembayaranUtamaSection(props: PembayaranUtamaSectionProps) {
 									>
 										<div className="flex w-full min-w-0 flex-col gap-0.5 pr-4 text-left">
 											<span className="text-sm font-semibold text-slate-900">
-												Dana Talangan 2 Tahap
+												Dana Talangan
 											</span>
 											<span className="whitespace-normal text-xs font-normal text-slate-600">
-												Ditalangi lembaga mitra dalam 2 tahap, dilunasi saat
-												magang.
+												Termin 1 dan 2 dibayar sendiri, sisanya ditalangi
+												lembaga mitra.
 											</span>
 										</div>
 									</SelectItem>
@@ -260,35 +205,35 @@ export function PembayaranUtamaSection(props: PembayaranUtamaSectionProps) {
 						<div className="space-y-3">
 							<p className="text-base font-semibold text-slate-900">
 								{formData?.metodePembayaran === "mandiri"
-									? "Dana Mandiri (Tunai / Bertahap)"
+									? "Dana Mandiri"
 									: formData?.metodePembayaran === "dana_talangan"
-										? "Dana Talangan 2 Tahap (Lembaga Mitra)"
+										? formData?.talanganTipe === "1_tahap"
+											? "Dana Talangan 1 Tahap"
+											: "Dana Talangan 2 Tahap"
 										: "Metode Belum Dipilih"}
 							</p>
 
 							{!formData?.metodePembayaran && (
 								<div className="max-w-xl rounded-lg bg-amber-50 px-3.5 py-3 text-sm text-amber-900">
 									<p>
-										Metode pembayaran lanjutan belum ditentukan. Klik tombol{" "}
-										<strong>Edit Data</strong> di kanan atas untuk memilih
-										antara skema <strong>Dana Mandiri</strong> atau{" "}
-										<strong>Dana Talangan 2 Tahap</strong> agar rincian 4 termin
-										tagihan ditampilkan.
+										Klik <strong>Edit Data</strong> lalu pilih metode, agar
+										termin 3 dan 4 tampil.
 									</p>
 								</div>
 							)}
 						</div>
 					)}
+					{isMetodeTalangan && props.skemaTalangan}
 				</div>
 
-				{formData?.metodePembayaran === "mandiri" && (
+				{/* Satu termin = satu card */}
+				<div className="space-y-3">
 					<PembayaranMandiriTermin
 						{...props}
 						setPreviewModal={setPreviewModal}
 					/>
-				)}
-
-				{isMetodeTalangan && props.children}
+					{isMetodeTalangan && props.children}
+				</div>
 			</CardContent>
 
 			{/* Modal Pratinjau Dokumen Bukti Bayar */}

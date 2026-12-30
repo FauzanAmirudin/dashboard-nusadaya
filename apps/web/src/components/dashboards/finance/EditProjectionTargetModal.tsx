@@ -43,6 +43,50 @@ const ACADEMIC_YEARS = [
 	{ year: 2027, label: "2027/2028 (Mendatang)" },
 ];
 
+const JT = 1_000_000;
+
+/** Sumber pendapatan yang targetnya bisa diisi (kategori sama dengan API). */
+const SUMBER = [
+	{
+		key: "pmb",
+		label: "1. Pendaftaran Mahasiswa Baru (PMB)",
+		presets: [25 * JT, 50 * JT, 75 * JT, 100 * JT, 125 * JT],
+	},
+	{
+		key: "spp_taiwan",
+		label: "2. SPP Persiapan Taiwan",
+		presets: [50 * JT, 100 * JT, 150 * JT, 200 * JT, 250 * JT],
+	},
+	{
+		key: "spp_malaysia",
+		label: "3. SPP D3 Malaysia",
+		presets: [30 * JT, 60 * JT, 90 * JT, 120 * JT, 150 * JT],
+	},
+	{
+		key: "spp_indonesia",
+		label: "4. SPP D3 Indonesia",
+		presets: [30 * JT, 60 * JT, 90 * JT, 120 * JT, 150 * JT],
+	},
+	{
+		key: "spp_timur_tengah",
+		label: "5. SPP Timur Tengah",
+		presets: [20 * JT, 40 * JT, 60 * JT, 80 * JT, 100 * JT],
+	},
+	{
+		key: "kontrak_suhan",
+		label: "6. Kontrak / Suhan",
+		presets: [50 * JT, 100 * JT, 150 * JT, 200 * JT, 250 * JT],
+	},
+	{
+		key: "visa_penempatan",
+		label: "7. Visa / Penempatan",
+		presets: [50 * JT, 100 * JT, 150 * JT, 200 * JT, 250 * JT],
+	},
+];
+
+const targetDari = (streams: StreamItem[]) =>
+	Object.fromEntries(streams.map((s) => [s.category, s.target]));
+
 export function EditProjectionTargetModal({
 	isOpen,
 	onClose,
@@ -55,11 +99,7 @@ export function EditProjectionTargetModal({
 		selectedCohort === "all" ? "16" : selectedCohort,
 	);
 	const [selectedYear, setSelectedYear] = useState<number>(year || 2026);
-	const [targetPmb, setTargetPmb] = useState<number>(0);
-	const [targetTaiwan, setTargetTaiwan] = useState<number>(0);
-	const [targetMalaysia, setTargetMalaysia] = useState<number>(0);
-	const [targetIndonesia, setTargetIndonesia] = useState<number>(0);
-	const [targetTimurTengah, setTargetTimurTengah] = useState<number>(0);
+	const [targets, setTargets] = useState<Record<string, number>>({});
 	const [isLoadingTargets, setIsLoadingTargets] = useState<boolean>(false);
 
 	const sanitizedCohorts = useMemo(() => {
@@ -92,28 +132,7 @@ export function EditProjectionTargetModal({
 				if (res.ok) {
 					const json = await res.json();
 					if (json.success && json.data?.streams && isMounted) {
-						const pmb =
-							json.data.streams.find((s: any) => s.category === "pmb")
-								?.target || 0;
-						const tw =
-							json.data.streams.find((s: any) => s.category === "spp_taiwan")
-								?.target || 0;
-						const my =
-							json.data.streams.find((s: any) => s.category === "spp_malaysia")
-								?.target || 0;
-						const idn =
-							json.data.streams.find((s: any) => s.category === "spp_indonesia")
-								?.target || 0;
-						const me =
-							json.data.streams.find(
-								(s: any) => s.category === "spp_timur_tengah",
-							)?.target || 0;
-
-						setTargetPmb(pmb);
-						setTargetTaiwan(tw);
-						setTargetMalaysia(my);
-						setTargetIndonesia(idn);
-						setTargetTimurTengah(me);
+						setTargets(targetDari(json.data.streams));
 						return;
 					}
 				}
@@ -123,23 +142,7 @@ export function EditProjectionTargetModal({
 				if (isMounted) setIsLoadingTargets(false);
 			}
 
-			if (isMounted) {
-				const pmb = streams.find((s) => s.category === "pmb")?.target || 0;
-				const tw =
-					streams.find((s) => s.category === "spp_taiwan")?.target || 0;
-				const my =
-					streams.find((s) => s.category === "spp_malaysia")?.target || 0;
-				const idn =
-					streams.find((s) => s.category === "spp_indonesia")?.target || 0;
-				const me =
-					streams.find((s) => s.category === "spp_timur_tengah")?.target || 0;
-
-				setTargetPmb(pmb);
-				setTargetTaiwan(tw);
-				setTargetMalaysia(my);
-				setTargetIndonesia(idn);
-				setTargetTimurTengah(me);
-			}
+			if (isMounted) setTargets(targetDari(streams));
 		};
 
 		fetchTargets();
@@ -149,12 +152,7 @@ export function EditProjectionTargetModal({
 		};
 	}, [isOpen, activeCohort, selectedYear]);
 
-	const totalTarget =
-		targetPmb +
-		targetTaiwan +
-		targetMalaysia +
-		targetIndonesia +
-		targetTimurTengah;
+	const totalTarget = SUMBER.reduce((sum, s) => sum + (targets[s.key] || 0), 0);
 
 	const handleSave = async () => {
 		const cohortNum = activeCohort === "all" ? 0 : Number(activeCohort) || 0;
@@ -162,55 +160,20 @@ export function EditProjectionTargetModal({
 			cohort: cohortNum,
 			year: selectedYear,
 			academicYear: `${selectedYear}/${selectedYear + 1}`,
-			targets: [
-				{ category: "pmb", targetNominal: targetPmb },
-				{ category: "spp_taiwan", targetNominal: targetTaiwan },
-				{ category: "spp_malaysia", targetNominal: targetMalaysia },
-				{ category: "spp_indonesia", targetNominal: targetIndonesia },
-				{ category: "spp_timur_tengah", targetNominal: targetTimurTengah },
-			],
+			targets: SUMBER.map((s) => ({
+				category: s.key,
+				targetNominal: targets[s.key] || 0,
+			})),
 		});
 		onClose();
 	};
 
-	// Lima pos pendapatan: satu daftar, satu komponen baris (nilai preset sama seperti sebelumnya)
-	const rows = [
-		{
-			key: "pmb",
-			label: "1. Pendaftaran Mahasiswa Baru (PMB)",
-			value: targetPmb,
-			set: setTargetPmb,
-			presets: [25_000_000, 50_000_000, 75_000_000, 100_000_000, 125_000_000],
-		},
-		{
-			key: "spp_taiwan",
-			label: "2. SPP Persiapan Taiwan",
-			value: targetTaiwan,
-			set: setTargetTaiwan,
-			presets: [50_000_000, 100_000_000, 150_000_000, 200_000_000, 250_000_000],
-		},
-		{
-			key: "spp_malaysia",
-			label: "3. SPP D3 Malaysia",
-			value: targetMalaysia,
-			set: setTargetMalaysia,
-			presets: [30_000_000, 60_000_000, 90_000_000, 120_000_000, 150_000_000],
-		},
-		{
-			key: "spp_indonesia",
-			label: "4. SPP D3 Indonesia",
-			value: targetIndonesia,
-			set: setTargetIndonesia,
-			presets: [30_000_000, 60_000_000, 90_000_000, 120_000_000, 150_000_000],
-		},
-		{
-			key: "spp_timur_tengah",
-			label: "5. SPP Timur Tengah",
-			value: targetTimurTengah,
-			set: setTargetTimurTengah,
-			presets: [20_000_000, 40_000_000, 60_000_000, 80_000_000, 100_000_000],
-		},
-	];
+	const rows = SUMBER.map((s) => ({
+		...s,
+		value: targets[s.key] || 0,
+		set: (nominal: number) =>
+			setTargets((prev) => ({ ...prev, [s.key]: nominal })),
+	}));
 
 	const selectClass =
 		"h-11 w-full border-slate-300 bg-white text-base font-medium sm:h-9 sm:text-xs";

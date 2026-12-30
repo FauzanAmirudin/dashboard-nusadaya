@@ -1,5 +1,5 @@
 import { calculateYearFromCohort } from "@/lib/cohort-generator";
-import { ODS_TOTAL } from "@/utils/panel-logic";
+import { getFinancePaymentStatus, ODS_TOTAL } from "@/utils/panel-logic";
 import {
 	calculateOverallStatus,
 	calculateProgressStatus,
@@ -162,20 +162,9 @@ const getAcademicChecklist = (s: any) => {
 };
 
 const getFinanceChecklist = (fin: any, destCountry?: string | null) => {
-	const isTalangan = fin?.metodePembayaran === "dana_talangan";
-	const isSemesterDone = isTalangan
-		? Boolean(fin?.t1SemesterStatus || fin?.mandiriSemesterStatus)
-		: Boolean(fin?.mandiriSemesterStatus);
-	const isInterviewDone = isTalangan
-		? Boolean(fin?.t1InterviewStatus)
-		: Boolean(
-				fin?.kontrakMagangStatus ||
-					fin?.suhanStatus ||
-					fin?.mandiriInterviewStatus,
-			);
-	const isKeberangkatanDone = isTalangan
-		? Boolean(fin?.t2KeberangkatanStatus)
-		: Boolean(fin?.mandiriKeberangkatanStatus);
+	const { isTalangan, isSemesterDone, isInterviewDone, isKeberangkatanDone } =
+		getFinancePaymentStatus(fin);
+	const semesterDitalangi = isTalangan && Boolean(fin?.t1SemesterStatus);
 
 	const penempatanLabel = (destCountry || "").toLowerCase().includes("malaysia")
 		? "Penempatan Magang D3 Malaysia / Keberangkatan"
@@ -187,9 +176,9 @@ const getFinanceChecklist = (fin: any, destCountry?: string | null) => {
 			done: Boolean(fin?.registrasiStatus || fin?.registrationPaid),
 		},
 		{
-			name: isTalangan
-				? "Pembayaran SPP Semester 1 (Talangan)"
-				: "Pembayaran SPP Semester 1",
+			name: semesterDitalangi
+				? "Cicilan Biaya Pendidikan Semester 1 (Talangan)"
+				: "Cicilan Biaya Pendidikan Semester 1",
 			done: isSemesterDone,
 		},
 		{

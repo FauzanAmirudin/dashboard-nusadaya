@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/table";
 import type { StreamItem } from "@/hooks/useFinanceProjections";
 import { formatRupiah } from "./FinanceStreamCards";
+import { capaianText } from "./proyeksiFormat";
 
 interface Totals {
 	target: number;
@@ -40,10 +41,8 @@ interface Row {
 	strong?: boolean;
 }
 
-const statusText = (pct: number) =>
-	pct >= 100 ? "✓ Tercapai" : pct >= 50 ? "Berjalan Baik" : "Perlu Dikejar";
-
 function SisaText({ r }: { r: Row }) {
+	if (r.target <= 0) return <span className="text-slate-500">-</span>;
 	return r.realisasi >= r.target ? (
 		<span className="text-emerald-700">+{formatRupiah(r.surplus)}</span>
 	) : (
@@ -141,7 +140,7 @@ export function FinanceProjectionTable({
 										{r.percentage}%
 									</div>
 									<div className="text-[11px] text-slate-500">
-										{statusText(r.percentage)}
+										{capaianText(r)}
 									</div>
 								</TableCell>
 							</TableRow>
@@ -161,7 +160,7 @@ export function FinanceProjectionTable({
 								{r.label}
 							</span>
 							<span className="shrink-0 font-mono text-xs font-semibold text-slate-500">
-								{r.percentage}% · {statusText(r.percentage)}
+								{r.percentage}% · {capaianText(r)}
 							</span>
 						</div>
 						<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">

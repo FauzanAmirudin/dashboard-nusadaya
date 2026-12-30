@@ -38,6 +38,7 @@ import {
 	useFinanceChartStore,
 } from "@/store/financeChartStore";
 import { formatRupiah } from "./FinanceStreamCards";
+import { formatCompactRupiah, WARNA_SUMBER } from "./proyeksiFormat";
 
 interface FinanceComparisonChartProps {
 	streams: StreamItem[];
@@ -51,21 +52,6 @@ interface FinanceComparisonChartProps {
 	cohortBreakdown: CohortBreakdownItem[];
 	selectedCohort: string;
 }
-
-function formatCompactRupiah(num: number): string {
-	if (num >= 1_000_000_000) {
-		return `${(num / 1_000_000_000).toFixed(1).replace(/\.0$/, "")} M`;
-	}
-	if (num >= 1_000_000) {
-		return `${(num / 1_000_000).toFixed(0)} Jt`;
-	}
-	if (num >= 1_000) {
-		return `${(num / 1_000).toFixed(0)} Rb`;
-	}
-	return num.toString();
-}
-
-const RADIAL_COLORS = ["#0284c7", "#4f46e5", "#10b981", "#0517B0"];
 
 const VIEW_MODES: { key: FinanceChartViewMode; label: string }[] = [
 	{ key: "target_vs_realisasi", label: "Bar Komparasi" },
@@ -138,67 +124,18 @@ export function FinanceComparisonChart({
 	// Chart Data 2: Breakdown per Cohort (Angkatan 15 vs 16, dst.)
 	const cohortChartData = useMemo(() => {
 		if (!cohortBreakdown || cohortBreakdown.length === 0) return [];
-		return cohortBreakdown.map((c) => ({
-			name: `Angkatan ${c.cohort}`,
-			PMB: c.pmb,
-			"SPP Taiwan": c.spp_taiwan,
-			"SPP Malaysia": c.spp_malaysia,
-			"SPP Indonesia": c.spp_indonesia,
-			"SPP Timur Tengah": c.spp_timur_tengah,
-			Total: c.total,
-		}));
+		return cohortBreakdown.map((c) => ({ ...c, name: `Angkatan ${c.cohort}` }));
 	}, [cohortBreakdown]);
 
 	// Chart Data 3: Radial / Donut Capaian Percentage Data
 	const radialChartData = useMemo(() => {
-		return [
-			{
-				name: "PMB",
-				value: streams.find((s) => s.category === "pmb")?.realisasi || 0,
-				target: streams.find((s) => s.category === "pmb")?.target || 0,
-				percentage: streams.find((s) => s.category === "pmb")?.percentage || 0,
-				color: "#0284c7",
-			},
-			{
-				name: "SPP Taiwan",
-				value: streams.find((s) => s.category === "spp_taiwan")?.realisasi || 0,
-				target: streams.find((s) => s.category === "spp_taiwan")?.target || 0,
-				percentage:
-					streams.find((s) => s.category === "spp_taiwan")?.percentage || 0,
-				color: "#4f46e5",
-			},
-			{
-				name: "SPP Malaysia",
-				value:
-					streams.find((s) => s.category === "spp_malaysia")?.realisasi || 0,
-				target: streams.find((s) => s.category === "spp_malaysia")?.target || 0,
-				percentage:
-					streams.find((s) => s.category === "spp_malaysia")?.percentage || 0,
-				color: "#10b981",
-			},
-			{
-				name: "SPP Indonesia",
-				value:
-					streams.find((s) => s.category === "spp_indonesia")?.realisasi || 0,
-				target:
-					streams.find((s) => s.category === "spp_indonesia")?.target || 0,
-				percentage:
-					streams.find((s) => s.category === "spp_indonesia")?.percentage || 0,
-				color: "#f43f5e",
-			},
-			{
-				name: "SPP Timur Tengah",
-				value:
-					streams.find((s) => s.category === "spp_timur_tengah")?.realisasi ||
-					0,
-				target:
-					streams.find((s) => s.category === "spp_timur_tengah")?.target || 0,
-				percentage:
-					streams.find((s) => s.category === "spp_timur_tengah")?.percentage ||
-					0,
-				color: "#f59e0b",
-			},
-		];
+		return streams.map((s) => ({
+			name: s.label.replace(" (Registrasi Awal)", ""),
+			value: s.realisasi,
+			target: s.target,
+			percentage: s.percentage,
+			color: WARNA_SUMBER[s.category],
+		}));
 	}, [streams]);
 
 	// Custom Tooltip for Stream Comparison & Composed View
@@ -727,7 +664,9 @@ export function FinanceComparisonChart({
 															: "text-amber-700"
 												}`}
 											>
-												{item.percentage}% Capaian
+												{item.target > 0
+													? `${item.percentage}% Capaian`
+													: "Target belum diisi"}
 											</span>
 										</div>
 									</div>
@@ -761,92 +700,6 @@ export function FinanceComparisonChart({
 										data={cohortChartData}
 										margin={{ top: 20, right: 20, left: 10, bottom: 5 }}
 									>
-										<defs>
-											<linearGradient id="gradPmb" x1="0" y1="0" x2="0" y2="1">
-												<stop
-													offset="0%"
-													stopColor="#0284c7"
-													stopOpacity={0.9}
-												/>
-												<stop
-													offset="100%"
-													stopColor="#38bdf8"
-													stopOpacity={0.7}
-												/>
-											</linearGradient>
-											<linearGradient
-												id="gradTaiwan"
-												x1="0"
-												y1="0"
-												x2="0"
-												y2="1"
-											>
-												<stop
-													offset="0%"
-													stopColor="#4f46e5"
-													stopOpacity={0.9}
-												/>
-												<stop
-													offset="100%"
-													stopColor="#818cf8"
-													stopOpacity={0.7}
-												/>
-											</linearGradient>
-											<linearGradient
-												id="gradMalaysia"
-												x1="0"
-												y1="0"
-												x2="0"
-												y2="1"
-											>
-												<stop
-													offset="0%"
-													stopColor="#10b981"
-													stopOpacity={0.9}
-												/>
-												<stop
-													offset="100%"
-													stopColor="#34d399"
-													stopOpacity={0.7}
-												/>
-											</linearGradient>
-											<linearGradient
-												id="gradIndonesia"
-												x1="0"
-												y1="0"
-												x2="0"
-												y2="1"
-											>
-												<stop
-													offset="0%"
-													stopColor="#f43f5e"
-													stopOpacity={0.9}
-												/>
-												<stop
-													offset="100%"
-													stopColor="#fb7185"
-													stopOpacity={0.7}
-												/>
-											</linearGradient>
-											<linearGradient
-												id="gradTimurTengah"
-												x1="0"
-												y1="0"
-												x2="0"
-												y2="1"
-											>
-												<stop
-													offset="0%"
-													stopColor="#f59e0b"
-													stopOpacity={0.9}
-												/>
-												<stop
-													offset="100%"
-													stopColor="#fbbf24"
-													stopOpacity={0.7}
-												/>
-											</linearGradient>
-										</defs>
 										<CartesianGrid
 											strokeDasharray="3 3"
 											vertical={false}
@@ -872,41 +725,16 @@ export function FinanceComparisonChart({
 											wrapperStyle={{ fontSize: "12px", paddingTop: "12px" }}
 											iconType="circle"
 										/>
-										<Bar
-											dataKey="PMB"
-											name="PMB (Registrasi)"
-											fill="url(#gradPmb)"
-											radius={[5, 5, 0, 0]}
-											maxBarSize={32}
-										/>
-										<Bar
-											dataKey="SPP Taiwan"
-											name="SPP Taiwan"
-											fill="url(#gradTaiwan)"
-											radius={[5, 5, 0, 0]}
-											maxBarSize={32}
-										/>
-										<Bar
-											dataKey="SPP Malaysia"
-											name="SPP D3 Malaysia"
-											fill="url(#gradMalaysia)"
-											radius={[5, 5, 0, 0]}
-											maxBarSize={32}
-										/>
-										<Bar
-											dataKey="SPP Indonesia"
-											name="SPP D3 Indonesia"
-											fill="url(#gradIndonesia)"
-											radius={[5, 5, 0, 0]}
-											maxBarSize={32}
-										/>
-										<Bar
-											dataKey="SPP Timur Tengah"
-											name="SPP Timur Tengah"
-											fill="url(#gradTimurTengah)"
-											radius={[5, 5, 0, 0]}
-											maxBarSize={32}
-										/>
+										{streams.map((s) => (
+											<Bar
+												key={s.category}
+												dataKey={s.category}
+												name={s.label}
+												fill={WARNA_SUMBER[s.category]}
+												radius={[5, 5, 0, 0]}
+												maxBarSize={32}
+											/>
+										))}
 									</BarChart>
 								</ResponsiveContainer>
 							</div>

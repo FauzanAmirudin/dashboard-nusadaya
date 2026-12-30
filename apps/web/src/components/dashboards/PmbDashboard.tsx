@@ -559,7 +559,10 @@ export function PmbDashboard({
 											</Link>
 											<div className="mt-0.5 text-xs text-slate-500">
 												<span className="font-mono">
-													{s.student.nim || "Belum ada NIM"}
+													{s.student.nim ||
+														(s.student.studentStatus === "menunggu_pembayaran"
+															? "DP belum lunas"
+															: "Belum ada NIM")}
 												</span>
 												{s.student.cohort && (
 													<span> · Angkatan {s.student.cohort}</span>
@@ -702,7 +705,10 @@ export function PmbDashboard({
 									</Link>
 									<div className="mt-0.5 text-xs text-slate-500">
 										<span className="font-mono">
-											{s.student.nim || "Belum ada NIM"}
+											{s.student.nim ||
+												(s.student.studentStatus === "menunggu_pembayaran"
+													? "DP belum lunas"
+													: "Belum ada NIM")}
 										</span>
 										{s.student.cohort && (
 											<span> · Angkatan {s.student.cohort}</span>

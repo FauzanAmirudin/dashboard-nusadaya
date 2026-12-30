@@ -1,7 +1,9 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Download } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import {
 	Select,
 	SelectContent,
@@ -36,6 +38,9 @@ const datePresetButtons: { key: DatePreset; label: string }[] = [
 	{ key: "custom", label: "Kustom" },
 ];
 
+/** YYYY-MM-DD waktu setempat; toISOString (UTC) bergeser ke hari sebelumnya. */
+const tanggalLokal = (d: Date) => d.toLocaleDateString("sv-SE");
+
 export function FinanceProjectionsDashboard() {
 	const { user } = useAuthStore();
 	const canEditTarget = Boolean(
@@ -47,11 +52,11 @@ export function FinanceProjectionsDashboard() {
 	const [datePreset, setDatePreset] = useState<DatePreset>("this_year");
 	const [customStartDate, setCustomStartDate] = useState<string>(() => {
 		const now = new Date();
-		return new Date(now.getFullYear(), 0, 1).toISOString().split("T")[0];
+		return tanggalLokal(new Date(now.getFullYear(), 0, 1));
 	});
 	const [customEndDate, setCustomEndDate] = useState<string>(() => {
 		const now = new Date();
-		return new Date(now.getFullYear(), 11, 31).toISOString().split("T")[0];
+		return tanggalLokal(new Date(now.getFullYear(), 11, 31));
 	});
 
 	const [isEditTargetModalOpen, setIsEditTargetModalOpen] = useState(false);
@@ -158,13 +163,9 @@ export function FinanceProjectionsDashboard() {
 		cohort: selectedCohort,
 		year: selectedYear,
 		startDate:
-			datePreset === "all"
-				? undefined
-				: activeDateRange.start.toISOString().split("T")[0],
+			datePreset === "all" ? undefined : tanggalLokal(activeDateRange.start),
 		endDate:
-			datePreset === "all"
-				? undefined
-				: activeDateRange.end.toISOString().split("T")[0],
+			datePreset === "all" ? undefined : tanggalLokal(activeDateRange.end),
 	});
 
 	// Pil biru yang meluncur ke tab terpilih
@@ -288,11 +289,51 @@ export function FinanceProjectionsDashboard() {
 		return Array.from(set).sort((a, b) => b - a);
 	}, [projectionsData]);
 
+	const [mengunduh, setMengunduh] = useState(false);
+	const unduhPdf = async () => {
+		if (!projectionsData) return;
+		setMengunduh(true);
+		try {
+			const { unduhProyeksiPdf } = await import("./proyeksiPdf");
+			const angkatan =
+				selectedCohort === "all"
+					? "Semua Angkatan"
+					: `Angkatan ${selectedCohort}`;
+			const filter = [
+				angkatan,
+				`T.A. ${selectedYear}/${selectedYear + 1}`,
+				activeDateRange.label,
+			];
+			await unduhProyeksiPdf({
+				data: projectionsData,
+				filter,
+				namaFile: `${["Proyeksi", ...filter].join(" ").replace(/\W+/g, "_")}.pdf`,
+			});
+		} catch (err) {
+			console.error("Gagal membuat PDF proyeksi:", err);
+			toast.error("Gagal membuat PDF. Silakan coba lagi.");
+		} finally {
+			setMengunduh(false);
+		}
+	};
+
 	return (
 		<div className="mx-auto min-h-screen max-w-[1400px] space-y-8 p-0 sm:p-4 lg:p-8">
-			<h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-				Proyeksi Target & Realisasi Pendapatan
-			</h1>
+			<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+				<h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+					Proyeksi Target & Realisasi Pendapatan
+				</h1>
+				<Button
+					variant="outline"
+					onClick={unduhPdf}
+					// Angka filter sebelumnya masih tampil selama memuat: jangan dicetak
+					disabled={!projectionsData || isPlaceholderData || mengunduh}
+					className="h-11 border-slate-200 text-sm font-semibold text-[#0517B0] hover:bg-blue-50 sm:h-9 sm:text-xs"
+				>
+					<Download aria-hidden className="h-4 w-4" />
+					{mengunduh ? "Menyiapkan..." : "Unduh PDF"}
+				</Button>
+			</div>
 
 			{/* Filter: Angkatan, Tahun Ajaran, rentang waktu */}
 			<div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -409,7 +450,6 @@ export function FinanceProjectionsDashboard() {
 					isLoading={isLoading}
 				/>
 
-				{/* Grafik komparasi: tidak diubah */}
 				<FinanceComparisonChart
 					streams={streams}
 					total={totalProjection}
