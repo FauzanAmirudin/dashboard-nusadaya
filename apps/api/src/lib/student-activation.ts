@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { auditLogs, financeData, pmbPaymentPlan, students } from "../db/schema";
 import { cacheDel, cacheInvalidatePattern } from "./cache";
+import { invalidateFinanceCache } from "./finance-cache";
 import { autoIssueStudentNim } from "./nim-helper";
 import { hasRole } from "./permissions";
 
@@ -96,6 +97,50 @@ export async function applyDpVerification(
 	}
 
 	return { statusChanged, nimIssued };
+}
+
+/** Simpan status registrasi awal (DP) lalu sinkronkan status mahasiswa & NIM. */
+export async function simpanRegistrasi(input: {
+	studentId: number;
+	nominal?: number;
+	status?: boolean;
+	buktiUrl?: string;
+	paidDate?: Date;
+	userId?: number;
+}): Promise<DpVerificationResult> {
+	const { studentId, status } = input;
+	const [prevFin, prevPlan] = await Promise.all([
+		db.query.financeData.findFirst({
+			where: eq(financeData.studentId, studentId),
+			columns: { registrasiStatus: true },
+		}),
+		db.query.pmbPaymentPlan.findFirst({
+			where: eq(pmbPaymentPlan.studentId, studentId),
+			columns: { statusDp: true },
+		}),
+	]);
+	const values = {
+		registrasiNominal: input.nominal,
+		registrasiStatus: status,
+		registrasiBuktiBayarUrl: input.buktiUrl,
+		registrasiPaidDate: status ? (input.paidDate ?? new Date()) : null,
+	};
+	await db
+		.insert(financeData)
+		.values({ studentId, ...values })
+		.onConflictDoUpdate({
+			target: financeData.studentId,
+			set: { ...values, updatedAt: new Date() },
+		});
+	await invalidateFinanceCache(studentId);
+
+	if (status === undefined) return { statusChanged: null };
+	return applyDpVerification({
+		studentId,
+		paid: status,
+		wasPaid: Boolean(prevFin?.registrasiStatus || prevPlan?.statusDp),
+		userId: input.userId,
+	});
 }
 
 /**

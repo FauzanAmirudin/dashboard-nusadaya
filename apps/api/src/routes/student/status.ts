@@ -35,6 +35,7 @@ import {
 	weeklyEvents,
 } from "../../db/schema";
 import { computeCrmChecklist } from "../../lib/crm-checklist";
+import { computeFinanceAccRequirements } from "../../lib/finance-acc-requirements";
 import { isTaiwanDestination } from "../../lib/magang-sync";
 import { requireRole } from "../../middleware/rbac";
 import { pilihPercobaanTerbaik } from "../../modules/academic/nilai-terbaik";
@@ -179,32 +180,9 @@ export const statusRoutes = new Elysia().get(
 		totalIndicators += crmItems.length;
 
 		// 3. Finance
-		const isTalangan = finance?.metodePembayaran === "dana_talangan";
-		const financeItems = [
-			{ prop: Boolean(finance?.registrasiStatus), name: "Registrasi Awal" },
-			{
-				prop: isTalangan
-					? Boolean(finance?.t1SemesterStatus || finance?.mandiriSemesterStatus)
-					: Boolean(finance?.mandiriSemesterStatus),
-				name: isTalangan
-					? "Perkuliahan Semester (Talangan)"
-					: "Perkuliahan 6 Semester",
-			},
-			{
-				prop: isTalangan
-					? Boolean(finance?.t1InterviewStatus)
-					: Boolean(finance?.mandiriInterviewStatus),
-				name: isTalangan ? "Interview Magang (Tahap 1)" : "Interview Magang",
-			},
-			{
-				prop: isTalangan
-					? Boolean(finance?.t2KeberangkatanStatus)
-					: Boolean(finance?.mandiriKeberangkatanStatus),
-				name: isTalangan ? "Keberangkatan (Tahap 2)" : "Keberangkatan",
-			},
-			{ prop: Boolean(finance?.toeicStatus), name: "Sertifikasi Bahasa" },
-			{ prop: Boolean(finance?.pasporStatus), name: "Paspor & Dokumen" },
-		];
+		const financeItems = computeFinanceAccRequirements(finance).items.map(
+			(i) => ({ prop: i.done, name: i.label }),
+		);
 		const financeCompleted = financeItems.filter((i) => i.prop).length;
 		financeItems
 			.filter((i) => !i.prop)

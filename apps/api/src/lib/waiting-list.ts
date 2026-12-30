@@ -1,6 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, not, sql } from "drizzle-orm";
 import { db } from "../db";
-import { auditLogs, pmbPaymentPlan, students } from "../db/schema";
+import { auditLogs, dpPayments, pmbPaymentPlan, students } from "../db/schema";
 import { cacheInvalidatePattern } from "./cache";
 
 /** Batas bayar DP (hari kalender) sejak tagihan/VA diterbitkan. Belum ditagih = timer belum jalan. */
@@ -13,9 +13,12 @@ export function computeBillingDueDate(from: Date = new Date()): Date {
 /** Kondisi SQL "terlambat": tagihan sudah diterbitkan dan batas bayar sudah lewat. */
 export const overdueCondition = sql`(${pmbPaymentPlan.billingDueDate} is not null and ${pmbPaymentPlan.billingDueDate} < now())`;
 
+/** Kondisi SQL "sudah membayar DP, walau baru sebagian". */
+export const adaPembayaranDp = sql`exists (select 1 from ${dpPayments} where ${dpPayments.studentId} = ${students.id})`;
+
 /**
  * Arsipkan otomatis mahasiswa menunggu pembayaran yang melewati batas bayar.
- * Tidak menghapus data; saat Finance menyetujui lunas, mahasiswa keluar arsip & aktif.
+ * Yang DP-nya sudah dicicil tidak diarsipkan. Tidak menghapus data; saat Finance menyetujui lunas, mahasiswa keluar arsip & aktif.
  */
 export async function archiveOverdueWaitingStudents(): Promise<number> {
 	const overdue = await db
@@ -28,6 +31,7 @@ export async function archiveOverdueWaitingStudents(): Promise<number> {
 				eq(students.isArchived, false),
 				eq(pmbPaymentPlan.statusDp, false),
 				overdueCondition,
+				not(adaPembayaranDp),
 			),
 		);
 

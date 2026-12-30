@@ -406,7 +406,7 @@ export const financeProjectionTargets = pgTable(
 	{
 		id: serial("id").primaryKey(),
 		cohort: integer("cohort").notNull(), // 0 for global/all, 15, 16, dst.
-		category: text("category").notNull(), // "pmb" | "spp_taiwan" | "spp_malaysia"
+		category: text("category").notNull(), // daftar: SUMBER di routes/finance-proyeksi.ts
 		year: integer("year").notNull(),
 		month: integer("month").default(0).notNull(), // 0 = full year / all, 1-12 = specific month
 		periodType: text("period_type").default("monthly"), // "monthly" | "yearly" | "academic_cycle"
@@ -463,4 +463,22 @@ export const agencyPayments = pgTable(
 		createdAt: timestamp("created_at").defaultNow().notNull(),
 	},
 	(t) => [index("idx_agency_payments_student_id").on(t.studentId)],
+);
+
+// Pembayaran DP di antrean Finance: satu baris per pembayaran (DP boleh dicicil).
+export const dpPayments = pgTable(
+	"dp_payments",
+	{
+		id: serial("id").primaryKey(),
+		studentId: integer("student_id")
+			.references(() => students.id, { onDelete: "cascade" })
+			.notNull(),
+		nominal: integer("nominal").notNull(),
+		paidDate: date("paid_date").notNull(),
+		method: text("method").notNull(), // "va" | "rekening" | "tunai"
+		proofUrl: text("proof_url"),
+		createdBy: integer("created_by").references(() => users.id),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+	},
+	(t) => [index("idx_dp_payments_student_id").on(t.studentId)],
 );

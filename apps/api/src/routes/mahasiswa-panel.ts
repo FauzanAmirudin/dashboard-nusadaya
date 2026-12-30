@@ -285,6 +285,7 @@ export const mahasiswaPanelRoutes = new Elysia().get(
 				// Plafon & Partisi Biaya Pendidikan
 				totalBiayaPendidikan: finance?.totalBiayaPendidikan ?? 0,
 				metodePembayaran: finance?.metodePembayaran ?? "mandiri",
+				talanganTipe: finance?.talanganTipe ?? "2_tahap",
 
 				// 1. Registrasi Awal
 				registrasiNominal: finance?.registrasiNominal ?? 0,

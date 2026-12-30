@@ -32,6 +32,22 @@ const KOLOM_PANEL_STEPS: { name: string; sql: string }[] = [
 				ON finance_bank_accounts (is_default) WHERE is_default;
 		`,
 	},
+	{
+		name: "pembayaran DP",
+		sql: `
+			CREATE TABLE IF NOT EXISTS dp_payments (
+				id serial PRIMARY KEY,
+				student_id integer NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+				nominal integer NOT NULL,
+				paid_date date NOT NULL,
+				method text NOT NULL,
+				proof_url text,
+				created_by integer REFERENCES users(id),
+				created_at timestamp NOT NULL DEFAULT now()
+			);
+			CREATE INDEX IF NOT EXISTS idx_dp_payments_student_id ON dp_payments (student_id);
+		`,
+	},
 	...[
 		"crm_documents",
 		"post_internship_docs",

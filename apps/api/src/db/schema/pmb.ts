@@ -106,7 +106,7 @@ export const pmbPaymentPlan = pgTable(
 		pengajuanDanaTalangan: text("pengajuan_dana_talangan"),
 
 		// Tagihan DP manual oleh Finance (waiting list)
-		billingType: text("billing_type").default("va"), // "va" | "rekening"
+		billingType: text("billing_type").default("va"), // "va" | "rekening" | "tunai" (tanpa nomor)
 		billingNumber: text("billing_number"), // nomor VA atau nomor rekening
 		billingBankName: text("billing_bank_name"),
 		billingAccountHolder: text("billing_account_holder"), // hanya untuk rekening

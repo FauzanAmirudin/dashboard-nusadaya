@@ -57,22 +57,29 @@ export function parseTidakBerlaku(
 	return map;
 }
 
-/** Status lunas per pos, mengikuti metode pembayaran (mandiri / talangan). */
+/**
+ * Status lunas per pos: satu-satunya aturan, dipakai semua panel & laporan.
+ *
+ * Registrasi selalu dibayar sendiri. Semester 1 dibayar sendiri kecuali Finance
+ * mengalihkannya ke talangan (t1SemesterStatus). Talangan 2 tahap menanggung
+ * kontrak dan keberangkatan; talangan 1 tahap hanya keberangkatan.
+ *
+ * Cermin di web: getFinancePaymentStatus (apps/web/src/utils/panel-logic.ts).
+ */
 export function getFinancePaidFlags(finance: FinanceRow) {
 	const f = (finance ?? {}) as Record<string, unknown>;
 	const isTalangan = f.metodePembayaran === "dana_talangan";
-	const isTalanganSatuTahap = isTalangan && f.talanganTipe === "1_tahap";
+	const kontrakDitalangi = isTalangan && f.talanganTipe !== "1_tahap";
 
-	const semester = isTalangan
-		? isTalanganSatuTahap ||
-			Boolean(f.t1SemesterStatus || f.mandiriSemesterStatus)
-		: Boolean(f.mandiriSemesterStatus);
-	const interview = isTalangan
-		? isTalanganSatuTahap || Boolean(f.t1InterviewStatus)
-		: Boolean(f.mandiriInterviewStatus);
-	const keberangkatan = isTalangan
-		? Boolean(f.t2KeberangkatanStatus)
-		: Boolean(f.mandiriKeberangkatanStatus);
+	const semester = Boolean(
+		f.mandiriSemesterStatus || (isTalangan && f.t1SemesterStatus),
+	);
+	const interview = Boolean(
+		kontrakDitalangi ? f.t1InterviewStatus : f.mandiriInterviewStatus,
+	);
+	const keberangkatan = Boolean(
+		isTalangan ? f.t2KeberangkatanStatus : f.mandiriKeberangkatanStatus,
+	);
 
 	return {
 		registrasi: Boolean(f.registrasiStatus),
@@ -86,7 +93,7 @@ export function getFinancePaidFlags(finance: FinanceRow) {
 
 const LABELS: Record<FinanceCheckKey, string> = {
 	registrasi: "Registrasi / Pendaftaran",
-	semester: "SPP Semester 1",
+	semester: "Cicilan Biaya Pendidikan Semester 1",
 	interview: "Kontrak Magang / Suhan",
 	keberangkatan: "Penempatan / Keberangkatan",
 	toeic: "Sertifikasi Bahasa (TOEIC)",

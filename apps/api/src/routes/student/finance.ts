@@ -16,6 +16,7 @@ import {
 	parseTidakBerlaku,
 } from "../../lib/finance-acc-requirements";
 import { getValidUserId, hasRole } from "../../lib/permissions";
+import { lepasSemesterTalangan } from "../../lib/semester-talangan";
 import { applyDpVerification } from "../../lib/student-activation";
 
 export async function invalidateFinanceCaches(studentId: number) {
@@ -286,45 +287,22 @@ export const financeRoutes = new Elysia()
 				cleanUpdates.kontrakMagangBuktiBayarUrl =
 					cleanUpdates.mandiriInterviewBuktiBayarUrl;
 			}
+			Object.assign(
+				cleanUpdates,
+				await lepasSemesterTalangan(id, current, cleanUpdates),
+			);
 			const merged = { ...(current || {}), ...cleanUpdates };
 
-			// Hitung checklist keuangan dari 6 field aktual (mendukung kedua metode pembayaran)
-			let checked = 0;
-			const isTalangan = merged.metodePembayaran === "dana_talangan";
+			const syarat = computeFinanceAccRequirements(merged);
+			cleanUpdates.status = merged.isAcc
+				? "ACC"
+				: syarat.ok
+					? "AMAN"
+					: syarat.done > 0
+						? "PROSES"
+						: "BUTUH_PERHATIAN";
 
-			if (merged.registrasiStatus) checked++;
-			if (
-				isTalangan
-					? merged.t1SemesterStatus || merged.mandiriSemesterStatus
-					: merged.mandiriSemesterStatus
-			)
-				checked++;
-			const isT3Done = isTalangan
-				? merged.t1InterviewStatus
-				: Boolean(
-						merged.kontrakMagangStatus ||
-							merged.suhanStatus ||
-							merged.mandiriInterviewStatus,
-					);
-			if (isT3Done) checked++;
-			if (
-				isTalangan
-					? merged.t2KeberangkatanStatus
-					: merged.mandiriKeberangkatanStatus
-			)
-				checked++;
-			if (merged.toeicStatus) checked++;
-			if (merged.pasporStatus) checked++;
-
-			let status: "ACC" | "AMAN" | "PROSES" | "BUTUH_PERHATIAN" =
-				"BUTUH_PERHATIAN";
-			if (merged.isAcc) status = "ACC";
-			else if (checked === 6) status = "AMAN";
-			else if (checked > 0) status = "PROSES";
-
-			cleanUpdates.status = status;
-
-			if (merged.isAcc && checked < 6) {
+			if (merged.isAcc && !syarat.ok) {
 				cleanUpdates.isAcc = false;
 				cleanUpdates.accAt = null;
 				cleanUpdates.accBy = null;
@@ -541,37 +519,12 @@ export const financeRoutes = new Elysia()
 		const currentFinance = await db.query.financeData.findFirst({
 			where: eq(financeData.studentId, id),
 		});
-		let checked = 0;
-		if (currentFinance) {
-			const isTalangan = currentFinance.metodePembayaran === "dana_talangan";
-			const isTalanganSatuTahap =
-				isTalangan && currentFinance.talanganTipe === "1_tahap";
-			if (currentFinance.registrasiStatus) checked++;
-			if (
-				isTalangan
-					? isTalanganSatuTahap ||
-						currentFinance.t1SemesterStatus ||
-						currentFinance.mandiriSemesterStatus
-					: currentFinance.mandiriSemesterStatus
-			)
-				checked++;
-			if (
-				isTalangan
-					? isTalanganSatuTahap || currentFinance.t1InterviewStatus
-					: currentFinance.mandiriInterviewStatus
-			)
-				checked++;
-			if (
-				isTalangan
-					? currentFinance.t2KeberangkatanStatus
-					: currentFinance.mandiriKeberangkatanStatus
-			)
-				checked++;
-			if (currentFinance.toeicStatus) checked++;
-			if (currentFinance.pasporStatus) checked++;
-		}
-		const fallbackStatus =
-			checked === 6 ? "AMAN" : checked > 0 ? "PROSES" : "BUTUH_PERHATIAN";
+		const syarat = computeFinanceAccRequirements(currentFinance);
+		const fallbackStatus = syarat.ok
+			? "AMAN"
+			: syarat.done > 0
+				? "PROSES"
+				: "BUTUH_PERHATIAN";
 
 		await db
 			.update(financeData)

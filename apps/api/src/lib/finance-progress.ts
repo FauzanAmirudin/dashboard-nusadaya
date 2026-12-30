@@ -1,3 +1,5 @@
+import { getFinancePaidFlags } from "./finance-acc-requirements";
+
 export function computeFinanceProgress(
 	finance: any,
 	semesters: any[] = [],
@@ -47,7 +49,16 @@ export function computeFinanceProgress(
 		totalTerbayar += finance.registrasiNominal || 0;
 	}
 
+	const lunas = getFinancePaidFlags(finance);
+	const semPaid = (semesters || [])
+		.flatMap((s: any) => s.installments || [])
+		.reduce((sum: number, i: any) => sum + (i.nominalPaid || 0), 0);
+
 	if (isTalangan) {
+		// Semester 1 dan (untuk talangan 1 tahap) kontrak tetap dibayar sendiri,
+		// kecuali semester 1 dialihkan Finance ke talangan.
+		const isSatuTahap = finance.talanganTipe === "1_tahap";
+		const semesterDitalangi = Boolean(finance.t1SemesterStatus);
 		const t1PaidFromInstallments = (talanganInstallments || [])
 			.filter((ti: any) => ti.stage === "tahap_1")
 			.reduce((sum: number, ti: any) => sum + (ti.nominalPaid || 0), 0);
@@ -61,7 +72,9 @@ export function computeFinanceProgress(
 			.reduce((sum: number, ti: any) => sum + (ti.nominalPaid || 0), 0);
 		const t2Paid = t2PaidFromInstallments;
 
-		const t1SemesterNominal = finance.t1SemesterNominalTotal || 0;
+		const t1SemesterNominal = semesterDitalangi
+			? finance.t1SemesterNominalTotal || 0
+			: 0;
 		const t1InterviewNominal = finance.t1InterviewNominal || 0;
 		const totalTahap1Nominal = t1SemesterNominal + t1InterviewNominal;
 		const totalTahap2Nominal = finance.t2KeberangkatanNominal || 0;
@@ -69,7 +82,6 @@ export function computeFinanceProgress(
 		const adminTalaganStatus = Boolean(finance.adminTalaganStatus);
 		const t1Status = Boolean(
 			finance.t1InterviewStatus ||
-				finance.t1SemesterStatus ||
 				(totalTahap1Nominal > 0 && t1Paid >= totalTahap1Nominal),
 		);
 		const t2Status = Boolean(
@@ -81,10 +93,16 @@ export function computeFinanceProgress(
 			totalTerbayar += finance.adminTalaganNominal || 0;
 		}
 
-		if (t1Status) {
-			totalTerbayar += Math.max(totalTahap1Nominal, t1Paid);
+		if (!semesterDitalangi) {
+			totalTerbayar += lunas.semester
+				? Math.max(finance.mandiriSemesterNominal || 0, semPaid)
+				: semPaid;
+		}
+		if (isSatuTahap) {
+			if (lunas.interview)
+				totalTerbayar += finance.mandiriInterviewNominal || 0;
 		} else {
-			totalTerbayar += t1Paid;
+			totalTerbayar += t1Status ? Math.max(totalTahap1Nominal, t1Paid) : t1Paid;
 		}
 
 		if (t2Status) {
@@ -105,34 +123,63 @@ export function computeFinanceProgress(
 				badge: "Partisi 1",
 			},
 			{
+				key: "semester",
+				label: "2. Cicilan Biaya Pendidikan Semester 1",
+				desc: semesterDitalangi
+					? "Dialihkan ke dana talangan"
+					: "Dibayar sendiri, bisa dicicil",
+				status: lunas.semester,
+				paidDate: finance.mandiriSemesterPaidDate,
+				nominal: semesterDitalangi
+					? finance.t1SemesterNominalTotal || 0
+					: finance.mandiriSemesterNominal || 0,
+				paidNominal: semPaid,
+				badge: semesterDitalangi ? "Ditalangi" : "Partisi 2",
+			},
+			isSatuTahap
+				? {
+						key: "interview",
+						label: "3. Kontrak Magang / Suhan",
+						desc: "Dibayar sendiri",
+						status: lunas.interview,
+						paidDate: finance.mandiriInterviewPaidDate,
+						nominal: finance.mandiriInterviewNominal || 0,
+						paidNominal: lunas.interview
+							? finance.mandiriInterviewNominal || 0
+							: 0,
+						badge: "Partisi 3",
+					}
+				: {
+						key: "tahap_1",
+						label: "3. Dana Talangan Tahap 1",
+						desc: "Kontrak magang / Suhan ditalangi",
+						status: t1Status,
+						paidDate: finance.t1InterviewPaidDate,
+						nominal: totalTahap1Nominal,
+						paidNominal: t1Paid,
+						badge: "Talangan Tahap 1",
+					},
+			{
+				key: "tahap_2",
+				label: isSatuTahap
+					? "4. Dana Talangan Keberangkatan"
+					: "4. Dana Talangan Tahap 2",
+				desc: "Plafon biaya visa, tiket penerbangan & keberangkatan magang",
+				status: t2Status,
+				paidDate: finance.t2KeberangkatanPaidDate,
+				nominal: totalTahap2Nominal,
+				paidNominal: t2Paid,
+				badge: isSatuTahap ? "Talangan" : "Talangan Tahap 2",
+			},
+			{
 				key: "admin_talangan",
-				label: "2. Administrasi Talangan",
+				label: "5. Administrasi Talangan",
 				desc: "Biaya administrasi perjanjian notaris & lembaga keuangan",
 				status: adminTalaganStatus,
 				paidDate: finance.adminTalaganPaidDate,
 				nominal: finance.adminTalaganNominal || 0,
 				paidNominal: adminTalaganStatus ? finance.adminTalaganNominal || 0 : 0,
 				badge: "Biaya Admin",
-			},
-			{
-				key: "tahap_1",
-				label: "3. Dana Talangan Tahap 1",
-				desc: "Plafon biaya perkuliahan semester & interview magang ditalangi",
-				status: t1Status,
-				paidDate: finance.t1InterviewPaidDate || finance.t1SemesterPaidDate,
-				nominal: totalTahap1Nominal,
-				paidNominal: t1Paid,
-				badge: "Talangan Tahap 1",
-			},
-			{
-				key: "tahap_2",
-				label: "4. Dana Talangan Tahap 2",
-				desc: "Plafon biaya visa, tiket penerbangan & keberangkatan magang",
-				status: t2Status,
-				paidDate: finance.t2KeberangkatanPaidDate,
-				nominal: totalTahap2Nominal,
-				paidNominal: t2Paid,
-				badge: "Talangan Tahap 2",
 			},
 		];
 	} else {
@@ -146,13 +193,6 @@ export function computeFinanceProgress(
 					(s.totalBilled || 0) > 0) ||
 				s.isTalangan,
 		).length;
-
-		let semPaid = 0;
-		for (const sem of semesters || []) {
-			for (const ins of sem.installments || []) {
-				semPaid += ins.nominalPaid || 0;
-			}
-		}
 
 		const semesterStatus = Boolean(
 			finance.mandiriSemesterStatus || semestersLunasCount === 6,
@@ -247,15 +287,9 @@ export function computeFinanceProgress(
 		metodePembayaran: finance.metodePembayaran || "mandiri",
 		items,
 		registrasiStatus,
-		semesterStatus: isTalangan
-			? Boolean(finance.t1SemesterStatus)
-			: Boolean(finance.mandiriSemesterStatus),
-		interviewStatus: isTalangan
-			? Boolean(finance.t1InterviewStatus)
-			: Boolean(finance.mandiriInterviewStatus),
-		keberangkatanStatus: isTalangan
-			? Boolean(finance.t2KeberangkatanStatus)
-			: Boolean(finance.mandiriKeberangkatanStatus),
+		semesterStatus: lunas.semester,
+		interviewStatus: lunas.interview,
+		keberangkatanStatus: lunas.keberangkatan,
 		adminTalaganStatus: Boolean(finance.adminTalaganStatus),
 	};
 }
