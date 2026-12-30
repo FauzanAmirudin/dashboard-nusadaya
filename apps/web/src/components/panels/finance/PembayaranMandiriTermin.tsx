@@ -69,10 +69,6 @@ export function PembayaranMandiriTermin(props: Props) {
 		</div>
 	);
 
-	const registrasiLunas = Boolean(
-		formData?.registrasiStatus || isRegistrasiLunas,
-	);
-
 	return (
 		<>
 			<TerminCard
@@ -80,7 +76,7 @@ export function PembayaranMandiriTermin(props: Props) {
 				nomor="Termin 1"
 				judul="Registrasi Awal"
 				nominal={formData?.registrasiNominal || 0}
-				lunas={registrasiLunas}
+				lunas={isRegistrasiLunas}
 				forceOpen={isEditingUtama}
 				centang={{
 					id: "chk-registrasiStatus",
@@ -88,7 +84,7 @@ export function PembayaranMandiriTermin(props: Props) {
 					onChange: tandaiLunas(["registrasiStatus"], "registrasiPaidDate"),
 				}}
 			>
-				{(registrasiLunas || !isEditingUtama) && (
+				{(isRegistrasiLunas || !isEditingUtama) && (
 					<TanggalBayar
 						label="Tanggal bayar"
 						nilai={
@@ -120,11 +116,7 @@ export function PembayaranMandiriTermin(props: Props) {
 					nomor="Termin 3"
 					judul="Kontrak Magang / Suhan"
 					nominal={formData?.mandiriInterviewNominal || 0}
-					lunas={Boolean(
-						isInterviewLunas ||
-							(formData?.kontrakMagangStatus && formData?.suhanStatus) ||
-							formData?.mandiriInterviewStatus,
-					)}
+					lunas={isInterviewLunas}
 					forceOpen={isEditingUtama}
 					centang={{
 						id: "chk-mandiriInterview",
@@ -151,9 +143,7 @@ export function PembayaranMandiriTermin(props: Props) {
 					nomor="Termin 4"
 					judul="Penempatan Magang / Keberangkatan"
 					nominal={formData?.mandiriKeberangkatanNominal || 0}
-					lunas={Boolean(
-						isKeberangkatanLunas || formData?.mandiriKeberangkatanStatus,
-					)}
+					lunas={isKeberangkatanLunas}
 					forceOpen={isEditingUtama}
 					centang={{
 						id: "chk-mandiriKeberangkatan",

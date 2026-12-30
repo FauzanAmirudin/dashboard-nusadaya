@@ -33,13 +33,10 @@ interface DanaTalanganSectionProps {
 	totalTahap2Nominal: number;
 	t1Paid: number;
 	t2Paid: number;
-	isTahap1Lunas: boolean;
-	isTahap2Lunas: boolean;
 	t1Installments: any[];
 	t2Installments: any[];
 	openTalanganModal: (stage: Tahap, inst?: any) => void;
 	handleDeleteTalanganInstallment: (id: number) => void;
-	hasAdminTalanganDoc: boolean;
 	handleToggleStatus?: (fieldKey: string, nextStatus: boolean) => void;
 	onUpdate: () => void;
 }
@@ -58,13 +55,10 @@ export function DanaTalanganSection({
 	totalTahap2Nominal,
 	t1Paid,
 	t2Paid,
-	isTahap1Lunas,
-	isTahap2Lunas,
 	t1Installments,
 	t2Installments,
 	openTalanganModal,
 	handleDeleteTalanganInstallment,
-	hasAdminTalanganDoc,
 	handleToggleStatus,
 	onUpdate,
 }: DanaTalanganSectionProps) {
@@ -176,7 +170,7 @@ export function DanaTalanganSection({
 							: "Ditanggung dana talangan tahap 1"
 					}
 					nominal={totalTahap1Nominal}
-					lunas={Boolean(formData?.t1InterviewStatus || isTahap1Lunas)}
+					lunas={Boolean(formData?.t1InterviewStatus)}
 					forceOpen={isEditingUtama}
 					centang={centang("chk-t1Status", "t1Interview")}
 				>
@@ -203,7 +197,7 @@ export function DanaTalanganSection({
 						: "Ditanggung dana talangan tahap 2"
 				}
 				nominal={totalTahap2Nominal}
-				lunas={Boolean(formData?.t2KeberangkatanStatus || isTahap2Lunas)}
+				lunas={Boolean(formData?.t2KeberangkatanStatus)}
 				forceOpen={isEditingUtama}
 				centang={centang("chk-t2Status", "t2Keberangkatan")}
 			>
@@ -216,7 +210,7 @@ export function DanaTalanganSection({
 				id="talangan-admin"
 				judul="Biaya Administrasi Talangan"
 				nominal={formData?.adminTalaganNominal || 0}
-				lunas={Boolean(formData?.adminTalaganStatus || hasAdminTalanganDoc)}
+				lunas={Boolean(formData?.adminTalaganStatus)}
 				forceOpen={isEditingUtama}
 				centang={centang("chk-adminTalaganStatus", "adminTalagan")}
 			>

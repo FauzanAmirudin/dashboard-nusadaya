@@ -54,6 +54,7 @@ import {
 	PAS_FOTO_TYPES,
 } from "../../lib/pas-foto";
 import { hasRole } from "../../lib/permissions";
+import { kurangBayarDp } from "../../lib/student-activation";
 import {
 	checkUploadContent,
 	isStudentUploadKey,
@@ -471,7 +472,10 @@ export const documentsRoutes = new Elysia()
 							mapping.nominal
 						] ?? 0,
 					);
-					const isBilled = nominal > 0;
+					// Bukti cicilan DP belum melunasi registrasi
+					const isBilled =
+						nominal > 0 &&
+						!(documentKey === "registrasi" && (await kurangBayarDp(studentId)));
 					const update: Record<string, unknown> = {
 						[mapping.url]: fileUrl,
 						updatedAt: new Date(),

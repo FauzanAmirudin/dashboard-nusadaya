@@ -6,7 +6,6 @@ interface SimpanPembayaranUtamaInput {
 	talanganInstallments: any[];
 	deletedInstallments: Array<{ semesterId: number; installmentId: number }>;
 	deletedTalanganInstallmentIds: number[];
-	isRegistrasiLunas: boolean;
 }
 
 /** Kirim seluruh perubahan Pembayaran Utama; mengembalikan respons simpan data utama. */
@@ -18,7 +17,6 @@ export async function simpanPembayaranUtama({
 	talanganInstallments,
 	deletedInstallments,
 	deletedTalanganInstallmentIds,
-	isRegistrasiLunas,
 }: SimpanPembayaranUtamaInput): Promise<Response> {
 	// 1. Process Deleted Semester Installments
 	for (const item of deletedInstallments) {
@@ -176,9 +174,7 @@ export async function simpanPembayaranUtama({
 	delete cleanData.accAt;
 	delete cleanData.accBy;
 
-	cleanData.registrasiStatus = Boolean(
-		formData?.registrasiStatus || isRegistrasiLunas,
-	);
+	cleanData.registrasiStatus = Boolean(formData?.registrasiStatus);
 	if (cleanData.registrasiStatus && !cleanData.registrasiPaidDate) {
 		cleanData.registrasiPaidDate = new Date().toISOString();
 	}

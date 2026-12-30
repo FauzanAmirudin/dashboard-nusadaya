@@ -5,11 +5,6 @@ interface HitungKeuanganInput {
 	formData: any;
 	semesters: any[];
 	talanganInstallments: any[];
-	financeDocs: Record<string, any[]>;
-	stagedDocsUtama: Record<string, File | null>;
-	deletedDocKeysUtama: string[];
-	stagedDocsTambahan: Record<string, File | null>;
-	deletedDocKeysTambahan: string[];
 }
 
 /** Hitungan murni Tab Keuangan: partisi biaya, status lunas, dan total talangan. */
@@ -18,11 +13,6 @@ export function hitungKeuangan({
 	formData,
 	semesters,
 	talanganInstallments,
-	financeDocs,
-	stagedDocsUtama,
-	deletedDocKeysUtama,
-	stagedDocsTambahan,
-	deletedDocKeysTambahan,
 }: HitungKeuanganInput) {
 	// Partisi Calculations
 	const totalBiaya = finState?.totalBiayaPendidikan || 0;
@@ -35,7 +25,14 @@ export function hitungKeuangan({
 				Number(formData?.t1SemesterNominalTotal) ||
 				0;
 	const curSemesterPerSem = curSemestersTotal;
-	const { isTalangan, kontrakDitalangi } = getFinancePaymentStatus(formData);
+	// Lunas hanya dari tanda yang tersimpan, bukan dari ada tidaknya berkas bukti:
+	// server memakai tanda yang sama untuk ACC.
+	const {
+		isTalangan,
+		kontrakDitalangi,
+		isInterviewDone: isInterviewLunas,
+		isKeberangkatanDone: isKeberangkatanLunas,
+	} = getFinancePaymentStatus(formData);
 	const curInterview = kontrakDitalangi
 		? Number(formData?.t1InterviewNominal) || 0
 		: Number(formData?.mandiriInterviewNominal) || 0;
@@ -59,62 +56,7 @@ export function hitungKeuangan({
 			s.isTalangan,
 	).length;
 
-	const hasRegistrasiDoc =
-		!!stagedDocsUtama.registrasi ||
-		(((financeDocs.registrasi?.length ?? 0) > 0 ||
-			!!formData?.registrasiStatus) &&
-			!deletedDocKeysUtama.includes("registrasi"));
-
-	const hasMandiriInterviewDoc =
-		!!stagedDocsUtama.mandiri_interview ||
-		!!stagedDocsUtama.t1_interview ||
-		(((financeDocs.mandiri_interview?.length ?? 0) > 0 ||
-			(financeDocs.t1_interview?.length ?? 0) > 0 ||
-			!!formData?.mandiriInterviewStatus) &&
-			!deletedDocKeysUtama.includes("mandiri_interview") &&
-			!deletedDocKeysUtama.includes("t1_interview"));
-
-	const hasMandiriKeberangkatanDoc =
-		!!stagedDocsUtama.mandiri_keberangkatan ||
-		!!stagedDocsUtama.t2_keberangkatan ||
-		(((financeDocs.mandiri_keberangkatan?.length ?? 0) > 0 ||
-			(financeDocs.t2_keberangkatan?.length ?? 0) > 0 ||
-			!!formData?.mandiriKeberangkatanStatus) &&
-			!deletedDocKeysUtama.includes("mandiri_keberangkatan") &&
-			!deletedDocKeysUtama.includes("t2_keberangkatan"));
-
-	const hasT2KeberangkatanDoc =
-		!!stagedDocsUtama.t2_keberangkatan ||
-		!!stagedDocsUtama.mandiri_keberangkatan ||
-		(((financeDocs.t2_keberangkatan?.length ?? 0) > 0 ||
-			(financeDocs.mandiri_keberangkatan?.length ?? 0) > 0 ||
-			!!formData?.t2KeberangkatanStatus) &&
-			!deletedDocKeysUtama.includes("t2_keberangkatan") &&
-			!deletedDocKeysUtama.includes("mandiri_keberangkatan"));
-
-	const hasAdminTalanganDoc =
-		!!stagedDocsUtama.admin_talangan ||
-		(((financeDocs.admin_talangan?.length ?? 0) > 0 ||
-			!!formData?.adminTalaganStatus) &&
-			!deletedDocKeysUtama.includes("admin_talangan"));
-
-	const hasToeicDoc =
-		!!stagedDocsTambahan.toeic ||
-		(((financeDocs.toeic?.length ?? 0) > 0 || !!formData?.toeicStatus) &&
-			!deletedDocKeysTambahan.includes("toeic"));
-
-	const hasPasporDoc =
-		!!stagedDocsTambahan.paspor ||
-		(((financeDocs.paspor?.length ?? 0) > 0 || !!formData?.pasporStatus) &&
-			!deletedDocKeysTambahan.includes("paspor"));
-
-	const hasRumahJuangDoc =
-		!!stagedDocsTambahan.rumah_juang ||
-		(((financeDocs.rumah_juang?.length ?? 0) > 0 ||
-			!!formData?.rumahJuangStatus) &&
-			!deletedDocKeysTambahan.includes("rumah_juang"));
-
-	const isRegistrasiLunas = hasRegistrasiDoc;
+	const isRegistrasiLunas = Boolean(formData?.registrasiStatus);
 	const sem1 = semesters.find((s: any) => s.semesterNumber === 1);
 	const sem1Paid = (sem1?.installments || []).reduce(
 		(sum: number, i: any) => sum + (i.nominalPaid || 0),
@@ -166,21 +108,6 @@ export function hitungKeuangan({
 		0,
 	);
 
-	// Termin 3: lewat talangan (2 tahap) atau dibayar sendiri (mandiri / 1 tahap)
-	const isTahap1Lunas = kontrakDitalangi
-		? (totalTahap1Nominal > 0 && t1Paid >= totalTahap1Nominal) ||
-			Boolean(formData?.t1InterviewStatus)
-		: hasMandiriInterviewDoc;
-
-	const isTahap2Lunas =
-		formData?.metodePembayaran === "dana_talangan"
-			? (totalTahap2Nominal > 0 && t2Paid >= totalTahap2Nominal) ||
-				hasT2KeberangkatanDoc
-			: hasMandiriKeberangkatanDoc;
-
-	const isInterviewLunas = isTahap1Lunas;
-	const isKeberangkatanLunas = isTahap2Lunas;
-
 	return {
 		totalBiaya,
 		curRegistrasi,
@@ -191,10 +118,6 @@ export function hitungKeuangan({
 		sisaAlokasi,
 		isMatched,
 		semestersLunasCount,
-		hasAdminTalanganDoc,
-		hasToeicDoc,
-		hasPasporDoc,
-		hasRumahJuangDoc,
 		isRegistrasiLunas,
 		isSemesterAllLunas,
 		semesterDitalangi,
@@ -206,8 +129,6 @@ export function hitungKeuangan({
 		t2Installments,
 		t1Paid,
 		t2Paid,
-		isTahap1Lunas,
-		isTahap2Lunas,
 		isInterviewLunas,
 		isKeberangkatanLunas,
 	};

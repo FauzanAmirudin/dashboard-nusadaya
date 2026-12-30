@@ -20,7 +20,10 @@ import {
 	getPmbAccRequirements,
 	PMB_REQUIRED_DOC_FIELDS,
 } from "../../lib/pmb-acc-requirements";
-import { applyDpVerification } from "../../lib/student-activation";
+import {
+	applyDpVerification,
+	kurangBayarDp,
+} from "../../lib/student-activation";
 import { fileService } from "../../modules/file/service/file.service";
 import { invalidateFinanceCaches } from "./finance";
 
@@ -498,6 +501,11 @@ export const pmbRoutes = new Elysia()
 						message:
 							"Status lunas DP hanya dapat diverifikasi oleh tim Finance.",
 					};
+				}
+				const kurang = body.statusDp && !prevPaid && (await kurangBayarDp(id));
+				if (kurang) {
+					set.status = 400;
+					return { success: false, message: kurang };
 				}
 			}
 

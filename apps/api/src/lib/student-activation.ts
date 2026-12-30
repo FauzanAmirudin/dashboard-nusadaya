@@ -1,6 +1,12 @@
 import { eq } from "drizzle-orm";
 import { db } from "../db";
-import { auditLogs, financeData, pmbPaymentPlan, students } from "../db/schema";
+import {
+	auditLogs,
+	dpPayments,
+	financeData,
+	pmbPaymentPlan,
+	students,
+} from "../db/schema";
 import { cacheDel, cacheInvalidatePattern } from "./cache";
 import { invalidateFinanceCache } from "./finance-cache";
 import { autoIssueStudentNim } from "./nim-helper";
@@ -97,6 +103,36 @@ export async function applyDpVerification(
 	}
 
 	return { statusChanged, nimIssued };
+}
+
+/**
+ * DP yang dicicil baru boleh ditandai lunas setelah cicilannya penuh.
+ * Mengembalikan alasan penolakan, atau null bila boleh (termasuk DP tanpa cicilan).
+ */
+export async function kurangBayarDp(
+	studentId: number,
+	nominalBaru?: number | null,
+): Promise<string | null> {
+	const [cicilan, plan, fin] = await Promise.all([
+		db.query.dpPayments.findMany({
+			where: eq(dpPayments.studentId, studentId),
+			columns: { nominal: true },
+		}),
+		db.query.pmbPaymentPlan.findFirst({
+			where: eq(pmbPaymentPlan.studentId, studentId),
+			columns: { pendaftaranDp: true },
+		}),
+		db.query.financeData.findFirst({
+			where: eq(financeData.studentId, studentId),
+			columns: { registrasiNominal: true },
+		}),
+	]);
+	if (cicilan.length === 0) return null;
+	const dp = nominalBaru || plan?.pendaftaranDp || fin?.registrasiNominal || 0;
+	const masuk = cicilan.reduce((sum, c) => sum + c.nominal, 0);
+	if (masuk >= dp) return null;
+	const rp = (n: number) => `Rp ${n.toLocaleString("id-ID")}`;
+	return `DP baru masuk ${rp(masuk)} dari ${rp(dp)}. Catat sisa pembayarannya di Tagihan DP.`;
 }
 
 /** Simpan status registrasi awal (DP) lalu sinkronkan status mahasiswa & NIM. */

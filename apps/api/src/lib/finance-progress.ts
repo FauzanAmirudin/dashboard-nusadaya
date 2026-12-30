@@ -80,14 +80,8 @@ export function computeFinanceProgress(
 		const totalTahap2Nominal = finance.t2KeberangkatanNominal || 0;
 
 		const adminTalaganStatus = Boolean(finance.adminTalaganStatus);
-		const t1Status = Boolean(
-			finance.t1InterviewStatus ||
-				(totalTahap1Nominal > 0 && t1Paid >= totalTahap1Nominal),
-		);
-		const t2Status = Boolean(
-			finance.t2KeberangkatanStatus ||
-				(totalTahap2Nominal > 0 && t2Paid >= totalTahap2Nominal),
-		);
+		const t1Status = lunas.interview;
+		const t2Status = lunas.keberangkatan;
 
 		if (adminTalaganStatus) {
 			totalTerbayar += finance.adminTalaganNominal || 0;

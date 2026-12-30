@@ -25,9 +25,6 @@ interface BiayaTambahanSectionProps {
 	triggerSave: (section: "tambahan") => void;
 	formData: any;
 	handleFieldChange: (field: string, val: any) => void;
-	hasToeicDoc: boolean;
-	hasPasporDoc: boolean;
-	hasRumahJuangDoc: boolean;
 	financeDocs: Record<string, any[]>;
 	customData: any[];
 	handleCustomFieldChange: (idx: number, field: string, val: any) => void;
@@ -188,9 +185,6 @@ export function BiayaTambahanSection({
 	triggerSave,
 	formData,
 	handleFieldChange,
-	hasToeicDoc,
-	hasPasporDoc,
-	hasRumahJuangDoc,
 	financeDocs,
 	customData,
 	handleCustomFieldChange,
@@ -200,11 +194,9 @@ export function BiayaTambahanSection({
 	handleToggleCustomStatus,
 	onUpdate,
 }: BiayaTambahanSectionProps) {
-	const isToeicChecked = Boolean(formData?.toeicStatus || hasToeicDoc);
-	const isPasporChecked = Boolean(formData?.pasporStatus || hasPasporDoc);
-	const isRumahJuangChecked = Boolean(
-		formData?.rumahJuangStatus || hasRumahJuangDoc,
-	);
+	const isToeicChecked = Boolean(formData?.toeicStatus);
+	const isPasporChecked = Boolean(formData?.pasporStatus);
+	const isRumahJuangChecked = Boolean(formData?.rumahJuangStatus);
 
 	const isCustomDone = (cf: any) =>
 		cf.status === "lunas" ||

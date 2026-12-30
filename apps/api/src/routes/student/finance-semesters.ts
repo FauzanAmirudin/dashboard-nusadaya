@@ -1,12 +1,9 @@
 import { and, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { db } from "../../db";
-import {
-	financeData,
-	financeSemesterInstallments,
-	financeSemesters,
-} from "../../db/schema";
+import { financeSemesterInstallments, financeSemesters } from "../../db/schema";
 import { hasRole } from "../../lib/permissions";
+import { simpanTandaLunas } from "../../lib/status-keuangan";
 
 import { invalidateFinanceCaches } from "./finance";
 
@@ -114,14 +111,10 @@ export const financeSemestersRoutes = new Elysia()
 
 			if (current.semesterNumber === 1) {
 				const isLunas = newStatus === "LUNAS";
-				await db
-					.update(financeData)
-					.set({
-						mandiriSemesterStatus: isLunas,
-						mandiriSemesterPaidDate: isLunas ? new Date() : null,
-						updatedAt: new Date(),
-					})
-					.where(eq(financeData.studentId, studentId));
+				await simpanTandaLunas(studentId, {
+					mandiriSemesterStatus: isLunas,
+					mandiriSemesterPaidDate: isLunas ? new Date() : null,
+				});
 			}
 
 			await invalidateFinanceCaches(studentId);
@@ -315,14 +308,10 @@ export const financeSemestersRoutes = new Elysia()
 
 			if (current.semesterNumber === 1) {
 				const isLunas = newStatus === "LUNAS";
-				await db
-					.update(financeData)
-					.set({
-						mandiriSemesterStatus: isLunas,
-						mandiriSemesterPaidDate: isLunas ? new Date() : null,
-						updatedAt: new Date(),
-					})
-					.where(eq(financeData.studentId, studentId));
+				await simpanTandaLunas(studentId, {
+					mandiriSemesterStatus: isLunas,
+					mandiriSemesterPaidDate: isLunas ? new Date() : null,
+				});
 			}
 
 			await invalidateFinanceCaches(studentId);
@@ -470,14 +459,10 @@ export const financeSemestersRoutes = new Elysia()
 
 				if (refreshedSemester.semesterNumber === 1) {
 					const isLunas = newStatus === "LUNAS";
-					await db
-						.update(financeData)
-						.set({
-							mandiriSemesterStatus: isLunas,
-							mandiriSemesterPaidDate: isLunas ? new Date() : null,
-							updatedAt: new Date(),
-						})
-						.where(eq(financeData.studentId, studentId));
+					await simpanTandaLunas(studentId, {
+						mandiriSemesterStatus: isLunas,
+						mandiriSemesterPaidDate: isLunas ? new Date() : null,
+					});
 				}
 			}
 
@@ -556,14 +541,10 @@ export const financeSemestersRoutes = new Elysia()
 
 				if (current.semesterNumber === 1) {
 					const isLunas = newStatus === "LUNAS";
-					await db
-						.update(financeData)
-						.set({
-							mandiriSemesterStatus: isLunas,
-							mandiriSemesterPaidDate: isLunas ? new Date() : null,
-							updatedAt: new Date(),
-						})
-						.where(eq(financeData.studentId, studentId));
+					await simpanTandaLunas(studentId, {
+						mandiriSemesterStatus: isLunas,
+						mandiriSemesterPaidDate: isLunas ? new Date() : null,
+					});
 				}
 			}
 

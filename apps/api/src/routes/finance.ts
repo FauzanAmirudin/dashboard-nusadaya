@@ -17,7 +17,7 @@ import { getFinancePaidFlags } from "../lib/finance-acc-requirements";
 import { invalidateFinanceCache } from "../lib/finance-cache";
 import { getValidUserId, hasRole } from "../lib/permissions";
 import { lepasSemesterTalangan } from "../lib/semester-talangan";
-import { simpanRegistrasi } from "../lib/student-activation";
+import { kurangBayarDp, simpanRegistrasi } from "../lib/student-activation";
 import { financeAnggaranRouter } from "./finance-anggaran";
 import { financeFeeSharingRouter } from "./finance-fee-sharing";
 import { financeProyeksiRouter } from "./finance-proyeksi";
@@ -370,6 +370,14 @@ export const financeRouter = new Elysia({ prefix: "/finance" })
 		async ({ params: { studentId }, body, set, user }: any) => {
 			if (!hasRole(user, "finance"))
 				return { success: false, message: "Forbidden" };
+
+			const kurang =
+				body.registrasiStatus &&
+				(await kurangBayarDp(parseInt(studentId, 10), body.registrasiNominal));
+			if (kurang) {
+				set.status = 400;
+				return { success: false, message: kurang };
+			}
 
 			// Aktivasi mahasiswa + penerbitan NIM saat DP diverifikasi lunas (Segmen 5 & 12)
 			const res = await simpanRegistrasi({

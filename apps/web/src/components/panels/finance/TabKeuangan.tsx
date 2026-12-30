@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
 	AlertDialog,
@@ -75,16 +75,6 @@ export function TabKeuangan({
 	const [deletedTalanganInstallmentIds, setDeletedTalanganInstallmentIds] =
 		useState<number[]>([]);
 	const [financeDocs, setFinanceDocs] = useState<Record<string, any[]>>({});
-	const [stagedDocsUtama, setStagedDocsUtama] = useState<
-		Record<string, File | null>
-	>({});
-	const [deletedDocKeysUtama, setDeletedDocKeysUtama] = useState<string[]>([]);
-	const [stagedDocsTambahan, setStagedDocsTambahan] = useState<
-		Record<string, File | null>
-	>({});
-	const [deletedDocKeysTambahan, setDeletedDocKeysTambahan] = useState<
-		string[]
-	>([]);
 
 	// Dialog States
 	const [saveConfirmOpen, setSaveConfirmOpen] = useState(false);
@@ -135,6 +125,9 @@ export function TabKeuangan({
 	// Isi ulang form dari server. Saat sedang mengedit (termasuk setelah unggah
 	// bukti yang memicu refetch), isian yang belum disimpan dipertahankan —
 	// dulu seluruh form ditimpa sehingga input pengguna hilang.
+	// Isian yang tidak diubah mengikuti server, supaya tanda lunas dari unggahan
+	// atau pembayaran saat mode edit tidak tertimpa saat disimpan.
+	const formServer = useRef<any>(null);
 	const isEditingAny = isEditingUtama || isEditingTambahan;
 	useEffect(() => {
 		if (finState) {
@@ -146,8 +139,17 @@ export function TabKeuangan({
 			) {
 				initialForm.registrasiNominal = pmbDp;
 			}
+			const lama = formServer.current;
+			formServer.current = initialForm;
 			setFormData((prev: any) =>
-				isEditingAny && prev ? { ...initialForm, ...prev } : initialForm,
+				isEditingAny && prev
+					? {
+							...initialForm,
+							...Object.fromEntries(
+								Object.entries(prev).filter(([k, v]) => v !== lama?.[k]),
+							),
+						}
+					: initialForm,
 			);
 		}
 		if (customFields) {
@@ -211,91 +213,6 @@ export function TabKeuangan({
 		fetchFinanceDocs();
 		fetchTalanganInstallments();
 	}, [studentId]);
-
-	const handleStageDoc = (
-		section: "utama" | "tambahan",
-		docKey: string,
-		file: File,
-	) => {
-		if (section === "utama") {
-			if (!isEditingUtama) {
-				toast.error(
-					"Silakan klik 'Edit Data' pada Pembayaran Utama terlebih dahulu.",
-				);
-				return;
-			}
-			setStagedDocsUtama((prev) => ({ ...prev, [docKey]: file }));
-			setDeletedDocKeysUtama((prev) => prev.filter((k) => k !== docKey));
-			toast.info(
-				`Berkas '${file.name}' masuk ke draft. Klik 'Simpan' pada Pembayaran Utama untuk menyimpan permanen.`,
-			);
-		} else {
-			if (!isEditingTambahan) {
-				toast.error(
-					"Silakan klik 'Edit Data' pada Biaya Tambahan terlebih dahulu.",
-				);
-				return;
-			}
-			setStagedDocsTambahan((prev) => ({ ...prev, [docKey]: file }));
-			setDeletedDocKeysTambahan((prev) => prev.filter((k) => k !== docKey));
-			toast.info(
-				`Berkas '${file.name}' masuk ke draft. Klik 'Simpan' pada Biaya Tambahan untuk menyimpan permanen.`,
-			);
-		}
-	};
-
-	const handleRemoveStagedDoc = (
-		section: "utama" | "tambahan",
-		docKey: string,
-	) => {
-		if (section === "utama") {
-			setStagedDocsUtama((prev) => {
-				const next = { ...prev };
-				delete next[docKey];
-				return next;
-			});
-		} else {
-			setStagedDocsTambahan((prev) => {
-				const next = { ...prev };
-				delete next[docKey];
-				return next;
-			});
-		}
-	};
-
-	const handleDeleteExistingDoc = (
-		section: "utama" | "tambahan",
-		docKey: string,
-	) => {
-		if (section === "utama") {
-			if (!isEditingUtama) return;
-			setDeletedDocKeysUtama((prev) => [...prev, docKey]);
-			setStagedDocsUtama((prev) => {
-				const next = { ...prev };
-				delete next[docKey];
-				return next;
-			});
-		} else {
-			if (!isEditingTambahan) return;
-			setDeletedDocKeysTambahan((prev) => [...prev, docKey]);
-			setStagedDocsTambahan((prev) => {
-				const next = { ...prev };
-				delete next[docKey];
-				return next;
-			});
-		}
-	};
-
-	const handleRestoreExistingDoc = (
-		section: "utama" | "tambahan",
-		docKey: string,
-	) => {
-		if (section === "utama") {
-			setDeletedDocKeysUtama((prev) => prev.filter((k) => k !== docKey));
-		} else {
-			setDeletedDocKeysTambahan((prev) => prev.filter((k) => k !== docKey));
-		}
-	};
 
 	const toggleSemesterExpand = (num: number) => {
 		setExpandedSemesters((prev) =>
@@ -488,7 +405,6 @@ export function TabKeuangan({
 				talanganInstallments,
 				deletedInstallments,
 				deletedTalanganInstallmentIds,
-				isRegistrasiLunas,
 			});
 
 			if (res.ok) {
@@ -502,8 +418,6 @@ export function TabKeuangan({
 					toast.success("Data Pembayaran Utama berhasil disimpan!");
 				}
 				setIsEditingUtama(false);
-				setStagedDocsUtama({});
-				setDeletedDocKeysUtama([]);
 				setDeletedInstallments([]);
 				setDeletedTalanganInstallmentIds([]);
 				fetchSemesters();
@@ -561,8 +475,6 @@ export function TabKeuangan({
 			if (res.ok) {
 				toast.success("Biaya Tambahan berhasil disimpan!");
 				setIsEditingTambahan(false);
-				setStagedDocsTambahan({});
-				setDeletedDocKeysTambahan([]);
 				fetchFinanceDocs();
 				onUpdate();
 				queryClient.invalidateQueries({ queryKey: ["finance-projections"] });
@@ -581,16 +493,12 @@ export function TabKeuangan({
 		if (section === "utama") {
 			setIsEditingUtama(false);
 			setFormData(finState || {});
-			setStagedDocsUtama({});
-			setDeletedDocKeysUtama([]);
 			fetchSemesters();
 			fetchFinanceDocs();
 			fetchTalanganInstallments();
 		} else {
 			setIsEditingTambahan(false);
 			setCustomData(customFields || []);
-			setStagedDocsTambahan({});
-			setDeletedDocKeysTambahan([]);
 			fetchFinanceDocs();
 		}
 	};
@@ -664,10 +572,6 @@ export function TabKeuangan({
 		sisaAlokasi,
 		isMatched,
 		semestersLunasCount,
-		hasAdminTalanganDoc,
-		hasToeicDoc,
-		hasPasporDoc,
-		hasRumahJuangDoc,
 		isRegistrasiLunas,
 		isSemesterAllLunas,
 		semesterDitalangi,
@@ -679,8 +583,6 @@ export function TabKeuangan({
 		t2Installments,
 		t1Paid,
 		t2Paid,
-		isTahap1Lunas,
-		isTahap2Lunas,
 		isInterviewLunas,
 		isKeberangkatanLunas,
 	} = hitungKeuangan({
@@ -688,11 +590,6 @@ export function TabKeuangan({
 		formData,
 		semesters,
 		talanganInstallments,
-		financeDocs,
-		stagedDocsUtama,
-		deletedDocKeysUtama,
-		stagedDocsTambahan,
-		deletedDocKeysTambahan,
 	});
 
 	return (
@@ -714,14 +611,11 @@ export function TabKeuangan({
 				semesterDitalangi={semesterDitalangi}
 				isInterviewLunas={isInterviewLunas}
 				isKeberangkatanLunas={isKeberangkatanLunas}
-				hasAdminTalanganDoc={hasAdminTalanganDoc}
 				adminTalaganNominal={Number(formData?.adminTalaganNominal) || 0}
 				totalTahap1Nominal={totalTahap1Nominal}
 				totalTahap2Nominal={totalTahap2Nominal}
 				t1Paid={t1Paid}
 				t2Paid={t2Paid}
-				isTahap1Lunas={isTahap1Lunas}
-				isTahap2Lunas={isTahap2Lunas}
 				destinationCountry={destinationCountry}
 				pmbDp={pmbDp}
 			/>
@@ -787,13 +681,10 @@ export function TabKeuangan({
 					totalTahap2Nominal={totalTahap2Nominal}
 					t1Paid={t1Paid}
 					t2Paid={t2Paid}
-					isTahap1Lunas={isTahap1Lunas}
-					isTahap2Lunas={isTahap2Lunas}
 					t1Installments={t1Installments}
 					t2Installments={t2Installments}
 					openTalanganModal={openTalanganModal}
 					handleDeleteTalanganInstallment={handleDeleteTalanganInstallment}
-					hasAdminTalanganDoc={hasAdminTalanganDoc}
 					handleToggleStatus={handleToggleStatus}
 					onUpdate={() => {
 						fetchFinanceDocs();
@@ -813,9 +704,6 @@ export function TabKeuangan({
 				triggerSave={triggerSave}
 				formData={formData}
 				handleFieldChange={handleFieldChange}
-				hasToeicDoc={hasToeicDoc}
-				hasPasporDoc={hasPasporDoc}
-				hasRumahJuangDoc={hasRumahJuangDoc}
 				financeDocs={financeDocs}
 				customData={customData}
 				handleCustomFieldChange={handleCustomFieldChange}

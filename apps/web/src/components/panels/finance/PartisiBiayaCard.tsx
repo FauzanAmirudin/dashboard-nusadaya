@@ -25,14 +25,11 @@ interface PartisiBiayaCardProps {
 	destinationCountry?: string | null;
 	pmbDp?: number;
 	// Dana Talangan specific props
-	hasAdminTalanganDoc?: boolean;
 	adminTalaganNominal?: number;
 	totalTahap1Nominal?: number;
 	totalTahap2Nominal?: number;
 	t1Paid?: number;
 	t2Paid?: number;
-	isTahap1Lunas?: boolean;
-	isTahap2Lunas?: boolean;
 }
 export function PartisiBiayaCard({
 	totalBiaya,
@@ -52,14 +49,11 @@ export function PartisiBiayaCard({
 	isKeberangkatanLunas,
 	destinationCountry,
 	pmbDp = 0,
-	hasAdminTalanganDoc = false,
 	adminTalaganNominal = 0,
 	totalTahap1Nominal = 0,
 	totalTahap2Nominal = 0,
 	t1Paid = 0,
 	t2Paid = 0,
-	isTahap1Lunas = false,
-	isTahap2Lunas = false,
 }: PartisiBiayaCardProps) {
 	const destination = formData?.destinationCountry || destinationCountry;
 	const isMalaysia = (destination || "").toLowerCase().includes("malaysia");
@@ -67,9 +61,7 @@ export function PartisiBiayaCard({
 	const isTalanganSatuTahap =
 		isTalangan && formData?.talanganTipe === "1_tahap";
 
-	const isAdminLunas = Boolean(
-		formData?.adminTalaganStatus || hasAdminTalanganDoc,
-	);
+	const isAdminLunas = Boolean(formData?.adminTalaganStatus);
 	const kontrakDitalangi = isTalangan && !isTalanganSatuTahap;
 
 	// Satu daftar pos untuk grafik dan rincian. `cicil` = nominal yang sudah masuk.
@@ -104,7 +96,7 @@ export function PartisiBiayaCard({
 						: "Talangan Tahap 1 (Kontrak)",
 					nominal: totalTahap1Nominal,
 					warna: "bg-amber-500",
-					lunas: isTahap1Lunas,
+					lunas: isInterviewLunas,
 					cicil: t1Paid,
 				}
 			: {
@@ -120,7 +112,7 @@ export function PartisiBiayaCard({
 						: "Talangan Tahap 2 (Keberangkatan)",
 					nominal: totalTahap2Nominal,
 					warna: "bg-emerald-500",
-					lunas: isTahap2Lunas,
+					lunas: isKeberangkatanLunas,
 					cicil: t2Paid,
 				}
 			: {

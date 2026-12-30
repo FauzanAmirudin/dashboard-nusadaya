@@ -17,7 +17,14 @@ import {
 } from "../../lib/finance-acc-requirements";
 import { getValidUserId, hasRole } from "../../lib/permissions";
 import { lepasSemesterTalangan } from "../../lib/semester-talangan";
-import { applyDpVerification } from "../../lib/student-activation";
+import {
+	hitungStatusAcc,
+	ubahPembayaranTalangan,
+} from "../../lib/status-keuangan";
+import {
+	applyDpVerification,
+	kurangBayarDp,
+} from "../../lib/student-activation";
 
 export async function invalidateFinanceCaches(studentId: number) {
 	await Promise.all([
@@ -293,20 +300,7 @@ export const financeRoutes = new Elysia()
 			);
 			const merged = { ...(current || {}), ...cleanUpdates };
 
-			const syarat = computeFinanceAccRequirements(merged);
-			cleanUpdates.status = merged.isAcc
-				? "ACC"
-				: syarat.ok
-					? "AMAN"
-					: syarat.done > 0
-						? "PROSES"
-						: "BUTUH_PERHATIAN";
-
-			if (merged.isAcc && !syarat.ok) {
-				cleanUpdates.isAcc = false;
-				cleanUpdates.accAt = null;
-				cleanUpdates.accBy = null;
-			}
+			Object.assign(cleanUpdates, hitungStatusAcc(merged));
 
 			const prevPlanForDp = await db.query.pmbPaymentPlan.findFirst({
 				where: eq(pmbPaymentPlan.studentId, id),
@@ -315,6 +309,13 @@ export const financeRoutes = new Elysia()
 			const wasPaid = Boolean(
 				current?.registrasiStatus || prevPlanForDp?.statusDp,
 			);
+			if (cleanUpdates.registrasiStatus === true && !wasPaid) {
+				const kurang = await kurangBayarDp(id, cleanUpdates.registrasiNominal);
+				if (kurang) {
+					set.status = 400;
+					return { success: false, message: kurang };
+				}
+			}
 
 			if (!current) {
 				await db.insert(financeData).values({
@@ -662,18 +663,20 @@ export const financeRoutes = new Elysia()
 				Math.max(0, Number(b.nominalPaid) || 0),
 			);
 
-			const [inserted] = await db
-				.insert(financeTalanganInstallments)
-				.values({
-					studentId,
-					stage: b.stage,
-					installmentNumber,
-					nominalPaid: safeTalanganNominal,
-					paymentDate: b.paymentDate ? new Date(b.paymentDate) : new Date(),
-					buktiBayarUrl: b.buktiBayarUrl,
-					notes: b.notes,
-				})
-				.returning();
+			const [inserted] = await ubahPembayaranTalangan(studentId, () =>
+				db
+					.insert(financeTalanganInstallments)
+					.values({
+						studentId,
+						stage: b.stage,
+						installmentNumber,
+						nominalPaid: safeTalanganNominal,
+						paymentDate: b.paymentDate ? new Date(b.paymentDate) : new Date(),
+						buktiBayarUrl: b.buktiBayarUrl,
+						notes: b.notes,
+					})
+					.returning(),
+			);
 
 			await invalidateFinanceCaches(studentId);
 
@@ -713,12 +716,13 @@ export const financeRoutes = new Elysia()
 				updateData.buktiBayarUrl = b.buktiBayarUrl;
 			if (b.notes !== undefined) updateData.notes = b.notes;
 
-			await db
-				.update(financeTalanganInstallments)
-				.set(updateData)
-				.where(eq(financeTalanganInstallments.id, installmentId));
-
 			const studentId = Number(params.id);
+			await ubahPembayaranTalangan(studentId, () =>
+				db
+					.update(financeTalanganInstallments)
+					.set(updateData)
+					.where(eq(financeTalanganInstallments.id, installmentId)),
+			);
 			await invalidateFinanceCaches(studentId);
 
 			return { success: true };
@@ -743,11 +747,12 @@ export const financeRoutes = new Elysia()
 			}
 			const installmentId = Number(params.installmentId);
 
-			await db
-				.delete(financeTalanganInstallments)
-				.where(eq(financeTalanganInstallments.id, installmentId));
-
 			const studentId = Number(params.id);
+			await ubahPembayaranTalangan(studentId, () =>
+				db
+					.delete(financeTalanganInstallments)
+					.where(eq(financeTalanganInstallments.id, installmentId)),
+			);
 			await invalidateFinanceCaches(studentId);
 
 			return { success: true };
