@@ -333,14 +333,14 @@ export default function RekapMataKuliahDetailPage() {
 			if (isGraded) {
 				if (attendanceRate < 75 && totalMeetings - unassignedCount > 10) {
 					statusKelulusan = "TIDAK MEMENUHI PRESENSI";
-				} else if (grade === "A") {
-					statusKelulusan = "LULUS MEMUASKAN";
-				} else if (grade === "B") {
-					statusKelulusan = "LULUS SANGAT BAIK";
-				} else if (grade === "C") {
-					statusKelulusan = "LULUS CUKUP";
-				} else if (grade === "D" || grade === "E") {
+				} else if (["C-", "D", "E"].includes(grade)) {
 					statusKelulusan = "REMEDIAL / TIDAK LULUS";
+				} else if (grade.startsWith("A")) {
+					statusKelulusan = "LULUS MEMUASKAN";
+				} else if (grade.startsWith("B")) {
+					statusKelulusan = "LULUS SANGAT BAIK";
+				} else if (grade.startsWith("C")) {
+					statusKelulusan = "LULUS CUKUP";
 				}
 			}
 

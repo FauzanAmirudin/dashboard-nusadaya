@@ -1,7 +1,8 @@
 "use client";
 
-import { Calendar, SlidersHorizontal, TrendingUp } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, Download } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
 	Select,
@@ -37,6 +38,9 @@ const datePresetButtons: { key: DatePreset; label: string }[] = [
 	{ key: "custom", label: "Kustom" },
 ];
 
+/** YYYY-MM-DD waktu setempat; toISOString (UTC) bergeser ke hari sebelumnya. */
+const tanggalLokal = (d: Date) => d.toLocaleDateString("sv-SE");
+
 export function FinanceProjectionsDashboard() {
 	const { user } = useAuthStore();
 	const canEditTarget = Boolean(
@@ -48,11 +52,11 @@ export function FinanceProjectionsDashboard() {
 	const [datePreset, setDatePreset] = useState<DatePreset>("this_year");
 	const [customStartDate, setCustomStartDate] = useState<string>(() => {
 		const now = new Date();
-		return new Date(now.getFullYear(), 0, 1).toISOString().split("T")[0];
+		return tanggalLokal(new Date(now.getFullYear(), 0, 1));
 	});
 	const [customEndDate, setCustomEndDate] = useState<string>(() => {
 		const now = new Date();
-		return new Date(now.getFullYear(), 11, 31).toISOString().split("T")[0];
+		return tanggalLokal(new Date(now.getFullYear(), 11, 31));
 	});
 
 	const [isEditTargetModalOpen, setIsEditTargetModalOpen] = useState(false);
@@ -153,19 +157,43 @@ export function FinanceProjectionsDashboard() {
 	const {
 		data: projectionsData,
 		isLoading,
+		isPlaceholderData,
 		refetch,
 	} = useFinanceProjections({
 		cohort: selectedCohort,
 		year: selectedYear,
 		startDate:
-			datePreset === "all"
-				? undefined
-				: activeDateRange.start.toISOString().split("T")[0],
+			datePreset === "all" ? undefined : tanggalLokal(activeDateRange.start),
 		endDate:
-			datePreset === "all"
-				? undefined
-				: activeDateRange.end.toISOString().split("T")[0],
+			datePreset === "all" ? undefined : tanggalLokal(activeDateRange.end),
 	});
+
+	// Pil biru yang meluncur ke tab terpilih
+	const tabsRef = useRef<HTMLDivElement>(null);
+	const [pill, setPill] = useState<{
+		x: number;
+		y: number;
+		w: number;
+		h: number;
+	} | null>(null);
+	useLayoutEffect(() => {
+		const box = tabsRef.current;
+		if (!box) return;
+		const measure = () => {
+			const el = box.querySelector<HTMLElement>('[aria-pressed="true"]');
+			if (!el) return;
+			setPill({
+				x: el.offsetLeft,
+				y: el.offsetTop,
+				w: el.offsetWidth,
+				h: el.offsetHeight,
+			});
+		};
+		measure();
+		const ro = new ResizeObserver(measure);
+		ro.observe(box);
+		return () => ro.disconnect();
+	}, [datePreset]);
 
 	// Sinkronisasi Real-Time multi-panel & multi-tab
 	useEffect(() => {
@@ -261,88 +289,127 @@ export function FinanceProjectionsDashboard() {
 		return Array.from(set).sort((a, b) => b - a);
 	}, [projectionsData]);
 
+	const [mengunduh, setMengunduh] = useState(false);
+	const unduhPdf = async () => {
+		if (!projectionsData) return;
+		setMengunduh(true);
+		try {
+			const { unduhProyeksiPdf } = await import("./proyeksiPdf");
+			const angkatan =
+				selectedCohort === "all"
+					? "Semua Angkatan"
+					: `Angkatan ${selectedCohort}`;
+			const filter = [
+				angkatan,
+				`T.A. ${selectedYear}/${selectedYear + 1}`,
+				activeDateRange.label,
+			];
+			await unduhProyeksiPdf({
+				data: projectionsData,
+				filter,
+				namaFile: `${["Proyeksi", ...filter].join(" ").replace(/\W+/g, "_")}.pdf`,
+			});
+		} catch (err) {
+			console.error("Gagal membuat PDF proyeksi:", err);
+			toast.error("Gagal membuat PDF. Silakan coba lagi.");
+		} finally {
+			setMengunduh(false);
+		}
+	};
+
 	return (
-		<div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto min-h-screen">
-			{/* ─── 1. TOP EXECUTIVE HEADER ─── */}
-			<div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 sm:p-6">
-				<div className="flex items-center gap-3.5">
-					<div className="w-12 h-12 rounded-xl bg-blue-50 text-[#0517B0] border border-blue-100/80 flex items-center justify-center shadow-xs shrink-0">
-						<TrendingUp className="w-6 h-6" />
-					</div>
-					<div>
-						<h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-							Proyeksi Target & Realisasi Pendapatan
-						</h1>
-					</div>
-				</div>
+		<div className="mx-auto min-h-screen max-w-[1400px] space-y-8 p-0 sm:p-4 lg:p-8">
+			<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+				<h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+					Proyeksi Target & Realisasi Pendapatan
+				</h1>
+				<Button
+					variant="outline"
+					onClick={unduhPdf}
+					// Angka filter sebelumnya masih tampil selama memuat: jangan dicetak
+					disabled={!projectionsData || isPlaceholderData || mengunduh}
+					className="h-11 border-slate-200 text-sm font-semibold text-[#0517B0] hover:bg-blue-50 sm:h-9 sm:text-xs"
+				>
+					<Download aria-hidden className="h-4 w-4" />
+					{mengunduh ? "Menyiapkan..." : "Unduh PDF"}
+				</Button>
 			</div>
 
-			{/* ─── 2. BARIS KONTROL FILTER (ANGKATAN & PRESET TANGGAL) ─── */}
-			<div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-				{/* Pilihan Angkatan & Tahun Ajaran */}
-				<div className="flex flex-wrap items-center gap-3">
-					<div className="flex items-center gap-2">
-						<SlidersHorizontal className="w-4 h-4 text-[#0517B0]" />
-						<span className="text-xs font-bold text-slate-700">Angkatan:</span>
+			{/* Filter: Angkatan, Tahun Ajaran, rentang waktu */}
+			<div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:items-end">
+					<div className="space-y-1">
+						<span className="text-xs font-medium text-slate-500">Angkatan</span>
+						<Select
+							value={selectedCohort}
+							onValueChange={(val) => setSelectedCohort(val || "all")}
+						>
+							<SelectTrigger className="h-11 w-full border-slate-200 bg-white text-sm font-medium text-slate-800 sm:h-9 sm:text-xs lg:w-[190px]">
+								<SelectValue placeholder="Semua Angkatan">
+									{selectedCohort === "all"
+										? "Semua Angkatan"
+										: `Angkatan ${selectedCohort}`}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="all">Semua Angkatan</SelectItem>
+								{availableCohorts.map((cohort) => (
+									<SelectItem key={cohort} value={cohort.toString()}>
+										Angkatan {cohort}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</div>
-					<Select
-						value={selectedCohort}
-						onValueChange={(val) => setSelectedCohort(val || "all")}
-					>
-						<SelectTrigger className="w-[160px] h-9 text-xs bg-white border-slate-300 font-bold text-slate-800 shadow-2xs rounded-lg">
-							<SelectValue placeholder="Semua Angkatan">
-								{selectedCohort === "all"
-									? "Semua Angkatan (Global)"
-									: `Angkatan ${selectedCohort}`}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="all">Semua Angkatan (Global)</SelectItem>
-							{availableCohorts.map((cohort) => (
-								<SelectItem key={cohort} value={cohort.toString()}>
-									Angkatan {cohort}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-
-					{/* Selector Tahun Ajaran */}
-					<div className="flex items-center gap-1.5 ml-1">
-						<Calendar className="w-4 h-4 text-[#0517B0]" />
-						<span className="text-xs font-bold text-slate-700">T.A:</span>
+					<div className="space-y-1">
+						<span className="text-xs font-medium text-slate-500">T.A.</span>
+						<Select
+							value={selectedYear.toString()}
+							onValueChange={(val) => {
+								if (val) setSelectedYear(Number(val));
+							}}
+						>
+							<SelectTrigger className="h-11 w-full border-slate-200 bg-white text-sm font-medium text-slate-800 sm:h-9 sm:text-xs lg:w-[170px]">
+								<SelectValue placeholder="Pilih T.A.">
+									{`${selectedYear}/${selectedYear + 1}`}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="2026">2026/2027 (Aktif)</SelectItem>
+								<SelectItem value="2025">2025/2026</SelectItem>
+								<SelectItem value="2024">2024/2025</SelectItem>
+								<SelectItem value="2027">2027/2028</SelectItem>
+							</SelectContent>
+						</Select>
 					</div>
-					<Select
-						value={selectedYear.toString()}
-						onValueChange={(val) => {
-							if (val) setSelectedYear(Number(val));
-						}}
-					>
-						<SelectTrigger className="w-[160px] h-9 text-xs bg-white border-slate-300 font-bold text-slate-800 shadow-2xs rounded-lg">
-							<SelectValue placeholder="Pilih T.A.">
-								{`${selectedYear}/${selectedYear + 1}`}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="2026">2026/2027 (Aktif)</SelectItem>
-							<SelectItem value="2025">2025/2026</SelectItem>
-							<SelectItem value="2024">2024/2025</SelectItem>
-							<SelectItem value="2027">2027/2028</SelectItem>
-						</SelectContent>
-					</Select>
 				</div>
 
-				{/* Pilihan Rentang Waktu */}
-				<div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-					<div className="flex items-center bg-slate-100/90 rounded-lg p-0.5 border border-slate-200 shadow-2xs">
+				<div className="space-y-2">
+					<div
+						ref={tabsRef}
+						className="relative grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 sm:flex sm:flex-wrap"
+					>
+						{pill && (
+							<span
+								aria-hidden="true"
+								className="pointer-events-none absolute left-0 top-0 rounded-md bg-[#0517B0] shadow-sm transition-[transform,width,height] duration-200 ease-out motion-reduce:transition-none"
+								style={{
+									width: pill.w,
+									height: pill.h,
+									transform: `translate(${pill.x}px, ${pill.y}px)`,
+								}}
+							/>
+						)}
 						{datePresetButtons.map((btn) => (
 							<button
 								key={btn.key}
 								type="button"
 								onClick={() => setDatePreset(btn.key)}
-								className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+								aria-pressed={datePreset === btn.key}
+								className={`relative z-10 min-h-11 rounded-md px-3 text-sm font-medium outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-[#0517B0]/40 sm:min-h-8 sm:text-xs ${
 									datePreset === btn.key
-										? "bg-[#0517B0] text-white shadow-xs font-bold"
-										: "text-slate-600 hover:text-slate-900 hover:bg-slate-200/60"
+										? "font-semibold text-white"
+										: "text-slate-600 hover:text-slate-900"
 								}`}
 							>
 								{btn.label}
@@ -351,56 +418,64 @@ export function FinanceProjectionsDashboard() {
 					</div>
 
 					{datePreset === "custom" && (
-						<div className="flex items-center gap-2 bg-white px-2.5 py-1 rounded-lg border border-slate-200 shadow-2xs">
-							<Calendar className="w-3.5 h-3.5 text-[#0517B0] shrink-0" />
-							<div className="flex items-center gap-1.5 text-xs">
-								<input
-									type="date"
-									value={customStartDate}
-									onChange={(e) => setCustomStartDate(e.target.value)}
-									className="bg-transparent text-xs text-slate-800 font-semibold outline-hidden cursor-pointer"
-								/>
-								<span className="text-slate-400 font-medium">s/d</span>
-								<input
-									type="date"
-									value={customEndDate}
-									onChange={(e) => setCustomEndDate(e.target.value)}
-									className="bg-transparent text-xs text-slate-800 font-semibold outline-hidden cursor-pointer"
-								/>
-							</div>
+						<div className="flex flex-wrap items-center gap-2 text-xs">
+							<input
+								type="date"
+								value={customStartDate}
+								onChange={(e) => setCustomStartDate(e.target.value)}
+								className="h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 sm:h-9 sm:text-xs"
+							/>
+							<span className="text-slate-400">s/d</span>
+							<input
+								type="date"
+								value={customEndDate}
+								onChange={(e) => setCustomEndDate(e.target.value)}
+								className="h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 sm:h-9 sm:text-xs"
+							/>
 						</div>
 					)}
 				</div>
 			</div>
 
-			{/* ─── 3. 4 KARTU METRIK SUMBER PENDAPATAN (PMB, SPP TAIWAN, SPP MALAYSIA, TOTAL) ─── */}
-			<FinanceStreamCards
-				streams={streams}
-				total={totalProjection}
-				selectedCohort={selectedCohort}
-				canEdit={canEditTarget}
-				onOpenEditModal={() => setIsEditTargetModalOpen(true)}
-				isLoading={isLoading}
-			/>
+			<div
+				className={`space-y-8 transition-opacity duration-200 ${isPlaceholderData ? "opacity-60" : "opacity-100"}`}
+				aria-busy={isPlaceholderData}
+			>
+				<FinanceStreamCards
+					streams={streams}
+					total={totalProjection}
+					selectedCohort={selectedCohort}
+					canEdit={canEditTarget}
+					onOpenEditModal={() => setIsEditTargetModalOpen(true)}
+					isLoading={isLoading}
+				/>
 
-			{/* ─── 4. GRAFIK KOMPARASI RECHARTS (TARGET VS REALISASI & ANTAR-ANGKATAN) ─── */}
-			<FinanceComparisonChart
-				streams={streams}
-				total={totalProjection}
-				cohortBreakdown={cohortBreakdown}
-				selectedCohort={selectedCohort}
-			/>
+				<FinanceComparisonChart
+					streams={streams}
+					total={totalProjection}
+					cohortBreakdown={cohortBreakdown}
+					selectedCohort={selectedCohort}
+				/>
+			</div>
 
-			{/* ─── 5. TABEL MATRIKS BREAKDOWN RINCIAN EKSEKUTIF ─── */}
-			<FinanceProjectionTable
-				streams={streams}
-				total={totalProjection}
-				selectedCohort={selectedCohort}
-				canEdit={canEditTarget}
-				onOpenEditModal={() => setIsEditTargetModalOpen(true)}
-			/>
+			{/* Rincian per sumber: sama dengan kartu, dibuka bila perlu */}
+			<details className="group rounded-xl border border-slate-200/90 bg-white hover:border-slate-300">
+				<summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-semibold text-slate-900 focus-visible:outline-2 focus-visible:outline-[#0517B0] sm:px-6 [&::-webkit-details-marker]:hidden">
+					<span className="whitespace-nowrap">Rincian per sumber</span>
+					<span className="flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-[#0517B0]">
+						<span className="group-open:hidden">Lihat rincian</span>
+						<span className="hidden group-open:inline">Sembunyikan</span>
+						<ChevronDown
+							aria-hidden
+							className="h-4 w-4 transition-transform group-open:rotate-180"
+						/>
+					</span>
+				</summary>
+				<div className="border-t border-slate-100 px-4 pb-2 sm:px-6">
+					<FinanceProjectionTable streams={streams} total={totalProjection} />
+				</div>
+			</details>
 
-			{/* ─── 6. MODAL DIALOG UBAH PAGU TARGET ─── */}
 			<EditProjectionTargetModal
 				isOpen={isEditTargetModalOpen}
 				onClose={() => setIsEditTargetModalOpen(false)}

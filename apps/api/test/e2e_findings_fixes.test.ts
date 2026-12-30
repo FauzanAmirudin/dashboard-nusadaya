@@ -12,7 +12,6 @@ import {
 	students,
 	users,
 } from "../src/db/schema";
-import { checkPembiasaanEligible } from "../src/lib/crm-pembiasaan";
 import { computeFinanceAccRequirements } from "../src/lib/finance-acc-requirements";
 import { JWT_SECRET } from "../src/middleware/auth";
 
@@ -39,18 +38,6 @@ describe("Aturan murni: syarat ACC Keuangan & pembiasaan", () => {
 		});
 		expect(withNa.required).toBe(4);
 		expect(withNa.ok).toBe(true);
-	});
-
-	it("T-16: pembiasaan 0/0 sesi atau < 80% ditolak", () => {
-		expect(
-			checkPembiasaanEligible([{ label: "Piket", total: 0, present: 0 }]).ok,
-		).toBe(false);
-		expect(
-			checkPembiasaanEligible([{ label: "ODS", total: 10, present: 7 }]).ok,
-		).toBe(false);
-		expect(
-			checkPembiasaanEligible([{ label: "ODS", total: 10, present: 8 }]).ok,
-		).toBe(true);
 	});
 });
 
@@ -182,6 +169,42 @@ describe("Perbaikan temuan uji E2E (endpoint)", () => {
 		expect(row?.isOds2Report).toBe(true);
 	});
 
+	it("Pra magang: ditolak bila ODS < 5, diterima bila >= 5, maksimal 1 bulan", async () => {
+		const ods = (n: number) =>
+			Array.from({ length: n }, () => ({
+				isDone: true,
+				date: "2026-09-19",
+				industry: "Hotel B",
+			}));
+		const tolak = await call("PATCH", "/crm", {
+			odsDetails: ods(4),
+			pramagangStartDate: "2027-01-10",
+		});
+		expect(tolak.status).toBe(400);
+		expect(tolak.json.code).toBe("PRAMAGANG_ODS_BELUM_CUKUP");
+		const terlaluLama = await call("PATCH", "/crm", {
+			odsDetails: ods(5),
+			pramagangStartDate: "2027-01-10",
+			pramagangEndDate: "2027-02-11",
+		});
+		expect(terlaluLama.status).toBe(400);
+		expect(terlaluLama.json.code).toBe("PRAMAGANG_DURASI");
+		const ok = await call("PATCH", "/crm", {
+			odsDetails: ods(5),
+			pramagangStartDate: "2027-01-10",
+			pramagangEndDate: "2027-02-10",
+		});
+		expect(ok.status).toBe(200);
+		// Data lama (tanggal tidak berubah) tetap bisa diedit walau ODS < 5
+		const lama = await call("PATCH", "/crm", {
+			odsDetails: ods(2),
+			pramagangStartDate: "2027-01-10",
+			pramagangEndDate: "2027-02-10",
+			pramagangIndustry: "Hotel Lama",
+		});
+		expect(lama.status).toBe(200);
+	});
+
 	it("T-02: ACC Keuangan ditolak dengan rincian pos belum lunas", async () => {
 		await db
 			.update(financeData)
@@ -190,7 +213,7 @@ describe("Perbaikan temuan uji E2E (endpoint)", () => {
 		const r = await call("POST", "/finance/acc");
 		expect(r.status).toBe(400);
 		expect(r.json.code).toBe("FINANCE_CHECKLIST");
-		expect(r.json.message).toContain("SPP Semester 1");
+		expect(r.json.message).toContain("Cicilan Biaya Pendidikan Semester 1");
 	});
 
 	it("T-02: pos tidak berlaku butuh catatan, lalu dilewati saat ACC", async () => {

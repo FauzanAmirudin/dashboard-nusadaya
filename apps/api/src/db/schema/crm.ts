@@ -93,6 +93,9 @@ export const crmData = pgTable(
 		isAcc: boolean("is_acc").default(false),
 		accAt: timestamp("acc_at"),
 		accBy: integer("acc_by").references(() => users.id),
+		// Kunci butir checklist yang menjadi syarat saat ACC diberikan. ACC hanya
+		// dicabut otomatis bila salah satunya tidak lagi terpenuhi. NULL = ACC lama.
+		accChecklistKeys: jsonb("acc_checklist_keys").$type<string[]>(),
 		status: statusEnum("status").default("PERLU_PERHATIAN"),
 		updatedAt: timestamp("updated_at").defaultNow().notNull(),
 	},

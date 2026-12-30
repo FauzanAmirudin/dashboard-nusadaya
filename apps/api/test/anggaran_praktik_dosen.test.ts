@@ -1,11 +1,17 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { jwt } from "@elysiajs/jwt";
-import { and, eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { Elysia } from "elysia";
 import { app } from "../src";
 import { db } from "../src/db";
-import { courses, practicesBudgetRequests, users } from "../src/db/schema";
+import {
+	courses,
+	practicesBudgetRequests,
+	practicesMaterialReports,
+	users,
+} from "../src/db/schema";
 import { JWT_SECRET } from "../src/middleware/auth";
+import { ANGKATAN_UJI } from "./mahasiswa-uji";
 
 describe("Segmen 13: Anggaran Praktik Dosen & Tombol Persetujuan Finance (ACC/Tolak)", () => {
 	let dosenToken: string;
@@ -83,46 +89,39 @@ describe("Segmen 13: Anggaran Praktik Dosen & Tombol Persetujuan Finance (ACC/To
 		);
 		financeToken = await resFinance.text();
 
-		// Find or create a practice course and a theory course taught by dosenId
-		let pCourse = await db.query.courses.findFirst({
-			where: and(eq(courses.type, "praktik"), eq(courses.dosenId, dosenId)),
-		});
-		if (!pCourse) {
-			const [inserted] = await db
+		// Kelas uji sendiri, dihapus di afterAll
+		const buatKelas = async (type: "praktik" | "teori", name: string) => {
+			const [k] = await db
 				.insert(courses)
 				.values({
-					code: "TEST-PRAKTIK-01",
-					name: "Praktik Barista & Tata Hidang",
-					type: "praktik",
-					dosenId: dosenId,
-					cohort: 14,
-					rombel: "Kelas A",
-					sks: 3,
-				})
-				.returning();
-			pCourse = inserted;
-		}
-		practiceCourseId = pCourse.id;
-
-		let tCourse = await db.query.courses.findFirst({
-			where: and(eq(courses.type, "teori"), eq(courses.dosenId, dosenId)),
-		});
-		if (!tCourse) {
-			const [inserted] = await db
-				.insert(courses)
-				.values({
-					code: "TEST-TEORI-01",
-					name: "Pengantar Komunikasi Bisnis",
-					type: "teori",
-					dosenId: dosenId,
-					cohort: 14,
+					code: `UJI-${type}-${Date.now()}`,
+					name,
+					type,
+					dosenId,
+					cohort: ANGKATAN_UJI,
 					rombel: "Kelas A",
 					sks: 2,
 				})
 				.returning();
-			tCourse = inserted;
-		}
-		theoryCourseId = tCourse.id;
+			return k.id;
+		};
+		practiceCourseId = await buatKelas("praktik", "Praktik Uji");
+		theoryCourseId = await buatKelas("teori", "Teori Uji");
+	});
+
+	afterAll(async () => {
+		const kelas = [practiceCourseId, theoryCourseId];
+		const pengajuan = db
+			.select({ id: practicesBudgetRequests.id })
+			.from(practicesBudgetRequests)
+			.where(inArray(practicesBudgetRequests.courseId, kelas));
+		await db
+			.delete(practicesMaterialReports)
+			.where(inArray(practicesMaterialReports.budgetRequestId, pengajuan));
+		await db
+			.delete(practicesBudgetRequests)
+			.where(inArray(practicesBudgetRequests.courseId, kelas));
+		await db.delete(courses).where(inArray(courses.id, kelas));
 	});
 
 	it("TC-PRAKTIK-01: Dosen pengampu berhasil mengajukan kebutuhan & anggaran bahan praktik", async () => {

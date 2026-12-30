@@ -20,6 +20,7 @@ import {
 	internalNotes,
 	internshipData,
 	internshipDocuments,
+	overseasProgramChecklists,
 	paData,
 	paDocuments,
 	paInterviewLogs,
@@ -34,42 +35,18 @@ import {
 	vocabLogs,
 	weeklyEvents,
 } from "../../db/schema";
+import { divisiBelumAcc } from "../../lib/acc-divisi";
 import {
 	recordFileAudit,
 	recordGraduationStatusAudit,
 } from "../../lib/audit.service";
-import { hasRole } from "../../lib/permissions";
+import { hasRole, saringCatatanRahasia } from "../../lib/permissions";
 import { requireRole } from "../../middleware/rbac";
+import { pilihPercobaanTerbaik } from "../../modules/academic/nilai-terbaik";
 import { fileService } from "../../modules/file/service/file.service";
 
-/**
- * Panel yang belum ACC. Sama dengan syarat di layar Keputusan Akhir: PMB, CRM,
- * Finance, Akademik, dan Magang (Dosen dan PA berada di bawah Akademik).
- */
-async function panelsWithoutAcc(studentId: number): Promise<string[]> {
-	const checks = [
-		["PMB", pmbData],
-		["CRM", crmData],
-		["Finance", financeData],
-		["Akademik", academicData],
-		["Tim Magang", internshipData],
-	] as const;
-	const results = await Promise.all(
-		checks.map(async ([label, table]) => {
-			const [row] = await db
-				.select({ isAcc: table.isAcc })
-				.from(table as typeof crmData)
-				.where(eq(table.studentId, studentId));
-			return row?.isAcc ? null : label;
-		}),
-	);
-	return results.filter((label): label is NonNullable<typeof label> =>
-		Boolean(label),
-	);
-}
-
 export const finalDecisionRoutes = new Elysia()
-	.get("/:id/final-decision", async ({ params, set }) => {
+	.get("/:id/final-decision", async ({ params, set, user }: any) => {
 		const id = Number(params.id);
 		if (Number.isNaN(id)) {
 			set.status = 400;
@@ -88,11 +65,12 @@ export const finalDecisionRoutes = new Elysia()
 			internship,
 			courses,
 			academicDocs,
+			overseas,
 		] = await Promise.all([
 			db.query.finalDecision.findFirst({
 				where: eq(finalDecision.studentId, id),
 				with: {
-					decidedBy: true,
+					decidedBy: { columns: { id: true, fullName: true } },
 				},
 			}),
 			db.query.auditLogs.findMany({
@@ -102,7 +80,7 @@ export const finalDecisionRoutes = new Elysia()
 				),
 				orderBy: [desc(auditLogs.createdAt)],
 				with: {
-					user: true,
+					user: { columns: { id: true, fullName: true } },
 				},
 			}),
 			db.query.students.findFirst({
@@ -140,6 +118,9 @@ export const finalDecisionRoutes = new Elysia()
 			db.query.academicDocuments.findMany({
 				where: eq(academicDocuments.studentId, id),
 			}),
+			db.query.overseasProgramChecklists.findFirst({
+				where: eq(overseasProgramChecklists.studentId, id),
+			}),
 		]);
 
 		let dec = decision;
@@ -149,25 +130,36 @@ export const finalDecisionRoutes = new Elysia()
 			dec = await db.query.finalDecision.findFirst({
 				where: eq(finalDecision.studentId, id),
 				with: {
-					decidedBy: true,
+					decidedBy: { columns: { id: true, fullName: true } },
 				},
 			});
 		}
 
-		const dosenIsAcc = courses.length > 0 && courses.every((c) => c.isAcc);
+		const mk = pilihPercobaanTerbaik(courses);
+		const dosenIsAcc = mk.length > 0 && mk.every((c) => c.isAcc);
 		const dosenAccAt = dosenIsAcc
-			? new Date(
-					Math.max(...courses.map((c) => new Date(c.accAt || 0).getTime())),
-				)
+			? new Date(Math.max(...mk.map((c) => new Date(c.accAt || 0).getTime())))
 			: null;
 
 		return {
 			success: true,
 			data: {
-				decision: dec,
+				decision: saringCatatanRahasia(user, dec),
 				logs,
 				student,
-				academicData: academic,
+				academicData: {
+					...academic,
+					taiwanCohort: overseas?.programType === "taiwan",
+					taiwanPasFotoChecked: overseas?.pasFotoChecked ?? false,
+					taiwanCvChecked: overseas?.cvChecked ?? false,
+					taiwanKtmChecked: overseas?.ktmChecked ?? false,
+					taiwanKhsChecked: overseas?.khsChecked ?? false,
+					taiwanSl21Checked: overseas?.sl21Checked ?? false,
+					taiwanAktifChecked: overseas?.aktifChecked ?? false,
+					taiwanGapYearChecked: overseas?.gapYearChecked ?? false,
+					taiwanPddiktiChecked: overseas?.pddiktiChecked ?? false,
+					taiwanPribadiChecked: overseas?.pribadiChecked ?? false,
+				},
 				academicDocs: academicDocs.filter((d) =>
 					[
 						"taiwan_lol",
@@ -211,6 +203,18 @@ export const finalDecisionRoutes = new Elysia()
 				return { success: false, message: "Forbidden" };
 			}
 
+			const { evaluatorDecision, evaluatorNotes } = body;
+			// Satu langkah: Layak Berangkat sekaligus persetujuan Direktur.
+			const isApproved = evaluatorDecision === "layak_berangkat";
+
+			if (!isApproved && !evaluatorNotes?.trim()) {
+				set.status = 400;
+				return {
+					success: false,
+					message: "Alasan wajib diisi untuk keputusan Belum Layak.",
+				};
+			}
+
 			let prevDecision = await db.query.finalDecision.findFirst({
 				where: eq(finalDecision.studentId, id),
 			});
@@ -221,39 +225,47 @@ export const finalDecisionRoutes = new Elysia()
 				});
 			}
 
-			// Menyatakan layak berangkat butuh ACC semua panel. Keputusan lain
-			// (menunggu, interview, remedial) memang diambil sebelum semuanya ACC.
-			if (
-				(body as any).evaluatorDecision === "layak_berangkat" &&
-				prevDecision?.evaluatorDecision !== "layak_berangkat"
-			) {
-				const missing = await panelsWithoutAcc(id);
-				if (missing.length > 0) {
+			// Menetapkan Layak Berangkat butuh ACC semua divisi. Menyimpan ulang
+			// catatan untuk mahasiswa yang sudah disetujui tidak diperiksa lagi.
+			const alreadyApproved =
+				prevDecision?.evaluatorDecision === "layak_berangkat" &&
+				Boolean(prevDecision?.isApprovedByDirector);
+			if (isApproved && !alreadyApproved) {
+				const belum = await divisiBelumAcc(id);
+				if (belum.length > 0) {
 					set.status = 400;
 					return {
 						success: false,
 						code: "PANEL_ACC_REQUIRED",
-						message: `Belum bisa dinyatakan layak berangkat. Panel yang belum ACC: ${missing.join(", ")}.`,
+						message: `Belum bisa ditetapkan Layak Berangkat. Divisi yang belum ACC: ${belum.join(", ")}.`,
 					};
 				}
 			}
 
+			const prevVal = prevDecision?.evaluatorDecision || "menunggu";
+			const decisionChanged = prevVal !== evaluatorDecision;
+			const approvalChanged =
+				Boolean(prevDecision?.isApprovedByDirector) !== isApproved;
+
 			await db
 				.update(finalDecision)
 				.set({
-					evaluatorDecision: (body as any).evaluatorDecision,
-					evaluatorNotes: (body as any).evaluatorNotes,
-					decidedAt: new Date(),
-					decidedBy: user.id,
+					evaluatorDecision,
+					evaluatorNotes,
+					isApprovedByDirector: isApproved,
+					// SK lama tidak berlaku lagi bila mahasiswa menjadi Belum Layak.
+					...(isApproved ? {} : { skDocumentUrl: null }),
+					// Tanggal penetapan tercetak di SK: tidak bergeser bila hanya catatan yang diubah.
+					...(decisionChanged || approvalChanged
+						? { decidedAt: new Date(), decidedBy: user.id }
+						: {}),
 					updatedAt: new Date(),
 				})
 				.where(eq(finalDecision.studentId, id));
 
-			const prevVal = prevDecision?.evaluatorDecision || "menunggu";
-			const nextVal = (body as any).evaluatorDecision;
 			if (
-				prevVal !== nextVal ||
-				(body as any).evaluatorNotes !== prevDecision?.evaluatorNotes
+				decisionChanged ||
+				(evaluatorNotes ?? null) !== (prevDecision?.evaluatorNotes ?? null)
 			) {
 				await recordGraduationStatusAudit({
 					user,
@@ -268,15 +280,41 @@ export const finalDecisionRoutes = new Elysia()
 						evaluatorNotes: prevDecision?.evaluatorNotes ?? null,
 					},
 					afterData: {
-						evaluatorDecision: nextVal,
-						evaluatorNotes: (body as any).evaluatorNotes ?? null,
+						evaluatorDecision,
+						evaluatorNotes: evaluatorNotes ?? null,
 					},
-					reason: (body as any).evaluatorNotes ?? null,
-					summary: `Mengubah keputusan kelulusan Evaluator dari "${prevVal}" menjadi "${nextVal}"`,
-					details: {
-						from: prevVal,
-						to: nextVal,
+					reason: evaluatorNotes ?? null,
+					summary: `Mengubah keputusan kelulusan Evaluator dari "${prevVal}" menjadi "${evaluatorDecision}"`,
+					details: { from: prevVal, to: evaluatorDecision },
+					request,
+				});
+			}
+
+			if (approvalChanged) {
+				await recordGraduationStatusAudit({
+					user,
+					studentId: id,
+					panel: "final_decision",
+					action: isApproved
+						? "DIRECTOR_APPROVED"
+						: "DIRECTOR_APPROVAL_REVOKED",
+					entity: "final_decision",
+					entityId: id,
+					targetLabel: "Persetujuan Direktur",
+					beforeData: {
+						isApprovedByDirector: Boolean(prevDecision?.isApprovedByDirector),
+						skDocumentUrl: prevDecision?.skDocumentUrl ?? null,
 					},
+					afterData: {
+						isApprovedByDirector: isApproved,
+						skDocumentUrl: isApproved
+							? (prevDecision?.skDocumentUrl ?? null)
+							: null,
+					},
+					reason: evaluatorNotes ?? null,
+					summary: isApproved
+						? "Layak Berangkat ditetapkan sekaligus sebagai Persetujuan Direktur"
+						: "Persetujuan Direktur dicabut karena keputusan menjadi Belum Layak",
 					request,
 				});
 			}
@@ -285,7 +323,10 @@ export const finalDecisionRoutes = new Elysia()
 		},
 		{
 			body: t.Object({
-				evaluatorDecision: t.String(),
+				evaluatorDecision: t.Union([
+					t.Literal("layak_berangkat"),
+					t.Literal("remedial"),
+				]),
 				evaluatorNotes: t.Optional(t.String()),
 			}),
 		},
@@ -303,8 +344,8 @@ export const finalDecisionRoutes = new Elysia()
 				skDocumentUrl?: string | null;
 			};
 
-			// Hanya superadmin yang bisa melakukan director approval
-			if (user?.role !== "superadmin") {
+			// Superadmin dan Evaluator (Direktur) yang dapat menyetujui
+			if (!hasRole(user, "superadmin", "evaluator")) {
 				set.status = 403;
 				return { success: false, message: "Forbidden" };
 			}
@@ -336,13 +377,13 @@ export const finalDecisionRoutes = new Elysia()
 				// diperbarui. Persetujuan yang sudah ada tetap bisa diubah jadwalnya.
 				const missing = prevRow?.isApprovedByDirector
 					? []
-					: await panelsWithoutAcc(id);
+					: await divisiBelumAcc(id);
 				if (missing.length > 0) {
 					set.status = 400;
 					return {
 						success: false,
 						code: "PANEL_ACC_REQUIRED",
-						message: `Belum bisa disetujui. Panel yang belum ACC: ${missing.join(", ")}.`,
+						message: `Belum bisa disetujui. Divisi yang belum ACC: ${missing.join(", ")}.`,
 					};
 				}
 			}
@@ -455,7 +496,7 @@ export const finalDecisionRoutes = new Elysia()
 				file?.size,
 			);
 
-			if (user?.role !== "superadmin") {
+			if (!hasRole(user, "superadmin", "evaluator")) {
 				set.status = 403;
 				return { success: false, message: "Forbidden" };
 			}
@@ -544,7 +585,7 @@ export const finalDecisionRoutes = new Elysia()
 	.delete(
 		"/:id/final-decision/sk-document",
 		async ({ params, set, user, request }: any) => {
-			if (user?.role !== "superadmin") {
+			if (!hasRole(user, "superadmin", "evaluator")) {
 				set.status = 403;
 				return { success: false, message: "Forbidden" };
 			}

@@ -259,24 +259,27 @@ export default function PmbPanelMahasiswa() {
 								</dd>
 							</div>
 						</dl>
-						{dpUnpaid && plan.billingNumber && (
-							<div className="text-sm text-slate-700">
-								<p className="text-xs text-slate-500">Bayar ke</p>
-								<p className="font-mono font-semibold text-slate-900 break-all">
-									{plan.billingType === "rekening"
-										? "Rekening"
-										: "Virtual Account"}{" "}
-									{plan.billingBankName ? `${plan.billingBankName} ` : ""}
-									{plan.billingNumber}
-								</p>
-								{plan.billingAccountHolder && (
-									<p>a.n. {plan.billingAccountHolder}</p>
-								)}
-								{plan.billingDueDate && (
-									<p>Batas bayar {formatDate(plan.billingDueDate)}</p>
-								)}
-							</div>
-						)}
+						{dpUnpaid &&
+							(plan.billingNumber || plan.billingType === "tunai") && (
+								<div className="text-sm text-slate-700">
+									<p className="text-xs text-slate-500">Bayar ke</p>
+									<p className="font-mono font-semibold text-slate-900 break-all">
+										{plan.billingType === "tunai"
+											? "Tunai di Bagian Keuangan"
+											: plan.billingType === "rekening"
+												? "Rekening"
+												: "Virtual Account"}{" "}
+										{plan.billingBankName ? `${plan.billingBankName} ` : ""}
+										{plan.billingNumber}
+									</p>
+									{plan.billingAccountHolder && (
+										<p>a.n. {plan.billingAccountHolder}</p>
+									)}
+									{plan.billingDueDate && (
+										<p>Batas bayar {formatDate(plan.billingDueDate)}</p>
+									)}
+								</div>
+							)}
 						{dpUnpaid && (
 							<Link
 								href="/mahasiswa/tagihan"

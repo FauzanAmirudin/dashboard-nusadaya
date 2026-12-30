@@ -1,3 +1,4 @@
+import { hostname, networkInterfaces } from "node:os";
 import { cookie } from "@elysiajs/cookie";
 import { cors } from "@elysiajs/cors";
 import { jwt as elysiaJwt } from "@elysiajs/jwt";
@@ -7,6 +8,7 @@ import { sql } from "drizzle-orm";
 import { Elysia } from "elysia";
 import { validateOtpConfigOnStartup } from "./config/otp.config";
 import { db, ensureDatabaseSchema } from "./db";
+import { loadCrmRules, watchCrmRules } from "./lib/crm-rules";
 import { hasRole } from "./lib/permissions";
 import { isRedisReady } from "./lib/redis";
 import { AccessError, toAccessErrorResponse } from "./middleware/access-error";
@@ -43,6 +45,8 @@ import { dashboardRoutes } from "./routes/dashboard";
 import { documentRejectRouter } from "./routes/document-reject";
 import { dosenRouter } from "./routes/dosen";
 import { financeRouter } from "./routes/finance";
+import { financeMasterRouter } from "./routes/finance-master";
+import { financeWaitingListBuktiRouter } from "./routes/finance-waiting-list-bukti";
 import { formRegisterRoutes } from "./routes/form-register";
 import { healthRoutes } from "./routes/health";
 import { krsReviewRouter } from "./routes/krs-review";
@@ -69,6 +73,46 @@ import { startExportWorker } from "./workers/export.worker";
 import { startFileWorker } from "./workers/file.worker";
 import { startPdfWorker } from "./workers/pdf.worker";
 import { startScheduledWorker } from "./workers/scheduled.worker";
+
+const devLanOrigins =
+	process.env.NODE_ENV !== "production"
+		? [
+				...Object.values(networkInterfaces())
+					.flat()
+					.filter((n): n is NonNullable<typeof n> =>
+						Boolean(n && n.family === "IPv4" && !n.internal),
+					)
+					.map((n) => `http://${n.address}:3000`),
+				`http://${hostname().toLowerCase()}:3000`,
+			]
+		: [];
+
+const configuredOrigins = process.env.ALLOWED_ORIGINS
+	? Array.from(
+			new Set([
+				...process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()),
+				...devLanOrigins,
+			]),
+		)
+	: null;
+
+// Router jadwal, presensi, kurikulum & pengguna. Dikelompokkan agar rantai
+// .use() di app tidak terlalu panjang bagi TypeScript (TS2589); guard yang
+// dipasang di app sebelum kelompok ini tetap berlaku untuk semua rutenya.
+const academicOperationsRoutes = new Elysia()
+	.use(schedulingRoutes)
+	.use(attendanceRoutes)
+	.use(selfieAttendanceRoutes)
+	.use(kuliahStatusAttendanceRoutes)
+	.use(piketStatusAttendanceRoutes)
+	.use(kuliahDosenCheckRoutes)
+	.use(usersRoutes)
+	.use(auditRoutes)
+	.use(coursesRoutes)
+	.use(curriculumRouter)
+	.use(krsReviewRouter)
+	.use(studentStatusRouter)
+	.use(regionsRoutes);
 
 const app = new Elysia()
 	.use(
@@ -100,11 +144,15 @@ const app = new Elysia()
 			request.url.includes("/preview");
 
 		if (isFileOrViewer) {
-			const allowedOrigins = process.env.ALLOWED_ORIGINS
-				? process.env.ALLOWED_ORIGINS.split(",")
-						.map((s) => s.trim())
-						.join(" ")
-				: "http://localhost:3000 http://127.0.0.1:3000 http://localhost:3001 http://127.0.0.1:3001";
+			const allowedOrigins = configuredOrigins
+				? configuredOrigins.join(" ")
+				: [
+						"http://localhost:3000",
+						"http://127.0.0.1:3000",
+						"http://localhost:3001",
+						"http://127.0.0.1:3001",
+						...devLanOrigins,
+					].join(" ");
 			set.headers["Content-Security-Policy"] =
 				`frame-ancestors 'self' ${allowedOrigins}`;
 		} else {
@@ -114,9 +162,7 @@ const app = new Elysia()
 	// CORS Configuration
 	.use(
 		cors({
-			origin: process.env.ALLOWED_ORIGINS
-				? process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim())
-				: true,
+			origin: configuredOrigins ?? true,
 			credentials: true,
 		}),
 	)
@@ -232,6 +278,8 @@ const app = new Elysia()
 	.use(paRouter)
 	.use(akademikPaRouter)
 	.use(financeRouter)
+	.use(financeMasterRouter)
+	.use(financeWaitingListBuktiRouter)
 	.use(settingsRoutes)
 	.use(pasFotoContohRoutes)
 	.use(vocationalRouter)
@@ -244,19 +292,7 @@ const app = new Elysia()
 	.use(academicCalendarRoutes)
 	// Penjaga Panel Mahasiswa (Fase 0): mahasiswa hanya data & kelasnya sendiri
 	.use(studentDataGuard)
-	.use(schedulingRoutes)
-	.use(attendanceRoutes)
-	.use(selfieAttendanceRoutes)
-	.use(kuliahStatusAttendanceRoutes)
-	.use(piketStatusAttendanceRoutes)
-	.use(kuliahDosenCheckRoutes)
-	.use(usersRoutes)
-	.use(auditRoutes)
-	.use(coursesRoutes)
-	.use(curriculumRouter)
-	.use(krsReviewRouter)
-	.use(studentStatusRouter)
-	.use(regionsRoutes)
+	.use(academicOperationsRoutes)
 
 	// Module Routers (storage system baru)
 	.use(fileModule)
@@ -303,6 +339,9 @@ const app = new Elysia()
 // Skema harus siap sebelum request pertama; menjalankannya bersamaan dengan
 // request bisa memicu deadlock atau kolom yang belum ada setelah update.
 await ensureDatabaseSchema();
+// Aturan ACC CRM dari Pengaturan; instance lain memuat ulang saat berubah
+await loadCrmRules();
+watchCrmRules();
 
 app.listen(process.env.PORT || 3001, async () => {
 	console.log(

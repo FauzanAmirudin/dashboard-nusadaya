@@ -25,6 +25,7 @@ import {
 	studentSemesterRegistrations,
 	students,
 } from "../db/schema";
+import { pilihPercobaanTerbaik } from "../modules/academic/nilai-terbaik";
 
 export const MIN_ATTENDANCE_RATE = 80;
 const NOT_PASSED = new Set(["-", "C-", "D", "E", ""]);
@@ -110,7 +111,14 @@ export async function getAcademicAccRequirementsBulk(
 		}),
 		db.query.courseGrades.findMany({
 			where: inArray(courseGrades.studentId, ids),
-			columns: { studentId: true, courseId: true, grade: true },
+			columns: {
+				id: true,
+				studentId: true,
+				courseId: true,
+				courseCode: true,
+				grade: true,
+				gradePoint: true,
+			},
 		}),
 		db.query.courseEnrollments.findMany({
 			where: and(
@@ -190,7 +198,8 @@ export async function getAcademicAccRequirementsBulk(
 			(g) => g.courseId && enrolledIds.has(g.courseId),
 		);
 		const ungraded = enrolledIds.size - grades.length;
-		const notPassed = grades.filter((g) =>
+		// MK yang diulang dihitung sekali dengan nilai terbaik, sama dengan transkrip
+		const notPassed = pilihPercobaanTerbaik(grades).filter((g) =>
 			NOT_PASSED.has(g.grade || ""),
 		).length;
 		const nilaiOk = enrolledIds.size > 0 && ungraded === 0 && notPassed === 0;

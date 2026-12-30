@@ -142,11 +142,18 @@ try {
 			"format teks catatan tetap tampil",
 			(await page.locator(".prose strong", { hasText: "lama" }).count()) === 1,
 		);
-		await page.getByText("+ Tambah Catatan Baru").first().click();
+		// Monitoring Orang Tua belum selesai: catatan lama di atas dimasukkan lewat SQL
+		check(
+			"monitoring orang tua belum terpenuhi sebelum ada catatan baru",
+			sql(
+				`select is_monitoring_parent from crm_data where student_id=${sid}`,
+			) !== "t",
+		);
 		const panel = page
-			.getByRole("tabpanel")
-			.filter({ hasText: "Riwayat Catatan Orang Tua" })
-			.last();
+			.locator("section")
+			.filter({ has: page.getByRole("heading", { name: "Catatan Orang Tua" }) })
+			.first();
+		await panel.getByRole("button", { name: "Tambah catatan" }).click();
 		await panel
 			.locator('input:not([type="file"]):not([type="checkbox"])')
 			.last()
@@ -163,15 +170,20 @@ try {
 				`select log_text from crm_logs where student_id=${sid} and topic='Telepon wali E2E'`,
 			) === "<p>Wali mendukung program.</p>",
 		);
-		await page
-			.getByRole("button", { name: "Tandai Monitoring Selesai" })
-			.first()
-			.click();
-		await page.getByText("Selesai (Terpenuhi)").first().waitFor();
+		// Monitoring kini otomatis dari catatan komunikasi (tidak ada tombol tandai)
+		check(
+			"monitoring orang tua & industri terpenuhi otomatis dari catatan",
+			sql(
+				`select is_monitoring_parent||'/'||is_monitoring_industry from crm_data where student_id=${sid}`,
+			) === "true/true",
+		);
+		await page.getByText("Selesai.").first().waitFor();
 
 		console.log("\n3. Review, ACC, dan progres");
 		await page.getByRole("tab", { name: /Pra Magang/ }).click();
-		await page.getByRole("button", { name: "Setujui Video Ini" }).click();
+		await page
+			.getByRole("button", { name: "Setujui video ini", exact: true })
+			.click();
 		await page
 			.getByText(/Video Konten Bulanan disetujui/)
 			.first()
@@ -184,23 +196,43 @@ try {
 		const early = await crm.request("POST", `/students/${sid}/crm/acc`);
 		check("ACC ditolak sebelum checklist lengkap", early.status === 400);
 
+		// Superadmin mewajibkan Kehadiran & Pembiasaan (Pengaturan → Aturan ACC CRM)
+		const rule = await admin.request("PUT", "/settings/crm-rules", {
+			pembiasaanWajib: true,
+		});
+		check(
+			"superadmin bisa mewajibkan pembiasaan",
+			rule.status === 200,
+			rule.json,
+		);
+		const odsDone = JSON.stringify(
+			Array.from({ length: 10 }, (_, i) => ({
+				date: `${year}-02-${String(i + 1).padStart(2, "0")}`,
+				industry: `Industri ${i + 1}`,
+				isDone: true,
+			})),
+		);
 		sql(`
-			update crm_data set is_monitoring_industry=true, is_vocab_complete=true,
-				practice_attendance=true, is_ods_1_report=true, is_ods_2_report=true,
-				is_ods_3_report=true, is_ods_4_report=true, is_ods_5_report=true,
+			update crm_data set is_vocab_complete=true, practice_attendance=true,
+				ods_details='${odsDone}'::jsonb,
 				is_pramagang_report=true, is_tri_dharma=true where student_id=${sid};
 		`);
 		await page.reload();
-		await page.getByText("Progres: 12/12").waitFor();
-		check("panel menampilkan 12/12", true);
+		await page.getByText("Semua indikator lengkap. Siap diberi ACC.").waitFor();
+		check("panel menampilkan semua 17 indikator lengkap", true);
 		const acc = await crm.request("POST", `/students/${sid}/crm/acc`);
 		check("ACC diterima saat checklist lengkap", acc.status === 200, acc.json);
+		await page
+			.getByText(/17\/17 indikator/)
+			.first()
+			.waitFor();
+		check("panel menampilkan ACC 17/17", true);
 
 		await page.goto(`${WEB}/dashboard`);
 		const listRow = page.getByRole("row").filter({ hasText: studentName });
 		await listRow.first().waitFor();
 		const rowText = (await listRow.first().innerText()).replace(/\s+/g, " ");
-		check("dasbor CRM juga 12/12", rowText.includes("12/12"), rowText);
+		check("dasbor CRM juga 17/17", rowText.includes("17/17"), rowText);
 	}
 
 	console.log("\n4. Presensi → CRM → Keputusan Akhir");
@@ -231,12 +263,13 @@ try {
 		},
 	);
 	check("layak berangkat diterima saat semua ACC", decide.status === 200);
-	const approve = await admin.request(
-		"PATCH",
-		`/students/${sid}/final-decision/director-approval`,
-		{ isApproved: true },
+	// Keputusan satu langkah: "Layak Berangkat" sekaligus persetujuan Direktur
+	check(
+		"layak berangkat tercatat sebagai persetujuan direktur",
+		sql(
+			`select is_approved_by_director from final_decision where student_id=${sid}`,
+		) === "t",
 	);
-	check("persetujuan direktur diterima", approve.status === 200, approve.json);
 
 	const presence = `/attendance/mahasiswa/${sid}/ods`;
 	const ids: number[] = [];
@@ -258,7 +291,10 @@ try {
 	);
 
 	await staff.page.goto(crmUrl);
-	await staff.page.getByText("Progres: 12/12").waitFor();
+	await staff.page
+		.getByText(/17\/17 indikator/)
+		.first()
+		.waitFor();
 	for (const id of ids.slice(0, 2)) {
 		await crm.request("PATCH", `${presence}/${id}`, { status: "alpha" });
 	}
@@ -267,7 +303,10 @@ try {
 		progress() === "3/5 acc=false",
 		progress(),
 	);
-	await staff.page.getByText("Progres: 11/12").waitFor();
+	await staff.page
+		.getByText("16 dari 17 indikator lengkap", { exact: false })
+		.first()
+		.waitFor();
 	check("layar CRM yang terbuka ikut berubah tanpa dimuat ulang", true);
 	check("layar CRM tanpa error", staff.errors.length === 0, staff.errors);
 	await staff.close();
@@ -279,34 +318,29 @@ try {
 	);
 	await director.page.getByText("Keputusan perlu ditinjau ulang.").waitFor();
 	check("Keputusan Akhir memberi peringatan bahwa ACC CRM batal", true);
-	await director.page
-		.getByRole("button", { name: "Cabut Persetujuan Direktur" })
-		.first()
-		.waitFor();
-	check("persetujuan direktur masih bisa dicabut", true);
 	check(
 		"layar Keputusan Akhir tanpa error",
 		director.errors.length === 0,
 		director.errors,
 	);
 	await director.close();
-	await admin.request(
+	const remedial = await admin.request(
 		"PATCH",
-		`/students/${sid}/final-decision/director-approval`,
-		{
-			isApproved: false,
-		},
+		`/students/${sid}/final-decision`,
+		{ evaluatorDecision: "remedial", evaluatorNotes: "ACC CRM batal" },
 	);
+	check("keputusan bisa diubah ke remedial", remedial.status === 200);
 	const again = await admin.request(
 		"PATCH",
-		`/students/${sid}/final-decision/director-approval`,
-		{ isApproved: true },
+		`/students/${sid}/final-decision`,
+		{ evaluatorDecision: "layak_berangkat" },
 	);
 	check(
-		"persetujuan baru ditolak selama CRM belum ACC",
+		"layak berangkat ditolak selama CRM belum ACC",
 		again.status === 400 && again.json.message.includes("CRM"),
 		again.json,
 	);
+	await admin.request("PUT", "/settings/crm-rules", { pembiasaanWajib: false });
 
 	console.log("\n5. Peran lain");
 	const dosen = await login("dosen@nusadaya.ac.id");

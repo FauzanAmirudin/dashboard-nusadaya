@@ -7,11 +7,66 @@ import {
 	type PanelStatusType,
 } from "./status";
 
+export * from "./cohort-group";
+export * from "./keputusan";
+
 // ==========================================
 // 1. CRM PANEL LOGIC (Tasks 3.1 & 3.2)
 // ==========================================
 
-export function calculateCrmChecklist(crm: any): {
+/** Cermin api/src/lib/crm-checklist.ts: total ODS dan ambang pra magang. */
+export const ODS_TOTAL = 10;
+export const ODS_MIN_PRAMAGANG = 5;
+
+export function canTakePraMagang(odsDone: number): boolean {
+	return odsDone >= ODS_MIN_PRAMAGANG;
+}
+
+/** Batas akhir pra magang: 1 bulan sejak tanggal mulai (YYYY-MM-DD). */
+export function praMagangMaxEnd(start: string): string {
+	// DB menyimpan "YYYY-MM-DD HH:mm:ss" (spasi), klien kirim "YYYY-MM-DD" atau ISO ("T")
+	const d = new Date(`${start.split(/[T ]/)[0]}T00:00:00Z`);
+	if (Number.isNaN(d.getTime())) return ""; // tanggal tidak valid = tanpa batas, jangan crash
+	d.setUTCMonth(d.getUTCMonth() + 1);
+	return d.toISOString().split("T")[0];
+}
+
+/** Cermin api/src/lib/crm-rules.ts — diatur superadmin di Pengaturan. */
+export interface CrmRules {
+	pembiasaanWajib: boolean;
+}
+
+export const DEFAULT_CRM_RULES: Readonly<CrmRules> = Object.freeze({
+	pembiasaanWajib: false,
+});
+
+/**
+ * Aturan yang sedang berlaku di peramban. Diisi oleh hook useCrmRules
+ * (GET /settings/crm-rules) dan dipakai sebagai bawaan calculateCrmChecklist,
+ * sehingga semua layar (panel, daftar, dashboard) menghitung dengan aturan sama.
+ */
+let currentCrmRules: CrmRules = { ...DEFAULT_CRM_RULES };
+const crmRulesListeners = new Set<() => void>();
+
+export function getCurrentCrmRules(): CrmRules {
+	return currentCrmRules;
+}
+
+export function setCurrentCrmRules(rules: CrmRules): void {
+	if (rules.pembiasaanWajib === currentCrmRules.pembiasaanWajib) return;
+	currentCrmRules = { pembiasaanWajib: rules.pembiasaanWajib };
+	for (const listener of crmRulesListeners) listener();
+}
+
+export function subscribeCrmRules(listener: () => void): () => void {
+	crmRulesListeners.add(listener);
+	return () => crmRulesListeners.delete(listener);
+}
+
+export function calculateCrmChecklist(
+	crm: any,
+	rules: CrmRules = currentCrmRules,
+): {
 	completedCount: number;
 	totalChecks: number;
 	isAllChecksDone: boolean;
@@ -35,32 +90,24 @@ export function calculateCrmChecklist(crm: any): {
 			triDharmaList.some((t: any) => t.isDone || t.status === "DISETUJUI"),
 	);
 
-	// 12 indikator — satu-satunya sumber progres CRM (panel detail & dashboard)
+	// 16 indikator (ODS 1–10) — satu-satunya sumber progres CRM (panel detail & dashboard).
+	// "Kehadiran & Pembiasaan" ikut dihitung hanya bila diwajibkan di Pengaturan.
 	const items = [
 		{ name: "Monitoring Orang Tua", done: Boolean(crm?.isMonitoringParent) },
 		{ name: "Monitoring Industri", done: Boolean(crm?.isMonitoringIndustry) },
 		{ name: "Kendali Vocab/Bahasa", done: Boolean(crm?.isVocabComplete) },
-		{ name: "Kehadiran & Pembiasaan", done: Boolean(crm?.practiceAttendance) },
-		{
-			name: "Laporan ODS 1",
-			done: Boolean(crm?.isOds1Report || odsList[0]?.isDone),
-		},
-		{
-			name: "Laporan ODS 2",
-			done: Boolean(crm?.isOds2Report || odsList[1]?.isDone),
-		},
-		{
-			name: "Laporan ODS 3",
-			done: Boolean(crm?.isOds3Report || odsList[2]?.isDone),
-		},
-		{
-			name: "Laporan ODS 4",
-			done: Boolean(crm?.isOds4Report || odsList[3]?.isDone),
-		},
-		{
-			name: "Laporan ODS 5",
-			done: Boolean(crm?.isOds5Report || odsList[4]?.isDone),
-		},
+		...(rules.pembiasaanWajib
+			? [
+					{
+						name: "Kehadiran & Pembiasaan",
+						done: Boolean(crm?.practiceAttendance),
+					},
+				]
+			: []),
+		...Array.from({ length: ODS_TOTAL }, (_, i) => ({
+			name: `Laporan ODS ${i + 1}`,
+			done: Boolean(crm?.[`isOds${i + 1}Report`] || odsList[i]?.isDone),
+		})),
 		{
 			name: "Laporan Pra-Magang",
 			done: Boolean(
@@ -176,17 +223,26 @@ export function canGivePmbAcc(pmbData: any): boolean {
 // 3. FINANCE PANEL LOGIC (Tasks 3.5 & 3.6)
 // ==========================================
 
+/**
+ * Satu-satunya aturan lunas per termin di web (cermin getFinancePaidFlags di API).
+ * Registrasi selalu dibayar sendiri. Semester 1 dibayar sendiri kecuali dialihkan
+ * ke talangan. Talangan 2 tahap menanggung kontrak & keberangkatan; talangan
+ * 1 tahap hanya keberangkatan.
+ */
 export function getFinancePaymentStatus(finState: any): {
 	isTalangan: boolean;
+	kontrakDitalangi: boolean;
 	isSemesterDone: boolean;
 	isInterviewDone: boolean;
 	isKeberangkatanDone: boolean;
 } {
 	const isTalangan = finState?.metodePembayaran === "dana_talangan";
-	const isSemesterDone = isTalangan
-		? Boolean(finState?.t1SemesterStatus || finState?.mandiriSemesterStatus)
-		: Boolean(finState?.mandiriSemesterStatus);
-	const isInterviewDone = isTalangan
+	const kontrakDitalangi = isTalangan && finState?.talanganTipe !== "1_tahap";
+	const isSemesterDone = Boolean(
+		finState?.mandiriSemesterStatus ||
+			(isTalangan && finState?.t1SemesterStatus),
+	);
+	const isInterviewDone = kontrakDitalangi
 		? Boolean(finState?.t1InterviewStatus)
 		: Boolean(
 				finState?.kontrakMagangStatus ||
@@ -199,6 +255,7 @@ export function getFinancePaymentStatus(finState: any): {
 
 	return {
 		isTalangan,
+		kontrakDitalangi,
 		isSemesterDone,
 		isInterviewDone,
 		isKeberangkatanDone,
@@ -301,6 +358,8 @@ export function calculateFinanceChecklist(
 		destinationCountry || finState.destinationCountry,
 	);
 
+	const ditalangi = isTalangan && Boolean(finState.t1SemesterStatus);
+
 	// Pos yang ditandai "Tidak berlaku" oleh Finance tidak dihitung sebagai syarat ACC
 	const naMap = parseFinanceTidakBerlaku(finState);
 
@@ -312,9 +371,9 @@ export function calculateFinanceChecklist(
 		},
 		{
 			key: "semester",
-			name: isTalangan
-				? "Pembayaran SPP Semester 1 (Talangan)"
-				: "Pembayaran SPP Semester 1",
+			name: ditalangi
+				? "Cicilan Biaya Pendidikan Semester 1 (Talangan)"
+				: "Cicilan Biaya Pendidikan Semester 1",
 			done: isSemesterDone,
 		},
 		{
@@ -838,7 +897,7 @@ export function getInternshipProgress(
 /**
  * Prasyarat mahasiswa diproses Panel Magang — cermin
  * apps/api/src/lib/magang-prerequisites.ts (server memakai ini untuk menolak ACC Magang).
- * ACC PMB + CRM + Akademik, ditambah Registrasi & SPP Semester 1 lunas.
+ * ACC PMB + CRM + Akademik, ditambah Registrasi & cicilan biaya pendidikan semester 1 lunas.
  */
 export function getMagangPrerequisites(s: {
 	pmb?: { isAcc?: boolean | null } | null;
@@ -851,11 +910,7 @@ export function getMagangPrerequisites(s: {
 	missing: string[];
 } {
 	const f = s.finance ?? {};
-	const isTalangan = f.metodePembayaran === "dana_talangan";
-	const spp1 = isTalangan
-		? f.talanganTipe === "1_tahap" ||
-			Boolean(f.t1SemesterStatus || f.mandiriSemesterStatus)
-		: Boolean(f.mandiriSemesterStatus);
+	const spp1 = getFinancePaymentStatus(f).isSemesterDone;
 	const items = [
 		{ key: "pmb", label: "ACC PMB", ok: Boolean(s.pmb?.isAcc) },
 		{ key: "crm", label: "ACC CRM", ok: Boolean(s.crm?.isAcc) },
@@ -865,7 +920,11 @@ export function getMagangPrerequisites(s: {
 			label: "Registrasi lunas",
 			ok: Boolean(f.registrasiStatus),
 		},
-		{ key: "spp1", label: "SPP Semester 1 lunas", ok: spp1 },
+		{
+			key: "spp1",
+			label: "Cicilan Biaya Pendidikan Semester 1 lunas",
+			ok: spp1,
+		},
 	];
 	const missing = items.filter((i) => !i.ok).map((i) => i.label);
 	return { items, ok: missing.length === 0, missing };
@@ -1038,172 +1097,4 @@ export function getMagangDashboardStatus(
 		destinationCountry,
 	);
 	return calculateProgressStatus(completed, total, Boolean(internship?.isAcc));
-}
-
-// ==========================================
-// 7. FINAL DECISION & STATUS PANEL LOGIC (Tasks 3.14, 3.15, & 3.16)
-// ==========================================
-
-export const KEPUTUSAN_CONFIG_DATA = {
-	menunggu: {
-		label: "Menunggu Evaluasi",
-		color: "slate",
-		description: "Belum ada keputusan yang ditetapkan",
-		bg: "bg-slate-50",
-		border: "border-slate-200",
-		text: "text-slate-700",
-	},
-	lanjut_interview: {
-		label: "Lanjut Interview",
-		color: "amber",
-		description: "Mahasiswa diizinkan mengikuti sesi interview",
-		bg: "bg-amber-50",
-		border: "border-amber-200",
-		text: "text-amber-700",
-	},
-	ttd_kontrak: {
-		label: "Boleh TTD Kontrak",
-		color: "blue",
-		description: "Mahasiswa diizinkan menandatangani kontrak magang",
-		bg: "bg-blue-50",
-		border: "border-blue-200",
-		text: "text-blue-700",
-	},
-	layak_berangkat: {
-		label: "Layak Berangkat",
-		color: "emerald",
-		description: "Mahasiswa dinyatakan layak untuk berangkat",
-		bg: "bg-emerald-50",
-		border: "border-emerald-200",
-		text: "text-emerald-700",
-	},
-	remedial: {
-		label: "Remedial",
-		color: "rose",
-		description: "Mahasiswa perlu perbaikan sebelum lanjut",
-		bg: "bg-rose-50",
-		border: "border-rose-200",
-		text: "text-rose-700",
-	},
-} as const;
-
-export type EvaluatorDecisionType = keyof typeof KEPUTUSAN_CONFIG_DATA;
-
-export function getKeputusanConfig(
-	decision: string | null | undefined,
-): (typeof KEPUTUSAN_CONFIG_DATA)[EvaluatorDecisionType] {
-	if (!decision || !(decision in KEPUTUSAN_CONFIG_DATA)) {
-		return KEPUTUSAN_CONFIG_DATA.menunggu;
-	}
-	return KEPUTUSAN_CONFIG_DATA[decision as EvaluatorDecisionType];
-}
-
-export function canMakeFinalDecision(
-	panelsData:
-		| {
-				pmbAcc?: { isAcc?: boolean | null };
-				crmAcc?: { isAcc?: boolean | null };
-				financeAcc?: { isAcc?: boolean | null };
-				academicAcc?: { isAcc?: boolean | null };
-				internshipAcc?: { isAcc?: boolean | null };
-		  }
-		| null
-		| undefined,
-): boolean {
-	if (!panelsData) return false;
-
-	// Dosen & PA berada di bawah Akademik: ACC Akademik sudah mewakili keduanya.
-	const coreAccs = [
-		Boolean(panelsData.pmbAcc?.isAcc),
-		Boolean(panelsData.crmAcc?.isAcc),
-		Boolean(panelsData.financeAcc?.isAcc),
-		Boolean(panelsData.academicAcc?.isAcc),
-		Boolean(panelsData.internshipAcc?.isAcc),
-	];
-
-	return coreAccs.every(Boolean);
-}
-
-// ==========================================
-// DASHBOARD AKADEMIK: RINGKASAN PER ANGKATAN
-// ==========================================
-
-/** Kunci grup untuk mahasiswa yang belum punya angkatan. */
-export const NO_COHORT_KEY = "tanpa";
-
-export interface CohortStudentMetrics {
-	status: PanelStatusType;
-	completed: number;
-	total: number;
-	attendanceOk: boolean;
-}
-
-export interface CohortGroup {
-	/** Nomor angkatan sebagai string, atau NO_COHORT_KEY. */
-	cohort: string;
-	total: number;
-	perhatian: number;
-	proses: number;
-	aman: number;
-	acc: number;
-	attendanceOk: number;
-	/** Rata-rata progres checklist (0–100), dibulatkan. */
-	avgProgressPct: number;
-}
-
-/**
- * Kelompokkan mahasiswa per angkatan (terbaru dulu, "tanpa angkatan" di akhir).
- * Metrik per mahasiswa dihitung pemanggil lewat `metricsOf` agar fungsi ini
- * tidak bergantung pada bentuk data panel tertentu.
- */
-export function groupByCohort<T extends { student?: { cohort?: unknown } }>(
-	data: T[],
-	metricsOf: (row: T) => CohortStudentMetrics,
-): CohortGroup[] {
-	const map = new Map<string, { group: CohortGroup; pctSum: number }>();
-	for (const row of data) {
-		const raw = row.student?.cohort;
-		const key =
-			raw === null || raw === undefined || String(raw).trim() === ""
-				? NO_COHORT_KEY
-				: String(raw);
-		let entry = map.get(key);
-		if (!entry) {
-			entry = {
-				group: {
-					cohort: key,
-					total: 0,
-					perhatian: 0,
-					proses: 0,
-					aman: 0,
-					acc: 0,
-					attendanceOk: 0,
-					avgProgressPct: 0,
-				},
-				pctSum: 0,
-			};
-			map.set(key, entry);
-		}
-		const m = metricsOf(row);
-		const g = entry.group;
-		g.total += 1;
-		if (m.status === "BUTUH_PERHATIAN") g.perhatian += 1;
-		else if (m.status === "PROSES") g.proses += 1;
-		else if (m.status === "AMAN") g.aman += 1;
-		else if (m.status === "ACC") g.acc += 1;
-		if (m.attendanceOk) g.attendanceOk += 1;
-		entry.pctSum += m.total > 0 ? (m.completed / m.total) * 100 : 0;
-	}
-	const groups = Array.from(map.values()).map(({ group, pctSum }) => ({
-		...group,
-		avgProgressPct: Math.round(pctSum / group.total),
-	}));
-	return groups.sort((a, b) => {
-		if (a.cohort === NO_COHORT_KEY) return 1;
-		if (b.cohort === NO_COHORT_KEY) return -1;
-		const numA = Number(a.cohort);
-		const numB = Number(b.cohort);
-		if (!Number.isNaN(numA) && !Number.isNaN(numB)) return numB - numA;
-		return b.cohort.localeCompare(a.cohort);
-	});
 }

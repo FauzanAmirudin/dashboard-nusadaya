@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
 import { API_URL, authFetch, getToken } from "@/lib/eden";
 
@@ -8,7 +13,9 @@ export interface StreamItem {
 		| "spp_taiwan"
 		| "spp_malaysia"
 		| "spp_indonesia"
-		| "spp_timur_tengah";
+		| "spp_timur_tengah"
+		| "kontrak_suhan"
+		| "visa_penempatan";
 	label: string;
 	subLabel: string;
 	target: number;
@@ -20,15 +27,10 @@ export interface StreamItem {
 	surplus: number;
 }
 
-export interface CohortBreakdownItem {
-	cohort: number;
-	pmb: number;
-	spp_taiwan: number;
-	spp_malaysia: number;
-	spp_indonesia: number;
-	spp_timur_tengah: number;
-	total: number;
-}
+export type CohortBreakdownItem = { cohort: number; total: number } & Record<
+	StreamItem["category"],
+	number
+>;
 
 export interface FinanceProjectionsData {
 	cohort: string;
@@ -102,6 +104,8 @@ export function useFinanceProjections(
 			return json.data as FinanceProjectionsData;
 		},
 		enabled,
+		// Angka lama tetap tampil saat filter berganti (tanpa kedip ke nol)
+		placeholderData: keepPreviousData,
 		staleTime: 0,
 		refetchInterval: process.env.NODE_ENV === "development" ? false : 10 * 1000,
 		refetchIntervalInBackground: false,
@@ -147,7 +151,7 @@ export function useUpdateProjectionTargets() {
 			return json;
 		},
 		onSuccess: () => {
-			toast.success("Pagu target proyeksi pendapatan berhasil diperbarui!");
+			toast.success("Target proyeksi pendapatan berhasil diperbarui!");
 			queryClient.invalidateQueries({ queryKey: ["finance-projections"] });
 			queryClient.invalidateQueries({ queryKey: ["students-list"] });
 		},

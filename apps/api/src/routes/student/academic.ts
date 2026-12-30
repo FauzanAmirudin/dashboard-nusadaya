@@ -1324,6 +1324,11 @@ export const academicRoutes = new Elysia()
 		async (context) => {
 			const { params, body, set } = context;
 			const user = (context as any).user;
+			// Kalkulasi ulang nilai hanya oleh tim Akademik (temuan PR #4)
+			if (!hasRole(user, "akademik")) {
+				set.status = 403;
+				return { success: false, message: "Forbidden" };
+			}
 			try {
 				const id = Number(params.id);
 				const semester = (body as any)?.semester
@@ -1380,6 +1385,10 @@ export const academicRoutes = new Elysia()
 		async (context) => {
 			const { params, body, set } = context;
 			const user = (context as any).user;
+			if (!hasRole(user, "akademik")) {
+				set.status = 403;
+				return { success: false, message: "Forbidden" };
+			}
 			try {
 				const id = Number(params.id);
 				const semester = (body as any)?.semester
@@ -1416,6 +1425,10 @@ export const academicRoutes = new Elysia()
 	.post("/:id/academic/sync-to-magang", async (context) => {
 		const { params, set } = context;
 		const user = (context as any).user;
+		if (!hasRole(user, "akademik")) {
+			set.status = 403;
+			return { success: false, message: "Forbidden" };
+		}
 		try {
 			const id = Number(params.id);
 			const result = await GradeCalculationService.syncKhsToMagang(

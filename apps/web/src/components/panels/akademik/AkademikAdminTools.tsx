@@ -1,6 +1,6 @@
 "use client";
 
-import { Calculator, Download, MoreHorizontal, RefreshCw } from "lucide-react";
+import { Calculator, Download, MoreHorizontal } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -42,11 +42,10 @@ export function AkademikAdminTools({
 	rombels: string[];
 	onUpdate?: () => void;
 }) {
-	const [open, setOpen] = useState<"calc" | "sync" | "pddikti" | null>(null);
+	const [open, setOpen] = useState<"calc" | "pddikti" | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [calcCohort, setCalcCohort] = useState("");
 	const [calcRombel, setCalcRombel] = useState("all");
-	const [syncCohort, setSyncCohort] = useState("");
 	const [pddiktiType, setPddiktiType] = useState<"krs" | "khs" | "kelulusan">(
 		"khs",
 	);
@@ -54,7 +53,6 @@ export function AkademikAdminTools({
 
 	const defaultCohort = cohorts[0] ?? "";
 	const calcValue = calcCohort || defaultCohort;
-	const syncValue = syncCohort || defaultCohort;
 
 	const post = async (path: string, body: unknown, fallbackOk: string) => {
 		setBusy(true);
@@ -162,13 +160,6 @@ export function AkademikAdminTools({
 					</DropdownMenuItem>
 					<DropdownMenuItem
 						className="gap-2 px-2.5 py-2 text-sm text-slate-700"
-						onClick={() => setOpen("sync")}
-					>
-						<RefreshCw className="text-slate-400" />
-						Sinkron KHS ke Magang
-					</DropdownMenuItem>
-					<DropdownMenuItem
-						className="gap-2 px-2.5 py-2 text-sm text-slate-700"
 						onClick={() => setOpen("pddikti")}
 					>
 						<Download className="text-slate-400" />
@@ -239,47 +230,6 @@ export function AkademikAdminTools({
 							}
 						>
 							{busy ? "Menghitung..." : "Mulai hitung"}
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
-
-			{/* Sinkron KHS ke Magang */}
-			<Dialog open={open === "sync"} onOpenChange={(o) => !o && setOpen(null)}>
-				<DialogContent className="max-w-md">
-					<DialogHeader>
-						<DialogTitle>Sinkron KHS ke Magang</DialogTitle>
-						<DialogDescription>
-							Menghubungkan KHS, KRS, dan transkrip mahasiswa yang sudah
-							tervalidasi ke checklist Pra-Paspor modul Magang, sehingga
-							mahasiswa tidak perlu mengunggah ulang dokumen.
-						</DialogDescription>
-					</DialogHeader>
-					<div className="space-y-1.5 py-2">
-						<Label>Angkatan</Label>
-						{cohortSelect(syncValue, setSyncCohort)}
-					</div>
-					<DialogFooter className="flex-col-reverse gap-2 sm:flex-row">
-						<Button
-							variant="outline"
-							className="h-11"
-							disabled={busy}
-							onClick={() => setOpen(null)}
-						>
-							Batal
-						</Button>
-						<Button
-							className="h-11 bg-[#0517B0] text-white hover:bg-[#0517B0]/90"
-							disabled={busy || !syncValue}
-							onClick={() =>
-								post(
-									"/academic/sync-all-to-magang",
-									{ cohort: Number(syncValue) },
-									"Sinkronisasi KHS ke modul Magang berhasil",
-								)
-							}
-						>
-							{busy ? "Menyinkronkan..." : "Sinkronkan semua mahasiswa"}
 						</Button>
 					</DialogFooter>
 				</DialogContent>

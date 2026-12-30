@@ -16,9 +16,9 @@ export async function alignCrmStatus() {
 	for (const row of rows) {
 		const checklist = computeCrmChecklist(row);
 		const expected = crmStatusFor(
-			Boolean(row.isAcc),
 			checklist.completed,
 			checklist.total,
+			Boolean(row.isAcc),
 		);
 		if (row.status === expected) continue;
 		await db

@@ -185,7 +185,7 @@ describe("Segmen 5 & 12: Trigger Auto NIM & Standarisasi Dokumen PDF", () => {
 		expect(json.message).toContain("PDF");
 	});
 
-	it("TC-PROJECTIONS-01: GET /finance/projections returns 5 dynamic streams including Indonesia & Timur Tengah", async () => {
+	it("TC-PROJECTIONS-01: GET /finance/projections returns 7 dynamic streams including Kontrak/Suhan & Visa/Penempatan", async () => {
 		const res = await app.handle(
 			new Request("http://localhost/finance/projections?cohort=all", {
 				headers: {
@@ -198,7 +198,7 @@ describe("Segmen 5 & 12: Trigger Auto NIM & Standarisasi Dokumen PDF", () => {
 		const json = (await res.json()) as any;
 		expect(json.success).toBe(true);
 		expect(json.data.streams).toBeDefined();
-		expect(json.data.streams.length).toBe(5);
+		expect(json.data.streams.length).toBe(7);
 
 		const categories = json.data.streams.map((s: any) => s.category);
 		expect(categories).toContain("pmb");
@@ -206,6 +206,8 @@ describe("Segmen 5 & 12: Trigger Auto NIM & Standarisasi Dokumen PDF", () => {
 		expect(categories).toContain("spp_malaysia");
 		expect(categories).toContain("spp_indonesia");
 		expect(categories).toContain("spp_timur_tengah");
+		expect(categories).toContain("kontrak_suhan");
+		expect(categories).toContain("visa_penempatan");
 	});
 
 	it("TC-SEGMEN5-03: PATCH /students/:id/nim is rejected with 400 when student DP / initial registration is not paid in Finance", async () => {

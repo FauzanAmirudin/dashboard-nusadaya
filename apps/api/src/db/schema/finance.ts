@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
 	bigint,
 	boolean,
@@ -135,6 +136,9 @@ export const financeData = pgTable(
 		rumahJuangAktif: boolean("rumah_juang_aktif").default(false),
 		rumahJuangNominal: integer("rumah_juang_nominal").default(0),
 		rumahJuangStatus: boolean("rumah_juang_status").default(false),
+		// Tagihan per periode 3 bulan; keputusan di akhir periode: lanjut | berhenti
+		rumahJuangPeriode: integer("rumah_juang_periode").notNull().default(1),
+		rumahJuangKeputusan: text("rumah_juang_keputusan"),
 
 		// Pos tagihan yang tidak berlaku bagi mahasiswa ini (mis. Paspor/TOEIC untuk
 		// peminatan Indonesia). Bentuk: [{ key, note }]. Pos ini dilewati saat ACC.
@@ -402,7 +406,7 @@ export const financeProjectionTargets = pgTable(
 	{
 		id: serial("id").primaryKey(),
 		cohort: integer("cohort").notNull(), // 0 for global/all, 15, 16, dst.
-		category: text("category").notNull(), // "pmb" | "spp_taiwan" | "spp_malaysia"
+		category: text("category").notNull(), // daftar: SUMBER di routes/finance-proyeksi.ts
 		year: integer("year").notNull(),
 		month: integer("month").default(0).notNull(), // 0 = full year / all, 1-12 = specific month
 		periodType: text("period_type").default("monthly"), // "monthly" | "yearly" | "academic_cycle"
@@ -423,4 +427,58 @@ export const financeProjectionTargets = pgTable(
 			t.month,
 		),
 	],
+);
+
+// Master rekening tujuan tagihan DP (satu bertanda utama, dipakai sebagai isian awal)
+export const financeBankAccounts = pgTable(
+	"finance_bank_accounts",
+	{
+		id: serial("id").primaryKey(),
+		bankName: text("bank_name").notNull(),
+		accountNumber: text("account_number").notNull(),
+		accountHolder: text("account_holder").notNull(),
+		isDefault: boolean("is_default").default(false).notNull(),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+		updatedAt: timestamp("updated_at").defaultNow().notNull(),
+	},
+	(t) => [
+		uniqueIndex("uq_finance_bank_accounts_one_default")
+			.on(t.isDefault)
+			.where(sql`is_default`),
+	],
+);
+
+// Pembayaran kampus ke agensi mitra: satu baris per pembayaran, bukti PDF wajib
+// (disimpan di finance_documents dengan kunci `agen_bayar_<id>`).
+export const agencyPayments = pgTable(
+	"agency_payments",
+	{
+		id: serial("id").primaryKey(),
+		studentId: integer("student_id")
+			.references(() => students.id, { onDelete: "cascade" })
+			.notNull(),
+		nominal: integer("nominal").notNull(),
+		paidDate: date("paid_date").notNull(),
+		createdBy: integer("created_by").references(() => users.id),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+	},
+	(t) => [index("idx_agency_payments_student_id").on(t.studentId)],
+);
+
+// Pembayaran DP di antrean Finance: satu baris per pembayaran (DP boleh dicicil).
+export const dpPayments = pgTable(
+	"dp_payments",
+	{
+		id: serial("id").primaryKey(),
+		studentId: integer("student_id")
+			.references(() => students.id, { onDelete: "cascade" })
+			.notNull(),
+		nominal: integer("nominal").notNull(),
+		paidDate: date("paid_date").notNull(),
+		method: text("method").notNull(), // "va" | "rekening" | "tunai"
+		proofUrl: text("proof_url"),
+		createdBy: integer("created_by").references(() => users.id),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+	},
+	(t) => [index("idx_dp_payments_student_id").on(t.studentId)],
 );

@@ -10,6 +10,19 @@ export type AuthUser = {
 	fullName?: string;
 } | null;
 
+/** Semua peran selain mahasiswa (enum `role`). */
+export const STAFF_ROLES = [
+	"superadmin",
+	"pmb",
+	"crm",
+	"finance",
+	"akademik",
+	"dosen",
+	"pa",
+	"magang",
+	"evaluator",
+];
+
 export function getUserRoles(user: AuthUser): string[] {
 	if (!user) return [];
 	const rolesSet = new Set<string>();
@@ -39,6 +52,14 @@ export function hasRole(user: AuthUser, ...requiredRoles: string[]): boolean {
 	return normalizedRequired.some(
 		(r) => userRoles.includes(r) || (userPrimaryRole && userPrimaryRole === r),
 	);
+}
+
+/** Catatan rahasia keputusan akhir hanya untuk superadmin. Pakai setelah cache: cache dibagi semua peran. */
+export function saringCatatanRahasia<
+	T extends { confidentialNotes?: string | null } | null | undefined,
+>(user: AuthUser, decision: T): T {
+	if (!decision || hasRole(user, "superadmin")) return decision;
+	return { ...decision, confidentialNotes: null };
 }
 
 export async function getValidUserId(user: AuthUser): Promise<number | null> {

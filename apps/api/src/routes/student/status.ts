@@ -34,8 +34,11 @@ import {
 	weeklyEvents,
 } from "../../db/schema";
 import { computeCrmChecklist } from "../../lib/crm-checklist";
+import { computeFinanceAccRequirements } from "../../lib/finance-acc-requirements";
 import { getInternshipChecks } from "../../lib/internship-rules";
+import { isTaiwanDestination } from "../../lib/magang-sync";
 import { requireRole } from "../../middleware/rbac";
+import { pilihPercobaanTerbaik } from "../../modules/academic/nilai-terbaik";
 
 function calculatePanelStatus(
 	completed: number,
@@ -83,10 +86,13 @@ export const statusRoutes = new Elysia().get(
 			.select()
 			.from(academicData)
 			.where(eq(academicData.studentId, id));
-		const courses = await db
-			.select()
-			.from(courseGrades)
-			.where(eq(courseGrades.studentId, id));
+		// MK yang diulang dihitung sekali dengan nilai terbaik, sama dengan transkrip
+		const courses = pilihPercobaanTerbaik(
+			await db
+				.select()
+				.from(courseGrades)
+				.where(eq(courseGrades.studentId, id)),
+		);
 		const [pa] = await db.select().from(paData).where(eq(paData.studentId, id));
 		const [internship] = await db
 			.select()
@@ -175,38 +181,15 @@ export const statusRoutes = new Elysia().get(
 		totalIndicators += crmChecklist.total;
 
 		// 3. Finance
-		const isTalangan = finance?.metodePembayaran === "dana_talangan";
-		const financeItems = [
-			{ prop: Boolean(finance?.registrasiStatus), name: "Registrasi Awal" },
-			{
-				prop: isTalangan
-					? Boolean(finance?.t1SemesterStatus || finance?.mandiriSemesterStatus)
-					: Boolean(finance?.mandiriSemesterStatus),
-				name: isTalangan
-					? "Perkuliahan Semester (Talangan)"
-					: "Perkuliahan 6 Semester",
-			},
-			{
-				prop: isTalangan
-					? Boolean(finance?.t1InterviewStatus)
-					: Boolean(finance?.mandiriInterviewStatus),
-				name: isTalangan ? "Interview Magang (Tahap 1)" : "Interview Magang",
-			},
-			{
-				prop: isTalangan
-					? Boolean(finance?.t2KeberangkatanStatus)
-					: Boolean(finance?.mandiriKeberangkatanStatus),
-				name: isTalangan ? "Keberangkatan (Tahap 2)" : "Keberangkatan",
-			},
-			{ prop: Boolean(finance?.toeicStatus), name: "Sertifikasi Bahasa" },
-			{ prop: Boolean(finance?.pasporStatus), name: "Paspor & Dokumen" },
-		];
+		const financeItems = computeFinanceAccRequirements(finance).items.map(
+			(i) => ({ prop: i.done, name: i.label }),
+		);
 		const financeCompleted = financeItems.filter((i) => i.prop).length;
 		financeItems
 			.filter((i) => !i.prop)
 			.forEach((i) =>
 				incompleteIndicators.push({
-					panel: "Finance",
+					panel: "Keuangan",
 					name: i.name,
 					status: "BUTUH_PERHATIAN",
 					link: "finance",
@@ -292,7 +275,7 @@ export const statusRoutes = new Elysia().get(
 			if (attOk) dosenCompleted++;
 			else
 				incompleteIndicators.push({
-					panel: "Dosen",
+					panel: "Akademik",
 					name: `${c.courseName}: Kehadiran <75%`,
 					status: "PROSES",
 					link: "dosen",
@@ -300,7 +283,7 @@ export const statusRoutes = new Elysia().get(
 			if (gradeOk) dosenCompleted++;
 			else
 				incompleteIndicators.push({
-					panel: "Dosen",
+					panel: "Akademik",
 					name: `${c.courseName}: Belum ada nilai`,
 					status: "PROSES",
 					link: "dosen",
@@ -308,8 +291,8 @@ export const statusRoutes = new Elysia().get(
 			if (accOk) dosenCompleted++;
 			else
 				incompleteIndicators.push({
-					panel: "Dosen",
-					name: `${c.courseName}: Belum di-ACC`,
+					panel: "Akademik",
+					name: `${c.courseName}: Belum Disetujui`,
 					status: "PROSES",
 					link: "dosen",
 				});
@@ -345,7 +328,7 @@ export const statusRoutes = new Elysia().get(
 			.filter((i) => !i.prop)
 			.forEach((i) =>
 				incompleteIndicators.push({
-					panel: "Tim Magang",
+					panel: "Magang",
 					name: i.name,
 					status:
 						i.name === "Paspor" || i.name === "Visa"

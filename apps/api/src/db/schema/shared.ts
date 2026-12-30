@@ -303,3 +303,12 @@ export const backupJobs = pgTable("backup_jobs", {
 	errorMessage: text("error_message"),
 	createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+// Pengaturan aturan sistem yang bisa diubah superadmin (satu baris per kunci).
+// Dibuat otomatis lewat migrate_kolom_panel.ts. Contoh kunci: "crm_rules".
+export const appSettings = pgTable("app_settings", {
+	key: text("key").primaryKey(),
+	value: jsonb("value").notNull(),
+	updatedAt: timestamp("updated_at").defaultNow().notNull(),
+	updatedBy: integer("updated_by").references(() => users.id),
+});

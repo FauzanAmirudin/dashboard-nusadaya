@@ -453,12 +453,16 @@ export const internshipRoutes = new Elysia()
 				set.status = 403;
 				return { success: false, message: "Forbidden" };
 			}
-			// Pembayaran kampus ke agensi dicatat Finance (PATCH /finance/agency-payments)
-			const agencyKeys = Object.values(AGENCY_TERMS).flatMap((term) => [
-				term.paid,
-				term.date,
-				term.nominal,
-			]);
+			// Pembayaran kampus ke agensi dicatat Finance lewat buku pembayaran agensi
+			// (/finance/agency-ledger), termasuk total biayanya
+			const agencyKeys: string[] = [
+				...Object.values(AGENCY_TERMS).flatMap((term) => [
+					term.paid,
+					term.date,
+					term.nominal,
+				]),
+				"agenTotalNominal",
+			];
 			if (
 				body &&
 				typeof body === "object" &&
@@ -543,9 +547,6 @@ export const internshipRoutes = new Elysia()
 			const countryAfter = (updates.agenNegaraTujuan as string | null) || null;
 			if ("agenNegaraTujuan" in updates && countryBefore !== countryAfter) {
 				studentUpdates.destinationCountry = countryAfter;
-			}
-			if ("agenPeminatan" in updates && updates.agenPeminatan) {
-				studentUpdates.subProgram = updates.agenPeminatan;
 			}
 			if (Object.keys(studentUpdates).length > 0) {
 				await db

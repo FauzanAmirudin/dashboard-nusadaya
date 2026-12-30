@@ -49,4 +49,6 @@ export type KehadiranRow = {
 	attendancePresent: number | null;
 	totalMeetings: number | null;
 	isLow: boolean;
+	/** Dihitung dari pertemuan yang sudah diisi, bukan seluruh semester. */
+	berjalan: boolean;
 };

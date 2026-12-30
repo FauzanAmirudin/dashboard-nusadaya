@@ -2,40 +2,12 @@ import { and, desc, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { db } from "../../db";
 import {
-	academicAttitudeLogs,
-	academicData,
-	academicDocuments,
-	auditLogs,
-	counselingLogs,
-	courseGradeDocuments,
-	courseGrades,
-	crmData,
-	crmDocuments,
-	crmLogs,
-	entrepreneurshipRecords,
-	feeShareRecipients,
-	finalDecision,
 	financeData,
 	financeDocuments,
-	financeSemesterInstallments,
-	financeSemesters,
 	financeTalanganInstallments,
-	internalNotes,
 	internshipData,
-	internshipDocuments,
-	paData,
-	paDocuments,
-	paInterviewLogs,
-	paTripartiteLogs,
-	pmbData,
-	pmbDocuments,
-	pmbFeeDisbursements,
 	pmbPaymentPlan,
-	postInternshipDocs,
 	students,
-	users,
-	vocabLogs,
-	weeklyEvents,
 } from "../../db/schema";
 import { beforeAccRevoke } from "../../lib/acc-revoke";
 import {
@@ -50,10 +22,16 @@ import {
 	parseTidakBerlaku,
 } from "../../lib/finance-acc-requirements";
 import { partitionError, talanganError } from "../../lib/finance-limits";
-import { AGENCY_TERMS } from "../../lib/internship-rules";
-import { type AuthUser, getValidUserId, hasRole } from "../../lib/permissions";
-import { applyDpVerification } from "../../lib/student-activation";
-import { requireRole } from "../../middleware/rbac";
+import { getValidUserId, hasRole } from "../../lib/permissions";
+import { lepasSemesterTalangan } from "../../lib/semester-talangan";
+import {
+	hitungStatusAcc,
+	ubahPembayaranTalangan,
+} from "../../lib/status-keuangan";
+import {
+	applyDpVerification,
+	kurangBayarDp,
+} from "../../lib/student-activation";
 
 export async function invalidateFinanceCaches(studentId: number) {
 	await Promise.all([
@@ -327,49 +305,13 @@ export const financeRoutes = new Elysia()
 				cleanUpdates.kontrakMagangBuktiBayarUrl =
 					cleanUpdates.mandiriInterviewBuktiBayarUrl;
 			}
+			Object.assign(
+				cleanUpdates,
+				await lepasSemesterTalangan(id, current, cleanUpdates),
+			);
 			const merged = { ...(current || {}), ...cleanUpdates };
 
-			// Hitung checklist keuangan dari 6 field aktual (mendukung kedua metode pembayaran)
-			let checked = 0;
-			const isTalangan = merged.metodePembayaran === "dana_talangan";
-
-			if (merged.registrasiStatus) checked++;
-			if (
-				isTalangan
-					? merged.t1SemesterStatus || merged.mandiriSemesterStatus
-					: merged.mandiriSemesterStatus
-			)
-				checked++;
-			const isT3Done = isTalangan
-				? merged.t1InterviewStatus
-				: Boolean(
-						merged.kontrakMagangStatus ||
-							merged.suhanStatus ||
-							merged.mandiriInterviewStatus,
-					);
-			if (isT3Done) checked++;
-			if (
-				isTalangan
-					? merged.t2KeberangkatanStatus
-					: merged.mandiriKeberangkatanStatus
-			)
-				checked++;
-			if (merged.toeicStatus) checked++;
-			if (merged.pasporStatus) checked++;
-
-			let status: "ACC" | "AMAN" | "PROSES" | "BUTUH_PERHATIAN" =
-				"BUTUH_PERHATIAN";
-			if (merged.isAcc) status = "ACC";
-			else if (checked === 6) status = "AMAN";
-			else if (checked > 0) status = "PROSES";
-
-			cleanUpdates.status = status;
-
-			if (merged.isAcc && checked < 6) {
-				cleanUpdates.isAcc = false;
-				cleanUpdates.accAt = null;
-				cleanUpdates.accBy = null;
-			}
+			Object.assign(cleanUpdates, hitungStatusAcc(merged));
 
 			const prevPlanForDp = await db.query.pmbPaymentPlan.findFirst({
 				where: eq(pmbPaymentPlan.studentId, id),
@@ -378,6 +320,13 @@ export const financeRoutes = new Elysia()
 			const wasPaid = Boolean(
 				current?.registrasiStatus || prevPlanForDp?.statusDp,
 			);
+			if (cleanUpdates.registrasiStatus === true && !wasPaid) {
+				const kurang = await kurangBayarDp(id, cleanUpdates.registrasiNominal);
+				if (kurang) {
+					set.status = 400;
+					return { success: false, message: kurang };
+				}
+			}
 
 			if (!current) {
 				await db.insert(financeData).values({
@@ -529,6 +478,10 @@ export const financeRoutes = new Elysia()
 			set.status = 401;
 			return { success: false, message: "Unauthorized" };
 		}
+		if (!hasRole(user, "finance")) {
+			set.status = 403;
+			return { success: false, message: "Forbidden" };
+		}
 
 		const currentFinance = await db.query.financeData.findFirst({
 			where: eq(financeData.studentId, id),
@@ -609,37 +562,12 @@ export const financeRoutes = new Elysia()
 		const currentFinance = await db.query.financeData.findFirst({
 			where: eq(financeData.studentId, id),
 		});
-		let checked = 0;
-		if (currentFinance) {
-			const isTalangan = currentFinance.metodePembayaran === "dana_talangan";
-			const isTalanganSatuTahap =
-				isTalangan && currentFinance.talanganTipe === "1_tahap";
-			if (currentFinance.registrasiStatus) checked++;
-			if (
-				isTalangan
-					? isTalanganSatuTahap ||
-						currentFinance.t1SemesterStatus ||
-						currentFinance.mandiriSemesterStatus
-					: currentFinance.mandiriSemesterStatus
-			)
-				checked++;
-			if (
-				isTalangan
-					? isTalanganSatuTahap || currentFinance.t1InterviewStatus
-					: currentFinance.mandiriInterviewStatus
-			)
-				checked++;
-			if (
-				isTalangan
-					? currentFinance.t2KeberangkatanStatus
-					: currentFinance.mandiriKeberangkatanStatus
-			)
-				checked++;
-			if (currentFinance.toeicStatus) checked++;
-			if (currentFinance.pasporStatus) checked++;
-		}
-		const fallbackStatus =
-			checked === 6 ? "AMAN" : checked > 0 ? "PROSES" : "BUTUH_PERHATIAN";
+		const syarat = computeFinanceAccRequirements(currentFinance);
+		const fallbackStatus = syarat.ok
+			? "AMAN"
+			: syarat.done > 0
+				? "PROSES"
+				: "BUTUH_PERHATIAN";
 
 		await db
 			.update(financeData)
@@ -794,567 +722,6 @@ export const financeRoutes = new Elysia()
 		});
 		return { success: true };
 	})
-	.get("/:id/finance/semesters", async ({ params }) => {
-		const id = Number(params.id);
-
-		let semesters = await db.query.financeSemesters.findMany({
-			where: eq(financeSemesters.studentId, id),
-			orderBy: (financeSemesters, { asc }) => [
-				asc(financeSemesters.semesterNumber),
-			],
-			with: {
-				installments: {
-					orderBy: (installments, { asc }) => [
-						asc(installments.installmentNumber),
-					],
-				},
-			},
-		});
-
-		// Auto-seed if empty (hanya Semester 1 untuk pengaturan awal)
-		if (semesters.length === 0) {
-			const seedData = [
-				{
-					studentId: id,
-					semesterNumber: 1,
-					totalBilled: 0,
-				},
-			];
-			await db.insert(financeSemesters).values(seedData);
-
-			semesters = await db.query.financeSemesters.findMany({
-				where: eq(financeSemesters.studentId, id),
-				orderBy: (financeSemesters, { asc }) => [
-					asc(financeSemesters.semesterNumber),
-				],
-				with: {
-					installments: {
-						orderBy: (installments, { asc }) => [
-							asc(installments.installmentNumber),
-						],
-					},
-				},
-			});
-		}
-
-		return { success: true, data: semesters };
-	})
-	.patch(
-		"/:id/finance/semesters/:semesterId",
-		async (context) => {
-			const { params, body, set } = context;
-			const user = (context as any).user;
-			if (!hasRole(user, "finance")) {
-				set.status = 403;
-				return { success: false, message: "Forbidden" };
-			}
-
-			const semesterId = Number(params.semesterId);
-			const updates = body as Record<string, any>;
-
-			const current = await db.query.financeSemesters.findFirst({
-				where: eq(financeSemesters.id, semesterId),
-				with: { installments: true },
-			});
-
-			if (!current) {
-				set.status = 404;
-				return { success: false, message: "Semester not found" };
-			}
-
-			let newStatus = current.status;
-			const isTalangan =
-				updates.isTalangan !== undefined
-					? updates.isTalangan
-					: current.isTalangan;
-			const totalBilled =
-				updates.totalBilled !== undefined
-					? Number(updates.totalBilled)
-					: current.totalBilled;
-
-			if (isTalangan) {
-				newStatus = "LUNAS";
-			} else {
-				const totalPaid = current.installments.reduce(
-					(sum, inst) => sum + inst.nominalPaid,
-					0,
-				);
-				if (totalPaid === 0) newStatus = "BELUM_BAYAR";
-				else if (totalPaid >= (totalBilled || 0)) newStatus = "LUNAS";
-				else newStatus = "SEBAGIAN";
-			}
-
-			await db
-				.update(financeSemesters)
-				.set({
-					...updates,
-					status: newStatus,
-					updatedAt: new Date(),
-				})
-				.where(eq(financeSemesters.id, semesterId));
-
-			const studentId = Number(params.id);
-
-			if (current.semesterNumber === 1) {
-				const isLunas = newStatus === "LUNAS";
-				await db
-					.update(financeData)
-					.set({
-						mandiriSemesterStatus: isLunas,
-						mandiriSemesterPaidDate: isLunas ? new Date() : null,
-						updatedAt: new Date(),
-					})
-					.where(eq(financeData.studentId, studentId));
-			}
-
-			await invalidateFinanceCaches(studentId);
-
-			return { success: true };
-		},
-		{
-			body: t.Object({
-				totalBilled: t.Optional(t.Number()),
-				isTalangan: t.Optional(t.Boolean()),
-				notes: t.Optional(t.String()),
-			}),
-		},
-	)
-	.post(
-		"/:id/finance/semesters/bulk-payment",
-		async (context) => {
-			const { params, body, set } = context;
-			const user = (context as any).user;
-			if (!hasRole(user, "finance")) {
-				set.status = 403;
-				return { success: false, message: "Forbidden" };
-			}
-
-			const studentId = Number(params.id);
-			const b = body as any;
-			let remainingAmount = Number(b.nominalPaid);
-			if (remainingAmount <= 0) {
-				set.status = 400;
-				return { success: false, message: "Nominal tidak valid" };
-			}
-
-			// Fetch all semesters
-			const semesters = await db.query.financeSemesters.findMany({
-				where: eq(financeSemesters.studentId, studentId),
-				orderBy: (financeSemesters, { asc }) => [
-					asc(financeSemesters.semesterNumber),
-				],
-				with: { installments: true },
-			});
-
-			for (const sem of semesters) {
-				if (remainingAmount <= 0) break;
-
-				const totalPaid = sem.installments.reduce(
-					(sum, inst) => sum + inst.nominalPaid,
-					0,
-				);
-				const unpaidBalance = (sem.totalBilled || 0) - totalPaid;
-
-				if (unpaidBalance > 0) {
-					const amountToApply = Math.min(unpaidBalance, remainingAmount);
-
-					const installmentNumber = sem.installments.length + 1;
-
-					await db.insert(financeSemesterInstallments).values({
-						semesterId: sem.id,
-						installmentNumber,
-						nominalPaid: amountToApply,
-						paymentDate: b.paymentDate ? new Date(b.paymentDate) : new Date(),
-						buktiBayarUrl: b.buktiBayarUrl,
-						notes: b.notes || "Pembayaran Multi-Semester",
-						isTalangan: b.isTalangan ?? false,
-					});
-
-					remainingAmount -= amountToApply;
-
-					// Recalculate status
-					const newTotalPaid = totalPaid + amountToApply;
-					let newStatus = sem.status;
-					if (newTotalPaid === 0) newStatus = "BELUM_BAYAR";
-					else if (newTotalPaid >= (sem.totalBilled || 0)) newStatus = "LUNAS";
-					else newStatus = "SEBAGIAN";
-
-					await db
-						.update(financeSemesters)
-						.set({
-							status: newStatus,
-							isTalangan: false, // Cancel talangan because it's paid
-							updatedAt: new Date(),
-						})
-						.where(eq(financeSemesters.id, sem.id));
-				}
-			}
-
-			await invalidateFinanceCaches(studentId);
-
-			return { success: true, remainingAmount };
-		},
-		{
-			body: t.Object({
-				nominalPaid: t.Number(),
-				paymentDate: t.Optional(t.Nullable(t.String())),
-				buktiBayarUrl: t.Optional(t.Nullable(t.String())),
-				notes: t.Optional(t.Nullable(t.String())),
-				isTalangan: t.Optional(t.Boolean()),
-			}),
-		},
-	)
-	.post(
-		"/:id/finance/semesters/:semesterId/installments",
-		async (context) => {
-			const { params, body, set } = context;
-			const user = (context as any).user;
-			if (!hasRole(user, "finance")) {
-				set.status = 403;
-				return { success: false, message: "Forbidden" };
-			}
-
-			const semesterId = Number(params.semesterId);
-			const b = body as any;
-
-			const current = await db.query.financeSemesters.findFirst({
-				where: eq(financeSemesters.id, semesterId),
-				with: { installments: true },
-			});
-
-			if (!current) {
-				set.status = 404;
-				return { success: false, message: "Semester not found" };
-			}
-
-			const installmentNumber = current.installments.length + 1;
-			const safeNominalScheduled = Math.min(
-				999999999,
-				Math.max(
-					0,
-					Number(
-						b.nominalScheduled !== undefined
-							? b.nominalScheduled
-							: b.nominalPaid,
-					) || 0,
-				),
-			);
-			const safeNominalPaid = Math.min(
-				999999999,
-				Math.max(0, Number(b.nominalPaid) || 0),
-			);
-			const instStatus =
-				b.status || (safeNominalPaid > 0 ? "LUNAS" : "BELUM_BAYAR");
-			const dueDate = b.dueDate ? new Date(b.dueDate) : null;
-			const paymentDate = b.paymentDate
-				? new Date(b.paymentDate)
-				: instStatus === "LUNAS" && safeNominalPaid > 0
-					? new Date()
-					: null;
-
-			const [inserted] = await db
-				.insert(financeSemesterInstallments)
-				.values({
-					semesterId,
-					installmentNumber,
-					nominalScheduled: safeNominalScheduled,
-					dueDate,
-					status: instStatus,
-					nominalPaid: safeNominalPaid,
-					paymentDate,
-					buktiBayarUrl: b.buktiBayarUrl || null,
-					notes: b.notes || null,
-					isTalangan: b.isTalangan ?? false,
-					installmentMonth: b.installmentMonth,
-					periodNotes: b.periodNotes,
-				})
-				.returning();
-
-			// Recalculate status
-			const newTotalPaid =
-				current.installments.reduce(
-					(sum, inst) => sum + (inst.nominalPaid || 0),
-					0,
-				) + safeNominalPaid;
-			let newStatus = current.status;
-
-			if (newTotalPaid === 0) newStatus = "BELUM_BAYAR";
-			else if (
-				newTotalPaid >= (current.totalBilled || 0) &&
-				(current.totalBilled || 0) > 0
-			)
-				newStatus = "LUNAS";
-			else newStatus = "SEBAGIAN";
-
-			await db
-				.update(financeSemesters)
-				.set({
-					status: newStatus,
-					updatedAt: new Date(),
-				})
-				.where(eq(financeSemesters.id, semesterId));
-
-			const studentId = Number(params.id);
-
-			if (current.semesterNumber === 1) {
-				const isLunas = newStatus === "LUNAS";
-				await db
-					.update(financeData)
-					.set({
-						mandiriSemesterStatus: isLunas,
-						mandiriSemesterPaidDate: isLunas ? new Date() : null,
-						updatedAt: new Date(),
-					})
-					.where(eq(financeData.studentId, studentId));
-			}
-
-			await invalidateFinanceCaches(studentId);
-
-			return { success: true, data: inserted, installmentNumber };
-		},
-		{
-			body: t.Object({
-				nominalScheduled: t.Optional(t.Number()),
-				dueDate: t.Optional(t.Nullable(t.String())),
-				status: t.Optional(t.String()),
-				nominalPaid: t.Optional(t.Number()),
-				paymentDate: t.Optional(t.Nullable(t.String())),
-				buktiBayarUrl: t.Optional(t.Nullable(t.String())),
-				notes: t.Optional(t.Nullable(t.String())),
-				isTalangan: t.Optional(t.Boolean()),
-				installmentMonth: t.Optional(t.Nullable(t.String())),
-				periodNotes: t.Optional(t.Nullable(t.String())),
-			}),
-		},
-	)
-	.patch(
-		"/:id/finance/semesters/:semesterId/installments/:installmentId",
-		async (context) => {
-			const { params, body, set } = context;
-			const user = (context as any).user;
-			if (!hasRole(user, "finance")) {
-				set.status = 403;
-				return { success: false, message: "Forbidden" };
-			}
-
-			const semesterId = Number(params.semesterId);
-			const installmentId = Number(params.installmentId);
-			const studentId = Number(params.id);
-			const updates = body as any;
-
-			const currentSemester = await db.query.financeSemesters.findFirst({
-				where: eq(financeSemesters.id, semesterId),
-				with: { installments: true },
-			});
-
-			if (!currentSemester) {
-				set.status = 404;
-				return { success: false, message: "Semester not found" };
-			}
-
-			const inst = await db.query.financeSemesterInstallments.findFirst({
-				where: and(
-					eq(financeSemesterInstallments.id, installmentId),
-					eq(financeSemesterInstallments.semesterId, semesterId),
-				),
-			});
-
-			if (!inst) {
-				set.status = 404;
-				return { success: false, message: "Installment not found" };
-			}
-
-			const newNominalPaid =
-				updates.nominalPaid !== undefined
-					? Math.min(999999999, Math.max(0, Number(updates.nominalPaid) || 0))
-					: inst.nominalPaid;
-			const newStatus =
-				updates.status !== undefined
-					? updates.status
-					: updates.nominalPaid !== undefined
-						? newNominalPaid > 0
-							? "LUNAS"
-							: "BELUM_BAYAR"
-						: inst.status;
-
-			const newNominalScheduled =
-				updates.nominalScheduled !== undefined
-					? Math.min(
-							999999999,
-							Math.max(0, Number(updates.nominalScheduled) || 0),
-						)
-					: inst.nominalScheduled;
-
-			await db
-				.update(financeSemesterInstallments)
-				.set({
-					nominalScheduled:
-						updates.nominalScheduled !== undefined
-							? Math.min(
-									999999999,
-									Math.max(0, Number(updates.nominalScheduled) || 0),
-								)
-							: inst.nominalScheduled,
-					dueDate:
-						updates.dueDate !== undefined
-							? updates.dueDate
-								? new Date(updates.dueDate)
-								: null
-							: inst.dueDate,
-					status: newStatus,
-					nominalPaid: newNominalPaid,
-					paymentDate:
-						updates.paymentDate !== undefined
-							? updates.paymentDate
-								? new Date(updates.paymentDate)
-								: null
-							: inst.paymentDate,
-					buktiBayarUrl:
-						updates.buktiBayarUrl !== undefined
-							? updates.buktiBayarUrl
-							: inst.buktiBayarUrl,
-					notes: updates.notes !== undefined ? updates.notes : inst.notes,
-					isTalangan: updates.isTalangan ?? inst.isTalangan,
-					installmentMonth:
-						updates.installmentMonth !== undefined
-							? updates.installmentMonth
-							: inst.installmentMonth,
-					periodNotes:
-						updates.periodNotes !== undefined
-							? updates.periodNotes
-							: inst.periodNotes,
-				})
-				.where(eq(financeSemesterInstallments.id, installmentId));
-
-			// Recalculate status
-			const refreshedSemester = await db.query.financeSemesters.findFirst({
-				where: eq(financeSemesters.id, semesterId),
-				with: { installments: true },
-			});
-
-			if (refreshedSemester) {
-				const totalPaid = refreshedSemester.installments.reduce(
-					(sum, inst) => sum + inst.nominalPaid,
-					0,
-				);
-				let newStatus = refreshedSemester.status;
-				if (totalPaid === 0) newStatus = "BELUM_BAYAR";
-				else if (totalPaid >= (refreshedSemester.totalBilled || 0))
-					newStatus = "LUNAS";
-				else newStatus = "SEBAGIAN";
-
-				await db
-					.update(financeSemesters)
-					.set({
-						status: newStatus,
-						updatedAt: new Date(),
-					})
-					.where(eq(financeSemesters.id, semesterId));
-
-				if (refreshedSemester.semesterNumber === 1) {
-					const isLunas = newStatus === "LUNAS";
-					await db
-						.update(financeData)
-						.set({
-							mandiriSemesterStatus: isLunas,
-							mandiriSemesterPaidDate: isLunas ? new Date() : null,
-							updatedAt: new Date(),
-						})
-						.where(eq(financeData.studentId, studentId));
-				}
-			}
-
-			await invalidateFinanceCaches(studentId);
-
-			return { success: true };
-		},
-		{
-			body: t.Object({
-				nominalScheduled: t.Optional(t.Number()),
-				dueDate: t.Optional(t.Nullable(t.String())),
-				status: t.Optional(t.String()),
-				nominalPaid: t.Optional(t.Number()),
-				paymentDate: t.Optional(t.Nullable(t.String())),
-				buktiBayarUrl: t.Optional(t.Nullable(t.String())),
-				notes: t.Optional(t.Nullable(t.String())),
-				isTalangan: t.Optional(t.Boolean()),
-				installmentMonth: t.Optional(t.Nullable(t.String())),
-				periodNotes: t.Optional(t.Nullable(t.String())),
-			}),
-		},
-	)
-	.delete(
-		"/:id/finance/semesters/:semesterId/installments/:installmentId",
-		async (context) => {
-			const { params, set } = context;
-			const user = (context as any).user;
-			if (!hasRole(user, "finance")) {
-				set.status = 403;
-				return { success: false, message: "Forbidden" };
-			}
-
-			const semesterId = Number(params.semesterId);
-			const installmentId = Number(params.installmentId);
-			const studentId = Number(params.id);
-
-			const inst = await db.query.financeSemesterInstallments.findFirst({
-				where: and(
-					eq(financeSemesterInstallments.id, installmentId),
-					eq(financeSemesterInstallments.semesterId, semesterId),
-				),
-			});
-
-			if (!inst) {
-				set.status = 404;
-				return { success: false, message: "Installment not found" };
-			}
-
-			await db
-				.delete(financeSemesterInstallments)
-				.where(eq(financeSemesterInstallments.id, installmentId));
-
-			// Recalculate status
-			const current = await db.query.financeSemesters.findFirst({
-				where: eq(financeSemesters.id, semesterId),
-				with: { installments: true },
-			});
-
-			if (current && !current.isTalangan) {
-				const totalPaid = current.installments.reduce(
-					(sum, inst) => sum + inst.nominalPaid,
-					0,
-				);
-				let newStatus = current.status;
-				if (totalPaid === 0) newStatus = "BELUM_BAYAR";
-				else if (totalPaid >= (current.totalBilled || 0)) newStatus = "LUNAS";
-				else newStatus = "SEBAGIAN";
-
-				await db
-					.update(financeSemesters)
-					.set({
-						status: newStatus,
-						updatedAt: new Date(),
-					})
-					.where(eq(financeSemesters.id, semesterId));
-
-				if (current.semesterNumber === 1) {
-					const isLunas = newStatus === "LUNAS";
-					await db
-						.update(financeData)
-						.set({
-							mandiriSemesterStatus: isLunas,
-							mandiriSemesterPaidDate: isLunas ? new Date() : null,
-							updatedAt: new Date(),
-						})
-						.where(eq(financeData.studentId, studentId));
-				}
-			}
-
-			await invalidateFinanceCaches(studentId);
-
-			return { success: true };
-		},
-	)
 	.get("/:id/finance/talangan-installments", async ({ params }) => {
 		const id = Number(params.id);
 		const installments = await db.query.financeTalanganInstallments.findMany({
@@ -1391,18 +758,20 @@ export const financeRoutes = new Elysia()
 				Math.max(0, Number(b.nominalPaid) || 0),
 			);
 
-			const [inserted] = await db
-				.insert(financeTalanganInstallments)
-				.values({
-					studentId,
-					stage: b.stage,
-					installmentNumber,
-					nominalPaid: safeTalanganNominal,
-					paymentDate: b.paymentDate ? new Date(b.paymentDate) : new Date(),
-					buktiBayarUrl: b.buktiBayarUrl,
-					notes: b.notes,
-				})
-				.returning();
+			const [inserted] = await ubahPembayaranTalangan(studentId, () =>
+				db
+					.insert(financeTalanganInstallments)
+					.values({
+						studentId,
+						stage: b.stage,
+						installmentNumber,
+						nominalPaid: safeTalanganNominal,
+						paymentDate: b.paymentDate ? new Date(b.paymentDate) : new Date(),
+						buktiBayarUrl: b.buktiBayarUrl,
+						notes: b.notes,
+					})
+					.returning(),
+			);
 
 			await invalidateFinanceCaches(studentId);
 
@@ -1442,12 +811,13 @@ export const financeRoutes = new Elysia()
 				updateData.buktiBayarUrl = b.buktiBayarUrl;
 			if (b.notes !== undefined) updateData.notes = b.notes;
 
-			await db
-				.update(financeTalanganInstallments)
-				.set(updateData)
-				.where(eq(financeTalanganInstallments.id, installmentId));
-
 			const studentId = Number(params.id);
+			await ubahPembayaranTalangan(studentId, () =>
+				db
+					.update(financeTalanganInstallments)
+					.set(updateData)
+					.where(eq(financeTalanganInstallments.id, installmentId)),
+			);
 			await invalidateFinanceCaches(studentId);
 
 			return { success: true };
@@ -1472,184 +842,14 @@ export const financeRoutes = new Elysia()
 			}
 			const installmentId = Number(params.installmentId);
 
-			await db
-				.delete(financeTalanganInstallments)
-				.where(eq(financeTalanganInstallments.id, installmentId));
-
 			const studentId = Number(params.id);
+			await ubahPembayaranTalangan(studentId, () =>
+				db
+					.delete(financeTalanganInstallments)
+					.where(eq(financeTalanganInstallments.id, installmentId)),
+			);
 			await invalidateFinanceCaches(studentId);
 
 			return { success: true };
-		},
-	)
-	.patch(
-		"/:id/finance/agency-payments",
-		async (context) => {
-			const { params, body, set } = context;
-			const user = (context as { user?: AuthUser }).user ?? null;
-
-			if (!user) {
-				set.status = 401;
-				return { success: false, message: "Unauthorized" };
-			}
-			if (!hasRole(user, "finance", "superadmin")) {
-				set.status = 403;
-				return { success: false, message: "Forbidden" };
-			}
-
-			const studentId = Number(params.id);
-			if (!Number.isInteger(studentId) || studentId <= 0) {
-				set.status = 400;
-				return { success: false, message: "ID mahasiswa tidak valid" };
-			}
-
-			const updates: Partial<typeof internshipData.$inferInsert> = {
-				updatedAt: new Date(),
-			};
-
-			if (body.agenDpPaid !== undefined) {
-				updates.agenDpPaid = body.agenDpPaid;
-			}
-			if (body.agenDpDate !== undefined) {
-				if (body.agenDpDate === null || body.agenDpDate === "") {
-					updates.agenDpDate = null;
-				} else {
-					const parsed = new Date(body.agenDpDate);
-					if (Number.isNaN(parsed.getTime())) {
-						set.status = 400;
-						return {
-							success: false,
-							message: "Tanggal DP agensi tidak valid",
-						};
-					}
-					updates.agenDpDate = parsed;
-				}
-			}
-			if (body.agenDpNominal !== undefined) {
-				updates.agenDpNominal = body.agenDpNominal;
-			}
-
-			if (body.agenPelunasanPaid !== undefined) {
-				updates.agenPelunasanPaid = body.agenPelunasanPaid;
-			}
-			if (body.agenPelunasanDate !== undefined) {
-				if (body.agenPelunasanDate === null || body.agenPelunasanDate === "") {
-					updates.agenPelunasanDate = null;
-				} else {
-					const parsed = new Date(body.agenPelunasanDate);
-					if (Number.isNaN(parsed.getTime())) {
-						set.status = 400;
-						return {
-							success: false,
-							message: "Tanggal pelunasan agensi tidak valid",
-						};
-					}
-					updates.agenPelunasanDate = parsed;
-				}
-			}
-			if (body.agenPelunasanNominal !== undefined) {
-				updates.agenPelunasanNominal = body.agenPelunasanNominal;
-			}
-
-			const existing = await db.query.internshipData.findFirst({
-				where: eq(internshipData.studentId, studentId),
-			});
-
-			// Finance sendiri yang mencatat, jadi catatan itu sekaligus verifikasinya:
-			// termin lunas bernominal ditandai terverifikasi oleh Finance yang menyimpan.
-			// Termin yang isiannya tidak berubah mempertahankan verifikasi sebelumnya.
-			const now = new Date();
-			const before: Record<string, unknown> = existing ?? {};
-			const merged: Record<string, unknown> = { ...before, ...updates };
-			const sameValue = (a: unknown, b: unknown) =>
-				(a instanceof Date ? a.getTime() : (a ?? null)) ===
-				(b instanceof Date ? b.getTime() : (b ?? null));
-			for (const term of Object.values(AGENCY_TERMS)) {
-				const isSettled =
-					Boolean(merged[term.paid]) && Number(merged[term.nominal]) > 0;
-				const unchanged = [term.paid, term.date, term.nominal].every((key) =>
-					sameValue(before[key], merged[key]),
-				);
-				if (isSettled && unchanged && before[term.verifiedAt]) continue;
-				Object.assign(updates, {
-					[term.verifiedAt]: isSettled ? now : null,
-					[term.verifiedBy]: isSettled ? user.id : null,
-				});
-			}
-
-			let saved: typeof internshipData.$inferSelect | undefined;
-			if (!existing) {
-				[saved] = await db
-					.insert(internshipData)
-					.values({
-						studentId,
-						...updates,
-					})
-					.returning();
-			} else {
-				[saved] = await db
-					.update(internshipData)
-					.set(updates)
-					.where(eq(internshipData.studentId, studentId))
-					.returning();
-			}
-
-			// Jejak audit pembayaran ke agensi (dulu tercatat saat tombol verifikasi K4)
-			const watched = Object.values(AGENCY_TERMS).flatMap((term) => [
-				term.paid,
-				term.date,
-				term.nominal,
-				term.verifiedAt,
-				term.verifiedBy,
-			]);
-			const diff = computeObjectDiff(
-				(existing ?? {}) as Record<string, unknown>,
-				(saved ?? {}) as Record<string, unknown>,
-				watched,
-			);
-			if (diff.changed) {
-				await recordAuditEvent({
-					user,
-					studentId,
-					category: "student",
-					panel: "finance",
-					action: "AGENCY_PAYMENT_RECORDED",
-					entity: "internship_data",
-					entityId: studentId,
-					targetLabel: "Pembayaran kampus ke agensi mitra",
-					beforeData: diff.beforeData,
-					afterData: diff.afterData,
-					summary: `Finance mencatat pembayaran agensi (${diff.changedKeys.join(", ")})`,
-					request: context.request,
-				});
-			}
-
-			await invalidateFinanceCaches(studentId);
-
-			return {
-				success: true,
-				data: {
-					agenDpPaid: Boolean(saved?.agenDpPaid),
-					agenDpDate: saved?.agenDpDate ?? null,
-					agenDpNominal: saved?.agenDpNominal ?? null,
-					agenPelunasanPaid: Boolean(saved?.agenPelunasanPaid),
-					agenPelunasanDate: saved?.agenPelunasanDate ?? null,
-					agenPelunasanNominal: saved?.agenPelunasanNominal ?? null,
-				},
-			};
-		},
-		{
-			body: t.Object({
-				agenDpPaid: t.Optional(t.Boolean()),
-				agenDpDate: t.Optional(t.Union([t.String(), t.Null()])),
-				agenDpNominal: t.Optional(
-					t.Union([t.Integer({ minimum: 0 }), t.Null()]),
-				),
-				agenPelunasanPaid: t.Optional(t.Boolean()),
-				agenPelunasanDate: t.Optional(t.Union([t.String(), t.Null()])),
-				agenPelunasanNominal: t.Optional(
-					t.Union([t.Integer({ minimum: 0 }), t.Null()]),
-				),
-			}),
 		},
 	);

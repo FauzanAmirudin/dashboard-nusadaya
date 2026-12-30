@@ -12,8 +12,14 @@ import {
 	students,
 } from "../db/schema";
 import { CACHE_TTL_DASHBOARD, cacheFetch } from "../lib/cache";
+import { STAFF_ROLES } from "../lib/permissions";
+import { requireRole } from "../middleware/rbac";
 
-export const dashboardRoutes = new Elysia({ prefix: "/dashboard" }).get(
+const staffOnly = new Elysia({ prefix: "/dashboard" }).use(
+	requireRole(STAFF_ROLES),
+);
+
+export const dashboardRoutes = staffOnly.get(
 	"/summary",
 	async ({ query }) => {
 		const rawCohort =

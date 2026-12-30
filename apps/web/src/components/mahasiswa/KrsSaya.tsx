@@ -3,7 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { KopSurat } from "@/components/common/KopSurat";
+import { KrsDocument } from "@/components/common/KrsDocument";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -238,6 +238,7 @@ export function KrsSaya() {
 	return (
 		<section aria-labelledby="krs-heading">
 			<style>{`
+				@page { size: A4 portrait; margin: 10mm; }
 				@media print {
 					body.printing-krs * { visibility: hidden !important; }
 					body.printing-krs .krs-print-area,
@@ -532,87 +533,16 @@ export function KrsSaya() {
 			</Dialog>
 
 			{/* Lembar KRS resmi — hanya tampil saat dicetak (AKD-095) */}
-			<div className="font-dokumen krs-print-area hidden bg-white p-8 text-black">
-				<KopSurat />
-				<h3 className="text-center text-base font-bold uppercase underline">
-					Kartu Rencana Studi
-				</h3>
-				<div className="my-3 grid grid-cols-2 gap-x-6 text-xs">
-					<p>Nama: {view.student.name}</p>
-					<p>Periode: {view.term?.name}</p>
-					<p>NIM: {view.student.nim || "-"}</p>
-					<p>Semester: {view.student.semester}</p>
-					<p>
-						Program: {view.student.program}
-						{view.student.subProgram ? ` · ${view.student.subProgram}` : ""}
-					</p>
-					<p>
-						Angkatan / Rombel: {view.student.cohort} / {view.student.rombel}
-					</p>
-				</div>
-				<table className="table-zebra w-full border-collapse text-xs">
-					<thead>
-						<tr>
-							<th className="border border-black px-2 py-1">No</th>
-							<th className="border border-black px-2 py-1">Kode</th>
-							<th className="border border-black px-2 py-1 text-left">
-								Mata Kuliah
-							</th>
-							<th className="border border-black px-2 py-1">SKS</th>
-							<th className="border border-black px-2 py-1 text-left">Dosen</th>
-						</tr>
-					</thead>
-					<tbody>
-						{view.items.map((i, idx) => (
-							<tr key={i.id}>
-								<td className="border border-black px-2 py-1 text-center">
-									{idx + 1}
-								</td>
-								<td className="border border-black px-2 py-1">{i.code}</td>
-								<td className="border border-black px-2 py-1">
-									{i.name}
-									{i.isRepeat ? " (Mengulang)" : ""}
-								</td>
-								<td className="border border-black px-2 py-1 text-center">
-									{i.sks}
-								</td>
-								<td className="border border-black px-2 py-1">{i.dosen}</td>
-							</tr>
-						))}
-						<tr>
-							<td
-								colSpan={3}
-								className="border border-black px-2 py-1 text-right font-bold"
-							>
-								Total SKS
-							</td>
-							<td className="border border-black px-2 py-1 text-center font-bold">
-								{view.totalSks}
-							</td>
-							<td className="border border-black" />
-						</tr>
-					</tbody>
-				</table>
-				<div className="mt-10 grid grid-cols-3 gap-4 text-center text-xs">
-					<div>
-						<p>Mahasiswa,</p>
-						<div className="h-16" />
-						<p className="font-bold underline">{view.student.name}</p>
-						<p>NIM {view.student.nim || "-"}</p>
-					</div>
-					<div>
-						<p>Pembimbing Akademik,</p>
-						<div className="h-16" />
-						<p className="font-bold underline">
-							{view.student.paName || "........................"}
-						</p>
-					</div>
-					<div>
-						<p>Kepala Bagian Akademik,</p>
-						<div className="h-16" />
-						<p className="font-bold underline">........................</p>
-					</div>
-				</div>
+			<div className="krs-print-area hidden bg-white">
+				<KrsDocument
+					name={view.student.name}
+					nim={view.student.nim}
+					program={view.student.program}
+					semester={view.student.semester}
+					termName={view.term?.name}
+					courses={view.items}
+					totalSks={view.totalSks}
+				/>
 			</div>
 		</section>
 	);

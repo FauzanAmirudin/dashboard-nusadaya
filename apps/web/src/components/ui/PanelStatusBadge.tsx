@@ -19,6 +19,8 @@ export interface PanelStatusBadgeProps {
 	size?: "sm" | "md" | "lg";
 	showIcon?: boolean;
 	useShortLabel?: boolean;
+	/** Teks pengganti label bawaan. */
+	label?: string;
 	className?: string;
 }
 
@@ -30,6 +32,7 @@ export function PanelStatusBadge({
 	size = "md",
 	showIcon = true,
 	useShortLabel = false,
+	label: customLabel,
 	className,
 }: PanelStatusBadgeProps) {
 	let normalized: PanelStatusType;
@@ -57,7 +60,8 @@ export function PanelStatusBadge({
 	};
 
 	const Ikon = KATEGORI_IKON[statusKategori("kesiapan", normalized)];
-	const label = useShortLabel ? config.shortLabel : config.label;
+	const label =
+		customLabel ?? (useShortLabel ? config.shortLabel : config.label);
 
 	return (
 		<Badge

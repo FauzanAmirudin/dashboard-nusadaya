@@ -76,6 +76,38 @@ export function calculateOverallStatus(
 	return "AMAN";
 }
 
+const NAMA_DIVISI: Record<string, string> = {
+	finance: "Keuangan",
+	magang: "Magang",
+};
+
+/** Ringkasan 5 divisi: butir "Dosen per MK" dihitung di Akademik, ACC mengikuti Akademik. */
+export function ringkasDivisi<
+	T extends {
+		id: string;
+		name: string;
+		completed: number;
+		total: number;
+		isAcc?: boolean;
+	},
+>(panels: T[]) {
+	const dosen = panels.find((p) => p.id === "dosen");
+	return panels
+		.filter((p) => p.id !== "dosen")
+		.map((p) => {
+			const tambah = p.id === "akademik" ? dosen : undefined;
+			const completed = p.completed + (tambah?.completed ?? 0);
+			const total = p.total + (tambah?.total ?? 0);
+			return {
+				...p,
+				name: NAMA_DIVISI[p.id] ?? p.name,
+				completed,
+				total,
+				status: calculateProgressStatus(completed, total, p.isAcc),
+			};
+		});
+}
+
 const fromKategori = (status: PanelStatusType) => {
 	const k = KATEGORI[statusKategori("kesiapan", status)];
 	return {

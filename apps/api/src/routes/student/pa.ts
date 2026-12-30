@@ -41,6 +41,7 @@ import { recordGraduationStatusAudit } from "../../lib/audit.service";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
 import { computePaVocabComplete, withCrmRow } from "../../lib/crm-store";
 import { hasRole } from "../../lib/permissions";
+import { syncStudentDerived } from "../../lib/student-sync";
 import { requireRole } from "../../middleware/rbac";
 
 /**
@@ -92,7 +93,7 @@ export const paRoutes = new Elysia()
 			db.query.paData.findFirst({
 				where: eq(paData.studentId, id),
 				with: {
-					accBy: true,
+					accBy: { columns: { id: true, fullName: true } },
 				},
 			}),
 			db.query.vocabLogs.findMany({
@@ -149,7 +150,7 @@ export const paRoutes = new Elysia()
 			await db.insert(paData).values({ studentId: id });
 			resolvedPa = await db.query.paData.findFirst({
 				where: eq(paData.studentId, id),
-				with: { accBy: true },
+				with: { accBy: { columns: { id: true, fullName: true } } },
 			});
 		}
 

@@ -2,6 +2,8 @@
  * Pure helper and calculation functions for Backend Route Logic (Tahap 4)
  */
 
+import { getFinancePaidFlags } from "./finance-acc-requirements";
+
 // ==========================================
 // 1. ATTENDANCE LOGIC (Tasks 4.7 & 4.8)
 // ==========================================
@@ -68,22 +70,13 @@ export function calculateFinanceBillStatus(finState: any): {
 		};
 	}
 
-	const isTalangan = finState.metodePembayaran === "dana_talangan";
-	const isSemesterLunas = isTalangan
-		? Boolean(finState.t1SemesterStatus || finState.mandiriSemesterStatus)
-		: Boolean(finState.mandiriSemesterStatus);
-
+	const paid = getFinancePaidFlags(finState);
+	const isSemesterLunas = paid.semester;
 	const isRegistrasiLunas = Boolean(
 		finState.registrasiStatus || finState.registrationPaid,
 	);
-
-	const isInterviewLunas = isTalangan
-		? Boolean(finState.t1InterviewStatus)
-		: Boolean(finState.mandiriInterviewStatus);
-
-	const isKeberangkatanLunas = isTalangan
-		? Boolean(finState.t2KeberangkatanStatus)
-		: Boolean(finState.mandiriKeberangkatanStatus);
+	const isInterviewLunas = paid.interview;
+	const isKeberangkatanLunas = paid.keberangkatan;
 
 	const isToeicLunas = Boolean(finState.toeicStatus);
 	const isPasporLunas = Boolean(finState.pasporStatus);

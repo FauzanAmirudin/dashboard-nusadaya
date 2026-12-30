@@ -147,13 +147,14 @@ describe("Tahap 3: audit perubahan data CRM", () => {
 	it("PATCH CRM mencatat nilai sebelum dan sesudah", async () => {
 		const res = await call("PATCH", `/students/${sid}/crm`, {
 			as: "crm",
-			body: { isMonitoringParent: true },
+			// Monitoring kini otomatis dari catatan; pakai kolom form lain
+			body: { isVocabComplete: true },
 		});
 		expect(res.status).toBe(200);
 		const audits = await auditsFor(sid, "CRM_DATA_UPDATED");
 		const last = audits.at(-1)!;
-		expect(last.beforeData).toMatchObject({ isMonitoringParent: false });
-		expect(last.afterData).toMatchObject({ isMonitoringParent: true });
+		expect(last.beforeData).toMatchObject({ isVocabComplete: false });
+		expect(last.afterData).toMatchObject({ isVocabComplete: true });
 		// Kolom status/ACC punya audit sendiri, tidak ikut di sini
 		expect(Object.keys(last.afterData as object)).not.toContain("updatedAt");
 	});

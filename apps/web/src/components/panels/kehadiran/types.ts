@@ -18,6 +18,12 @@ export interface AllServiceStudentItem {
 		presentCount: number;
 		rate: number;
 	};
+	barisPagi: {
+		totalSessions: number;
+		tepatWaktuCount: number;
+		terlambatCount: number;
+		rate: number;
+	};
 	allServiceScore: number;
 	allServiceStatus: "DISIPLIN" | "PERLU_PEMBINAAN" | "KRITIS";
 }

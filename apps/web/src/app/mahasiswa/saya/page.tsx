@@ -28,11 +28,10 @@ const rowClass =
 	"flex min-h-11 items-center gap-4 px-4 py-4 hover:bg-[#e8ebfa] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0517B0]/30";
 
 function finalLabel(fd: FinalDecision | undefined) {
-	if (fd?.isApprovedByDirector) return "SK Direktur terbit, siap berangkat";
+	if (fd?.isApprovedByDirector) return "Disetujui Direktur, siap berangkat";
 	if (fd?.evaluatorDecision === "layak_berangkat")
-		return "Layak berangkat, menunggu SK Direktur";
-	if (fd?.evaluatorDecision)
-		return String(fd.evaluatorDecision).replace(/_/g, " ");
+		return "Layak berangkat, menunggu persetujuan Direktur";
+	if (fd?.evaluatorDecision === "remedial") return "Belum Layak";
 	return "Menunggu semua divisi selesai";
 }
 

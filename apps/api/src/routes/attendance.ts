@@ -403,7 +403,7 @@ export const attendanceRoutes = new Elysia({ prefix: "/attendance" })
 	.use(attendanceStudentRoutes)
 	.use(attendancePiketRoutes)
 	// =========================================================================
-	// MONITORING ALL-SERVICE CONSOLIDATED (PERKULIAHAN + PIKET)
+	// MONITORING ALL-SERVICE CONSOLIDATED (PERKULIAHAN + PIKET + BARIS PAGI)
 	// =========================================================================
 	.get("/all-service/summary", async ({ query }) => {
 		const { cohort, rombel, search } = query;
@@ -454,7 +454,14 @@ export const attendanceRoutes = new Elysia({ prefix: "/attendance" })
 			const piketRate =
 				piketTotal > 0 ? Math.round((piketHadir / piketTotal) * 100) : 0;
 
-			// Weighted All-Service Index: Kuliah (bobot 50) + Piket (bobot 25)
+			// Baris Pagi metrics (Threshold 06.22)
+			const barisTotal = acad?.attendanceBarisTotal || 0;
+			const barisTepatWaktu = acad?.attendanceBarisPresent || 0;
+			const barisTerlambat = acad?.attendanceBarisLate || 0;
+			const barisRate =
+				barisTotal > 0 ? Math.round((barisTepatWaktu / barisTotal) * 100) : 0;
+
+			// Weighted All-Service Index: 50% Kuliah + 25% Piket + 25% Baris Pagi
 			// Dihitung dinamis proporsional berdasarkan pilar yang sudah memiliki sesi terjadwal
 			let totalWeight = 0;
 			let weightedSum = 0;
@@ -466,6 +473,10 @@ export const attendanceRoutes = new Elysia({ prefix: "/attendance" })
 			if (piketTotal > 0) {
 				totalWeight += 25;
 				weightedSum += piketRate * 25;
+			}
+			if (barisTotal > 0) {
+				totalWeight += 25;
+				weightedSum += barisRate * 25;
 			}
 
 			const allServiceScore =
@@ -494,6 +505,12 @@ export const attendanceRoutes = new Elysia({ prefix: "/attendance" })
 					totalSessions: piketTotal,
 					presentCount: piketHadir,
 					rate: piketRate,
+				},
+				barisPagi: {
+					totalSessions: barisTotal,
+					tepatWaktuCount: barisTepatWaktu,
+					terlambatCount: barisTerlambat,
+					rate: barisRate,
 				},
 				allServiceScore,
 				allServiceStatus,

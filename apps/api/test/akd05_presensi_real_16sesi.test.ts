@@ -19,12 +19,14 @@ import {
 	krsItems,
 	masterCourses,
 	students,
+	users,
 } from "../src/db/schema";
 import { JWT_SECRET } from "../src/middleware/auth";
 import {
 	buildMeetingPlan,
 	getActiveAcademicTerm,
 } from "../src/modules/academic/curriculum.service";
+import { buatMahasiswaUji, hapusMahasiswaUji } from "./mahasiswa-uji";
 
 async function tokenFor(role: string, id: number) {
 	const signer = new Elysia()
@@ -36,8 +38,8 @@ async function tokenFor(role: string, id: number) {
 }
 
 describe("AKD-05 Presensi Sesi Kuliah & Sinkronisasi Real-Time (pembagi dinamis)", () => {
-	const STUDENT_ID = 312;
-	const DOSEN_ID = 43;
+	let STUDENT_ID: number;
+	let DOSEN_ID: number;
 	let akademik: string;
 	let dosen: string;
 	const made = { masters: [] as number[], courses: [] as number[] };
@@ -128,6 +130,10 @@ describe("AKD-05 Presensi Sesi Kuliah & Sinkronisasi Real-Time (pembagi dinamis)
 	};
 
 	beforeAll(async () => {
+		STUDENT_ID = (await buatMahasiswaUji()).id;
+		DOSEN_ID = (await db.query.users.findFirst({
+			where: eq(users.role, "dosen"),
+		}))!.id;
 		akademik = await tokenFor("akademik", 36);
 		dosen = await tokenFor("dosen", DOSEN_ID);
 		kelas16 = await buatKelas(16, "S16");
@@ -165,6 +171,7 @@ describe("AKD-05 Presensi Sesi Kuliah & Sinkronisasi Real-Time (pembagi dinamis)
 				.delete(masterCourses)
 				.where(inArray(masterCourses.id, made.masters));
 		}
+		await hapusMahasiswaUji(STUDENT_ID);
 	});
 
 	it("TC-AKD05-01: kelas 16 sesi punya tepat 16 pertemuan, UTS di 8 dan UAS di 16", async () => {

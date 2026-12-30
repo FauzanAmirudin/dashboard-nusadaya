@@ -10,12 +10,13 @@ import {
 } from "../db/schema";
 import { notifyStudent } from "../modules/notifications/notify.service";
 import { recordGraduationStatusAudit } from "./audit.service";
+import { getFinancePaidFlags } from "./finance-acc-requirements";
 import { getInternshipChecks, internshipStatusFor } from "./internship-rules";
 import { notifyChange } from "./realtime";
 
 /**
  * Prasyarat mahasiswa diproses Panel Magang:
- * ACC PMB + ACC CRM + ACC Akademik + Finance sebagian (Registrasi & SPP Semester 1 lunas).
+ * ACC PMB + ACC CRM + ACC Akademik + Finance sebagian (Registrasi & cicilan biaya pendidikan semester 1 lunas).
  * Termin Kontrak/Suhan & Keberangkatan dibayar selama proses magang, jadi bukan prasyarat.
  *
  * Cermin di web: getMagangPrerequisites (apps/web/src/utils/panel-logic.ts).
@@ -39,18 +40,6 @@ export interface MagangPrerequisites {
 	missing: string[];
 }
 
-/** SPP Semester 1 lunas — aturan sama dengan ACC Finance (routes/student/finance.ts). */
-export function isSemester1Paid(f: MagangPrereqInput["finance"]): boolean {
-	const isTalangan = f?.metodePembayaran === "dana_talangan";
-	if (isTalangan) {
-		return (
-			f?.talanganTipe === "1_tahap" ||
-			Boolean(f?.t1SemesterStatus || f?.mandiriSemesterStatus)
-		);
-	}
-	return Boolean(f?.mandiriSemesterStatus);
-}
-
 export function computeMagangPrerequisites(
 	input: MagangPrereqInput,
 ): MagangPrerequisites {
@@ -69,8 +58,8 @@ export function computeMagangPrerequisites(
 		},
 		{
 			key: "spp1",
-			label: "SPP Semester 1 lunas",
-			ok: isSemester1Paid(input.finance),
+			label: "Cicilan Biaya Pendidikan Semester 1 lunas",
+			ok: getFinancePaidFlags(input.finance).semester,
 		},
 	];
 	const missing = items.filter((i) => !i.ok).map((i) => i.label);

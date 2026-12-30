@@ -192,9 +192,17 @@ try {
 		`/students/${sid}/internship/acc`,
 	);
 	check("ACC Magang diberikan lagi", accState() === "true/ACC", regrant.json);
-	const cancelCrm = await crm.request("DELETE", `/students/${sid}/crm/acc`);
+	// "Layak Berangkat" (langkah 2) kini sekaligus persetujuan Direktur, jadi
+	// ACC panel hanya bisa dibuka Superadmin
+	const crmBlocked = await crm.request("DELETE", `/students/${sid}/crm/acc`);
 	check(
-		"ACC CRM dibatalkan → ACC Magang ikut dicabut",
+		"setelah disetujui Direktur, tim CRM tidak bisa membuka ACC",
+		crmBlocked.status === 403,
+		crmBlocked.status,
+	);
+	const cancelCrm = await admin.request("DELETE", `/students/${sid}/crm/acc`);
+	check(
+		"ACC CRM dibatalkan Superadmin → ACC Magang ikut dicabut",
 		cancelCrm.status === 200 && accState().startsWith("false/"),
 		accState(),
 	);
@@ -232,22 +240,38 @@ try {
 		hasText: "Pembayaran ke Agensi Mitra",
 	});
 	await agency.waitFor();
-	// Checkbox base-ui: input aslinya tersembunyi, yang diklik elemen ber-role checkbox
-	await agency.getByRole("checkbox").first().click();
-	await finance.page.locator("#agency-date-dp").fill("2026-11-01");
-	await finance.page.locator("#agency-nominal-dp").fill("5000000");
-	await agency.getByRole("button", { name: "Simpan" }).first().click();
-	await finance.page
-		.getByText("Data DP ke agensi berhasil disimpan")
-		.first()
-		.waitFor();
-	const verifiedBy = sql(
-		`select u.role from internship_data i join users u on u.id=i.agen_dp_verified_by where i.student_id=${sid}`,
+	// Buku transaksi (PR #4): isi total biaya agensi, lalu catat pembayaran + bukti
+	await finance.page.locator("#agency-total").fill("10000000");
+	await agency.getByRole("button", { name: "Simpan Total" }).click();
+	await finance.page.getByText("Total biaya agensi disimpan").first().waitFor();
+	// Pembayaran pertama: formulirnya langsung terbuka tanpa tombol "Catat pembayaran"
+	await finance.page.locator("#agency-nominal").waitFor();
+	await finance.page.locator("#agency-nominal").fill("5000000");
+	await finance.page.locator("#agency-date").fill("2026-11-01");
+	await finance.page.locator("#agency-proof").setInputFiles({
+		name: "bukti-dp-agensi.pdf",
+		mimeType: "application/pdf",
+		buffer: Buffer.from("%PDF-1.4 uji e2e"),
+	});
+	await agency
+		.getByRole("button", { name: "Catat Pembayaran", exact: true })
+		.click();
+	await finance.page.getByText("Pembayaran dicatat").first().waitFor();
+	const recordedBy = sql(
+		`select u.role from agency_payments a join users u on u.id=a.created_by where a.student_id=${sid}`,
 	);
 	check(
-		"verifikasi tersimpan atas nama Finance",
-		verifiedBy === "finance",
-		verifiedBy,
+		"pembayaran tercatat atas nama Finance",
+		recordedBy === "finance",
+		recordedBy,
+	);
+	const dpPaid = sql(
+		`select agen_dp_paid from internship_data where student_id=${sid}`,
+	);
+	check(
+		"status DP agensi ikut terisi dari buku transaksi",
+		dpPaid === "t",
+		dpPaid,
 	);
 	check(
 		"layar Finance tanpa error",
@@ -260,7 +284,7 @@ try {
 		`select string_agg(distinct action, ',') from audit_logs where student_id=${sid}`,
 	);
 	// biome-ignore format: daftar aksi
-	const expected = ["INTERNSHIP_DATA_UPDATED", "INTERNSHIP_ACC_GRANTED", "INTERNSHIP_ACC_REVOKED", "AGENCY_PAYMENT_RECORDED"];
+	const expected = ["INTERNSHIP_DATA_UPDATED", "INTERNSHIP_ACC_GRANTED", "INTERNSHIP_ACC_REVOKED", "AGENCY_TOTAL_UPDATED", "AGENCY_PAYMENT_RECORDED"];
 	const missing = expected.filter((a) => !actions.split(",").includes(a));
 	check(
 		"seluruh langkah tercatat di audit trail",

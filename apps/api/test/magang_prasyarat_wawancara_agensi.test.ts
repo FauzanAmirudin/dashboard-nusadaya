@@ -60,7 +60,7 @@ describe("Prasyarat Magang (aturan murni)", () => {
 			},
 		};
 		expect(computeMagangPrerequisites(base).missing).toEqual([
-			"SPP Semester 1 lunas",
+			"Cicilan Biaya Pendidikan Semester 1 lunas",
 		]);
 		expect(
 			computeMagangPrerequisites({
@@ -257,7 +257,9 @@ describe("Panel Magang: prasyarat ACC, wawancara, termin agensi", () => {
 		expect(r.status).toBe(200);
 		expect(r.json.data.ok).toBe(false);
 		expect(r.json.data.missing).toContain("ACC PMB");
-		expect(r.json.data.missing).toContain("SPP Semester 1 lunas");
+		expect(r.json.data.missing).toContain(
+			"Cicilan Biaya Pendidikan Semester 1 lunas",
+		);
 	});
 
 	it("ACC Magang ditolak bila prasyarat belum terpenuhi", async () => {
@@ -331,57 +333,6 @@ describe("Panel Magang: prasyarat ACC, wawancara, termin agensi", () => {
 			{ result: "lulus" },
 		);
 		expect(r.status).toBe(404);
-	});
-
-	it("termin agensi tersimpan lewat PATCH /finance/agency-payments untuk finance & superadmin", async () => {
-		const rFinance = await call(
-			"PATCH",
-			"/finance/agency-payments",
-			financeToken,
-			{
-				agenDpPaid: true,
-				agenDpDate: "2026-10-25T00:00:00.000Z",
-				agenDpNominal: 5000000,
-			},
-		);
-		expect(rFinance.status).toBe(200);
-		expect(rFinance.json.data.agenDpPaid).toBe(true);
-
-		const rSuper = await call("PATCH", "/finance/agency-payments", superToken, {
-			agenPelunasanPaid: true,
-			agenPelunasanDate: "2026-11-10T00:00:00.000Z",
-			agenPelunasanNominal: 12000000,
-		});
-		expect(rSuper.status).toBe(200);
-		expect(rSuper.json.data.agenPelunasanPaid).toBe(true);
-
-		const row = await db.query.internshipData.findFirst({
-			where: eq(internshipData.studentId, studentId),
-		});
-		expect(row?.agenDpPaid).toBe(true);
-		expect(row?.agenDpNominal).toBe(5000000);
-		expect(row?.agenDpDate).toBeInstanceOf(Date);
-		expect(row?.agenPelunasanPaid).toBe(true);
-		expect(row?.agenPelunasanNominal).toBe(12000000);
-		expect(row?.agenPelunasanDate).toBeInstanceOf(Date);
-		// M6: catatan Finance sekaligus verifikasinya
-		expect(row?.agenDpVerifiedBy).toBe(financeUserId);
-		expect(row?.agenPelunasanVerifiedBy).toBe(superUserId);
-	});
-
-	it("PATCH /finance/agency-payments ditolak 403 untuk magang dan pmb", async () => {
-		const rMagang = await call(
-			"PATCH",
-			"/finance/agency-payments",
-			magangToken,
-			{ agenDpPaid: true },
-		);
-		expect(rMagang.status).toBe(403);
-
-		const rPmb = await call("PATCH", "/finance/agency-payments", pmbToken, {
-			agenDpPaid: true,
-		});
-		expect(rPmb.status).toBe(403);
 	});
 
 	it("PATCH /internship menolak field pembayaran agensi dengan 403", async () => {

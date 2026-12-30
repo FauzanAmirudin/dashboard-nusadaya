@@ -42,7 +42,15 @@ import {
 	recordGraduationStatusAudit,
 } from "../../lib/audit.service";
 import { cacheDel, cacheInvalidatePattern } from "../../lib/cache";
-import { computeCrmChecklist, crmStatusFor } from "../../lib/crm-checklist";
+import {
+	canTakePraMagang,
+	computeCrmChecklist,
+	countOdsDone,
+	crmStatusFor,
+	ODS_MIN_PRAMAGANG,
+	ODS_TOTAL,
+	praMagangMaxEnd,
+} from "../../lib/crm-checklist";
 import {
 	buildMonthlyRecap,
 	CRM_WAITING_MESSAGE,
@@ -71,70 +79,28 @@ export async function invalidateCrmCaches(studentId: number) {
 	]);
 }
 
-async function cancelCrmAcc(context: any) {
-	const { params, set } = context;
-	const user = context.user;
-	if (!user) {
-		set.status = 401;
-		return {
-			success: false,
-			message: "Sesi login berakhir. Silakan login kembali.",
-		};
-	}
-	if (!hasRole(user, "crm", "superadmin")) {
-		set.status = 403;
-		return {
-			success: false,
-			message:
-				"Akses ditolak: Hanya role CRM dan Superadmin yang diizinkan membatalkan ACC CRM.",
-		};
-	}
-	const id = Number(params.id);
-	// Setelah direktur menyetujui hanya superadmin; dicatat & mahasiswa diberi tahu
-	const revoked = await beforeAccRevoke({
-		studentId: id,
-		panel: "crm",
-		user,
-		reason: (context.query?.alasan ?? "") as string,
+/**
+ * Data CRM hanya bisa diubah setelah pembayaran awal (DP) diverifikasi Finance.
+ * Dipakai bersama oleh rute CRM yang dipecah ke crm-acc/crm-documents/crm-kehadiran.
+ */
+export async function crmWaitingPaymentGuard({ request, params, set }: any) {
+	if (request.method === "GET") return;
+	if (new URL(request.url).pathname.endsWith("/crm/kehadiran/sync")) return;
+	const id = Number(params?.id);
+	if (!id) return;
+	const st = await db.query.students.findFirst({
+		where: eq(students.id, id),
+		columns: { studentStatus: true },
 	});
-	if (revoked) {
-		set.status = revoked.status;
-		return { success: false, message: revoked.message };
+	if (!st) {
+		set.status = 404;
+		return { success: false, message: "Mahasiswa tidak ditemukan" } as never;
 	}
-	const change = await withCrmRow(
-		id,
-		{ user, request: context.request, reason: "pembatalan ACC" },
-		async (tx, current) => {
-			// Sudah tidak ACC: tidak ada yang diubah maupun dicatat
-			if (!current.isAcc) return null;
-			const checklist = computeCrmChecklist(current);
-			const status = crmStatusFor(false, checklist.completed, checklist.total);
-			await tx
-				.update(crmData)
-				.set({ isAcc: false, accAt: null, accBy: null, status })
-				.where(eq(crmData.studentId, id));
-			return { before: current.status ?? null, status };
-		},
-	);
-
-	if (change) {
-		await recordGraduationStatusAudit({
-			user,
-			studentId: id,
-			panel: "crm",
-			action: "CRM_ACC_REVOKED",
-			entity: "crm_data",
-			entityId: id,
-			targetLabel: "Persetujuan (ACC) Panel CRM",
-			beforeData: { isAcc: true, status: change.before },
-			afterData: { isAcc: false, status: change.status },
-			summary: `Membatalkan ACC panel CRM (status kembali menjadi ${change.status})`,
-			request: context.request,
-		});
+	if (st.studentStatus === "menunggu_pembayaran") {
+		set.status = 400;
+		// `as never`: respons penolakan tidak boleh mengubah tipe respons route CRM (Eden)
+		return { success: false, message: CRM_WAITING_MESSAGE } as never;
 	}
-
-	await invalidateCrmCaches(id);
-	return { success: true };
 }
 
 /**
@@ -161,7 +127,7 @@ function mergeOdsDetails(
 	const saved = Array.isArray(stored) ? (stored as any[]) : [];
 	const list: any[] = [];
 	const flags: Record<string, boolean> = {};
-	const length = Math.min(5, Math.max(saved.length, incoming.length));
+	const length = Math.min(ODS_TOTAL, Math.max(saved.length, incoming.length));
 	for (let i = 0; i < length; i++) {
 		const prev = saved[i] && typeof saved[i] === "object" ? saved[i] : {};
 		const next = incoming[i];
@@ -187,10 +153,46 @@ function mergeOdsDetails(
 		} else if (!item.isDone && prev.isDone) {
 			item.reviewStatus = item.hasReport ? "MENUNGGU_REVIEW" : null;
 		}
-		flags[`isOds${i + 1}Report`] = item.isDone;
+		// Kolom flag hanya ada untuk ODS 1–5
+		if (i < 5) flags[`isOds${i + 1}Report`] = item.isDone;
 		list.push(item);
 	}
 	return { list, flags };
+}
+
+/**
+ * Monitoring Orang Tua/Industri mengikuti catatan aktif (bukan arsip) di
+ * crm_logs: tercentang bila ada catatan di grupnya, dicabut bila tidak ada lagi.
+ */
+async function markMonitoringFromLogs(
+	studentId: number,
+	logType: string | null | undefined,
+	context: { user: any; request?: Request },
+) {
+	const group = logType?.startsWith("orang_tua_")
+		? "orang_tua_"
+		: logType?.startsWith("industri_")
+			? "industri_"
+			: null;
+	if (!group) return;
+	const flag =
+		group === "orang_tua_" ? "isMonitoringParent" : "isMonitoringIndustry";
+	const active = await db.query.crmLogs.findMany({
+		where: and(eq(crmLogs.studentId, studentId), isNull(crmLogs.archivedAt)),
+		columns: { logType: true },
+	});
+	const hasNote = active.some((l) => l.logType?.startsWith(group));
+	await withCrmRow(
+		studentId,
+		{ ...context, reason: "perubahan catatan monitoring" },
+		async (tx, current) => {
+			if (Boolean(current[flag]) === hasNote) return;
+			await tx
+				.update(crmData)
+				.set({ [flag]: hasNote, updatedAt: new Date() })
+				.where(eq(crmData.studentId, studentId));
+		},
+	);
 }
 
 const CRM_LOG_WRITERS = ["crm", "superadmin", "pa", "magang"];
@@ -206,8 +208,7 @@ const CRM_LOG_TYPES = [
 /** Kolom yang boleh diubah lewat PATCH /students/:id/crm, beserta tipenya */
 const CRM_EDITABLE_FIELDS: Record<string, "boolean" | "text" | "date" | "ods"> =
 	{
-		isMonitoringParent: "boolean",
-		isMonitoringIndustry: "boolean",
+		// Monitoring Ortu/Industri diisi otomatis dari catatan (crm_logs)
 		isVocabComplete: "boolean",
 		practiceAttendance: "boolean",
 		// Persetujuan berkas laporan pra-magang oleh tim CRM
@@ -236,7 +237,7 @@ function validateCrmPatch(body: Record<string, unknown>): string | null {
 				? typeof value === "boolean"
 				: kind === "ods"
 					? Array.isArray(value) &&
-						value.length <= 5 &&
+						value.length <= ODS_TOTAL &&
 						value.every((v) => v === null || typeof v === "object")
 					: kind === "date"
 						? value === null ||
@@ -253,28 +254,7 @@ function validateCrmPatch(body: Record<string, unknown>): string | null {
 
 export const crmRoutes = new Elysia()
 	// Mahasiswa waiting list (DP belum diverifikasi Finance): CRM boleh melihat, belum boleh mengubah data
-	.onBeforeHandle(async ({ request, params, set }: any) => {
-		if (request.method === "GET") return;
-		if (new URL(request.url).pathname.endsWith("/crm/kehadiran/sync")) return;
-		const id = Number(params?.id);
-		if (!id) return;
-		const st = await db.query.students.findFirst({
-			where: eq(students.id, id),
-			columns: { studentStatus: true },
-		});
-		if (!st) {
-			set.status = 404;
-			return { success: false, message: "Mahasiswa tidak ditemukan" } as never;
-		}
-		if (st.studentStatus === "menunggu_pembayaran") {
-			set.status = 400;
-			// `as never`: respons penolakan tidak boleh mengubah tipe respons route CRM (Eden)
-			return {
-				success: false,
-				message: CRM_WAITING_MESSAGE,
-			} as never;
-		}
-	})
+	.onBeforeHandle(crmWaitingPaymentGuard)
 	.get("/:id/crm", async (context) => {
 		const { params, set } = context;
 		const viewer = (context as any).user;
@@ -387,157 +367,6 @@ export const crmRoutes = new Elysia()
 
 		return { success: true, data: logs };
 	})
-	.get("/:id/crm/kehadiran", async ({ params, set }) => {
-		const id = Number(params.id);
-
-		let academic = await db.query.academicData.findFirst({
-			where: eq(academicData.studentId, id),
-		});
-
-		const courses = await db.query.courseGrades.findMany({
-			where: eq(courseGrades.studentId, id),
-			with: {
-				dosen: { columns: { fullName: true } },
-			},
-		});
-
-		// Auto sync jika attendanceTotal di academicData masih 0 padahal ada mata kuliah
-		if (
-			(!academic || (academic.attendanceTotal ?? 0) === 0) &&
-			courses.length > 0
-		) {
-			try {
-				await syncAttendanceAggregate(id);
-				academic = await db.query.academicData.findFirst({
-					where: eq(academicData.studentId, id),
-				});
-			} catch (err) {
-				console.error(
-					`Gagal auto sync attendance aggregate student ${id}:`,
-					err,
-				);
-			}
-		}
-
-		const crm = await db.query.crmData.findFirst({
-			where: eq(crmData.studentId, id),
-		});
-
-		// Kalkulasi agregat perkuliahan
-		const lectureTotal = courses.reduce(
-			(acc, c) => acc + (c.totalMeetings || 16),
-			0,
-		);
-		const lecturePresent = courses.reduce(
-			(acc, c) => acc + (c.attendancePresent || 0),
-			0,
-		);
-		const lectureRate =
-			lectureTotal > 0 ? Math.round((lecturePresent / lectureTotal) * 100) : 0;
-		const isLectureEligible = lectureRate >= 90;
-
-		const piketTotal = academic?.attendancePiketTotal ?? 0;
-		const piketPresent = academic?.attendancePiketPresent ?? 0;
-		const piketRate =
-			piketTotal > 0 ? Math.round((piketPresent / piketTotal) * 100) : 0;
-
-		const odsTotal = academic?.attendanceOdsTotal ?? 0;
-		const odsPresent = academic?.attendanceOdsPresent ?? 0;
-		const odsRate =
-			odsTotal > 0 ? Math.round((odsPresent / odsTotal) * 100) : 0;
-
-		const pramagangTotal = academic?.attendancePramagangTotal ?? 0;
-		const pramagangPresent = academic?.attendancePramagangPresent ?? 0;
-		const pramagangRate =
-			pramagangTotal > 0
-				? Math.round((pramagangPresent / pramagangTotal) * 100)
-				: 0;
-
-		const practiceDaysTotal =
-			crm?.practiceDaysTotal ?? odsTotal + pramagangTotal;
-		const practiceDaysPresent =
-			crm?.practiceDaysPresent ?? odsPresent + pramagangPresent;
-		const practiceDaysRate =
-			practiceDaysTotal > 0
-				? Math.round((practiceDaysPresent / practiceDaysTotal) * 100)
-				: 0;
-
-		return {
-			success: true,
-			data: {
-				academic: academic || {
-					attendanceTotal: lectureTotal,
-					attendancePresent: lecturePresent,
-					attendanceAlphaNote: null,
-					attendancePiketTotal: 0,
-					attendancePiketPresent: 0,
-					attendanceOdsTotal: 0,
-					attendanceOdsPresent: 0,
-					attendancePramagangTotal: 0,
-					attendancePramagangPresent: 0,
-				},
-				courses: courses.map((c) => {
-					const total = c.totalMeetings || 16;
-					const present = c.attendancePresent || 0;
-					const rate =
-						c.attendanceRate ||
-						(total > 0 ? Math.round((present / total) * 100) : 0);
-					return {
-						id: c.id,
-						courseName: c.courseName,
-						courseCode: c.courseCode,
-						sks: c.sks || 2,
-						totalMeetings: total,
-						attendancePresent: present,
-						attendanceRate: rate,
-						attitudeNote: c.attitudeNote,
-						grade: c.grade,
-						status: c.status,
-						dosen: c.dosen,
-					};
-				}),
-				crm: crm || {
-					practiceAttendance: false,
-					practiceDaysPresent: 0,
-					practiceDaysTotal: 0,
-				},
-				summary: {
-					lectureTotal,
-					lecturePresent,
-					lectureRate,
-					isLectureEligible,
-					piketTotal,
-					piketPresent,
-					piketRate,
-					odsTotal,
-					odsPresent,
-					odsRate,
-					pramagangTotal,
-					pramagangPresent,
-					pramagangRate,
-					practiceDaysTotal,
-					practiceDaysPresent,
-					practiceDaysRate,
-					isApproved: Boolean(crm?.practiceAttendance),
-				},
-			},
-		};
-	})
-	.post("/:id/crm/kehadiran/sync", async (context) => {
-		const { params, set } = context;
-		// S7: hanya tim yang mengelola kehadiran/CRM yang memicu hitung ulang
-		if (!hasRole((context as any).user, "crm", "superadmin", "akademik")) {
-			set.status = 403;
-			return {
-				success: false,
-				message: "Sinkron kehadiran hanya untuk tim CRM dan Akademik.",
-			} as never;
-		}
-		const id = Number(params.id);
-		await syncAttendanceAggregate(id);
-		await invalidateCrmCaches(id);
-		return { success: true, message: "Data kehadiran berhasil disinkronkan" };
-	})
 	.patch(
 		"/:id/crm",
 		async (context) => {
@@ -555,14 +384,37 @@ export const crmRoutes = new Elysia()
 			}
 
 			const id = Number(params.id);
+			const incoming = { ...(body as Record<string, any>) };
+			// Monitoring Ortu/Industri otomatis dari catatan komunikasi (crm_logs)
+			const hadMonitoringOnly =
+				Object.keys(incoming).length > 0 &&
+				Object.keys(incoming).every(
+					(k) => k === "isMonitoringParent" || k === "isMonitoringIndustry",
+				);
+			delete incoming.isMonitoringParent;
+			delete incoming.isMonitoringIndustry;
+			if (hadMonitoringOnly) {
+				const exists = await db.query.students.findFirst({
+					where: eq(students.id, id),
+					columns: { id: true },
+				});
+				if (!exists) {
+					set.status = 404;
+					return { success: false, message: "Mahasiswa tidak ditemukan" };
+				}
+				return {
+					success: true,
+					message: "Monitoring diisi otomatis dari catatan komunikasi.",
+				};
+			}
 			// Hanya kolom isian form CRM. ACC, status, hasil review, dan daftar
 			// setoran mahasiswa punya endpoint sendiri dan tidak boleh ditimpa di sini.
-			const invalid = validateCrmPatch(body as Record<string, unknown>);
+			const invalid = validateCrmPatch(incoming);
 			if (invalid) {
 				set.status = 400;
 				return { success: false, code: "CRM_FIELD_INVALID", message: invalid };
 			}
-			const updates: Record<string, any> = { ...(body as Record<string, any>) };
+			const updates: Record<string, any> = incoming;
 
 			// Persetujuan Kehadiran & Pembiasaan: tiap jenis pembiasaan wajib punya
 			// sesi tercatat dan kehadiran >= 80%. Dulu bisa di-ACC walau 0/0 sesi.
@@ -583,6 +435,55 @@ export const crmRoutes = new Elysia()
 
 			for (const key of ["pramagangStartDate", "pramagangEndDate"]) {
 				if (key in updates && !updates[key]) updates[key] = null;
+			}
+
+			// Pra magang: syarat ODS >= 5 dan durasi maksimal 1 bulan. Hanya berlaku
+			// bila tanggal berubah, agar data lama tetap bisa diedit (industri, video).
+			const existing = await db.query.crmData.findFirst({
+				where: eq(crmData.studentId, id),
+			});
+			const day = (v?: string | null) => (v ?? "").split(/[T ]/)[0];
+			const startDate = updates.pramagangStartDate;
+			const startChanged =
+				Boolean(startDate) &&
+				day(startDate) !== day(existing?.pramagangStartDate);
+			const endChanged =
+				Boolean(updates.pramagangEndDate) &&
+				day(updates.pramagangEndDate) !== day(existing?.pramagangEndDate);
+			if (startChanged) {
+				const odsPreview = Array.isArray(updates.odsDetails)
+					? mergeOdsDetails(existing?.odsDetails, updates.odsDetails, user.id)
+					: null;
+				const odsDone = countOdsDone({
+					...existing,
+					...updates,
+					...(odsPreview
+						? { odsDetails: odsPreview.list, ...odsPreview.flags }
+						: {}),
+				});
+				if (!canTakePraMagang(odsDone)) {
+					set.status = 400;
+					return {
+						success: false,
+						code: "PRAMAGANG_ODS_BELUM_CUKUP",
+						message: `Pra magang baru bisa diambil setelah ODS selesai minimal ${ODS_MIN_PRAMAGANG} sesi (saat ini ${odsDone}).`,
+					};
+				}
+			}
+			const endDate = updates.pramagangEndDate;
+			if (startDate && endDate && (startChanged || endChanged)) {
+				if (
+					day(endDate) < day(startDate) ||
+					(praMagangMaxEnd(startDate) !== "" &&
+						day(endDate) > praMagangMaxEnd(startDate))
+				) {
+					set.status = 400;
+					return {
+						success: false,
+						code: "PRAMAGANG_DURASI",
+						message: "Masa pra magang maksimal 1 bulan sejak tanggal mulai.",
+					};
+				}
 			}
 
 			await withCrmRow(
@@ -1344,8 +1245,12 @@ export const crmRoutes = new Elysia()
 				request: context.request,
 			});
 
-			// Menyimpan catatan tidak menandai monitoring selesai: tim CRM menandainya
-			// sendiri lewat tombol "Tandai Selesai" (sama dengan perilaku layar web)
+			// Monitoring Ortu/Industri tercentang otomatis dari catatan (alur PR #4);
+			// status dan ACC dihitung ulang (dan diaudit) lewat withCrmRow
+			await markMonitoringFromLogs(id, createdLog.logType, {
+				user,
+				request: context.request,
+			});
 
 			await invalidateCrmCaches(id);
 
@@ -1431,6 +1336,11 @@ export const crmRoutes = new Elysia()
 				summary: `Membuat rekap perkembangan untuk orang tua (${format})`,
 				request: context.request,
 			});
+			// Rekap tercatat sebagai komunikasi orang tua: ikut mengisi monitoring
+			await markMonitoringFromLogs(id, createdLog.logType, {
+				user,
+				request: context.request,
+			});
 			await invalidateCrmCaches(id);
 			notifyChange("crm", id);
 			return { success: true, data: { logId: createdLog.id } };
@@ -1499,177 +1409,18 @@ export const crmRoutes = new Elysia()
 			request: context.request,
 		});
 
-		await invalidateCrmCaches(id);
-
-		return { success: true };
-	})
-	.post("/:id/crm/acc", async (context) => {
-		const { params, set } = context;
-		const user = (context as any).user;
-		const id = Number(params.id);
-		if (!user) {
-			set.status = 401;
-			return {
-				success: false,
-				message: "Sesi login berakhir. Silakan login kembali.",
-			};
+		// Monitoring otomatis: flag dicabut bila tidak ada lagi catatan aktif di grupnya
+		const group = log.logType?.startsWith("orang_tua_")
+			? "orang_tua_"
+			: log.logType?.startsWith("industri_")
+				? "industri_"
+				: null;
+		if (group) {
+			await markMonitoringFromLogs(id, group, {
+				user,
+				request: context.request,
+			});
 		}
-		if (!hasRole(user, "crm", "superadmin")) {
-			set.status = 403;
-			return {
-				success: false,
-				message:
-					"Akses ditolak: Hanya role CRM dan Superadmin yang diizinkan memberikan ACC CRM.",
-			};
-		}
-
-		// Baris dikunci: checklist yang diperiksa pasti checklist yang di-ACC,
-		// walau staf lain mengubah data pada saat bersamaan
-		const { checklist, before } = await withCrmRow(
-			id,
-			{ user, request: context.request, reason: "pemberian ACC" },
-			async (tx, current) => {
-				// Syarat ACC sama dengan checklist yang tampil di panel (12 indikator)
-				const checklist = computeCrmChecklist(current);
-				if (checklist.isComplete) {
-					await tx
-						.update(crmData)
-						.set({
-							isAcc: true,
-							accAt: new Date(),
-							accBy: user.id,
-							status: "ACC",
-						})
-						.where(eq(crmData.studentId, id));
-				}
-				return {
-					checklist,
-					before: { isAcc: current.isAcc, status: current.status },
-				};
-			},
-		);
-		if (!checklist.isComplete) {
-			set.status = 400;
-			return {
-				success: false,
-				code: "CRM_CHECKLIST",
-				message: `Semua checklist (${checklist.total} item) harus selesai sebelum ACC. Belum selesai: ${checklist.missing.join(", ")}.`,
-			};
-		}
-
-		await recordGraduationStatusAudit({
-			user,
-			studentId: id,
-			panel: "crm",
-			action: "CRM_ACC_GRANTED",
-			entity: "crm_data",
-			entityId: id,
-			targetLabel: "Persetujuan (ACC) Panel CRM",
-			beforeData: {
-				isAcc: Boolean(before.isAcc),
-				status: before.status ?? null,
-			},
-			afterData: { isAcc: true, status: "ACC" },
-			summary: "Memberikan ACC kelayakan pada panel CRM",
-			request: context.request,
-		});
-
-		await invalidateCrmCaches(id);
-
-		return { success: true };
-	})
-	// DELETE /crm/acc dan POST /crm/cancel-acc (cadangan di web) melakukan hal yang sama
-	.delete("/:id/crm/acc", (context) => cancelCrmAcc(context))
-	.post("/:id/crm/cancel-acc", (context) => cancelCrmAcc(context))
-
-	// --- CRM DOCUMENTS ---
-	.get("/:id/crm/documents", async ({ params }) => {
-		const id = Number(params.id);
-		const docs = await db.query.crmDocuments.findMany({
-			where: eq(crmDocuments.studentId, id),
-			orderBy: [desc(crmDocuments.uploadedAt)],
-			with: {
-				uploadedBy: { columns: { fullName: true } },
-				verifiedBy: { columns: { fullName: true } },
-			},
-		});
-
-		const grouped = docs.reduce(
-			(acc, doc) => {
-				if (!acc[doc.documentKey]) acc[doc.documentKey] = [];
-				acc[doc.documentKey].push(doc);
-				return acc;
-			},
-			{} as Record<string, typeof docs>,
-		);
-
-		return { success: true, data: grouped };
-	})
-	// Route upload lama (F5): tidak dipakai web, dan dulu mencentang checklist
-	// tanpa review serta memakai aturan berkas berbeda (10 MB, ZIP, kategori
-	// "identity"). Semua unggahan CRM memakai POST /students/:id/crm/documents.
-	.post("/:id/crm/upload/:documentKey", ({ set }) => {
-		set.status = 410;
-		return {
-			success: false,
-			code: "CRM_UPLOAD_ROUTE_MOVED",
-			message:
-				"Route ini sudah tidak dipakai. Unggah berkas CRM lewat POST /students/:id/crm/documents (field documentKey dan file).",
-		};
-	})
-	// Berkas tersimpan lewat FileService: arahkan ke route unduh berkas resmi
-	.get("/:id/crm/documents/:docId/download", async ({ params, set }) => {
-		const doc = await db.query.crmDocuments.findFirst({
-			where: and(
-				eq(crmDocuments.id, Number(params.docId)),
-				eq(crmDocuments.studentId, Number(params.id)),
-			),
-		});
-		if (!doc?.fileUrl?.startsWith("/files/")) {
-			set.status = 404;
-			return { success: false, message: "File tidak ditemukan" };
-		}
-		set.status = 302;
-		set.headers.location = doc.fileUrl;
-		return { success: true };
-	})
-	.patch("/:id/crm/documents/:docId/verify", async (context) => {
-		const { params, set } = context;
-		const user = (context as any).user;
-
-		if (!hasRole(user, "crm", "superadmin")) {
-			set.status = 403;
-			return { success: false, message: "Forbidden" };
-		}
-
-		const id = Number(params.id);
-		const docId = Number(params.docId);
-		const prevDoc = await db.query.crmDocuments.findFirst({
-			where: and(eq(crmDocuments.id, docId), eq(crmDocuments.studentId, id)),
-		});
-		if (!prevDoc) {
-			set.status = 404;
-			return { success: false, message: "File tidak ditemukan" };
-		}
-
-		await db
-			.update(crmDocuments)
-			.set({ isVerified: true, verifiedAt: new Date(), verifiedBy: user.id })
-			.where(eq(crmDocuments.id, docId));
-
-		await recordFileAudit({
-			user,
-			studentId: id,
-			panel: "crm",
-			action: "DOCUMENT_VERIFIED",
-			entity: "crm_document",
-			entityId: docId,
-			targetLabel: `${prevDoc?.fileName || `Doc #${docId}`} (crm${prevDoc?.documentKey ? ` / ${prevDoc.documentKey}` : ""})`,
-			beforeData: { isVerified: Boolean(prevDoc?.isVerified) },
-			afterData: { isVerified: true, documentKey: prevDoc?.documentKey },
-			summary: `Memverifikasi berkas CRM "${prevDoc?.fileName || `#${docId}`}"`,
-			request: context.request,
-		});
 
 		await invalidateCrmCaches(id);
 

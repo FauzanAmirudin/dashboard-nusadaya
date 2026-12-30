@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { Elysia } from "elysia";
 import { db } from "../db";
 import { students } from "../db/schema";
-import { getUserRoles, hasRole } from "../lib/permissions";
+import { type AuthUser, getUserRoles, hasRole } from "../lib/permissions";
 import { AccessError } from "./access-error";
 
 // Jalur /students yang memang publik (formulir pendaftaran tanpa login).
@@ -24,6 +24,53 @@ const FULL_ACCESS_ROLES = [
 const OWN_UPLOAD_PATH = /^\/students\/\d+\/[a-z-]+\/documents\/?$/;
 
 const STUDENT_ID_PATH = /^\/students\/(\d+)(?:\/|$)/;
+
+const isMahasiswaMurni = (roles: string[]) =>
+	roles.length > 0 && roles.every((r) => r === "mahasiswa");
+
+/** Mahasiswa: hanya dirinya. PA (tanpa peran dosen/staf divisi): hanya bimbingannya. */
+export async function bolehAksesMahasiswa(
+	user: AuthUser,
+	studentId: number | null,
+): Promise<boolean> {
+	if (!user) return false;
+	const roles = getUserRoles(user);
+	if (isMahasiswaMurni(roles)) {
+		if (studentId === null) return false;
+		const own = await db.query.students.findFirst({
+			where: eq(students.studentUserId, user.id),
+			columns: { id: true },
+		});
+		return own?.id === studentId;
+	}
+	const isRestrictedPa =
+		hasRole(user, "pa") &&
+		!roles.includes("dosen") &&
+		!roles.some((r) => FULL_ACCESS_ROLES.includes(r));
+	if (!isRestrictedPa || studentId === null) return true;
+	const target = await db.query.students.findFirst({
+		where: eq(students.id, studentId),
+		columns: { paId: true },
+	});
+	return target?.paId === user.id;
+}
+
+/** Berkas publik & foto profil bebas; selain itu mengikuti akses mahasiswanya. */
+export async function bolehAksesBerkas(
+	user: AuthUser,
+	file: {
+		studentId: number | null;
+		uploadedBy: number | null;
+		visibility: string | null;
+		category: string;
+	},
+): Promise<boolean> {
+	if (file.visibility === "public" || file.category === "profile") return true;
+	if (!user) return false;
+	return (
+		file.uploadedBy === user.id || bolehAksesMahasiswa(user, file.studentId)
+	);
+}
 
 /**
  * Penjaga router /students (AKD-020, AKD-021):
@@ -55,36 +102,18 @@ export const studentAccessGuard = new Elysia({
 	const studentId = idMatch ? Number(idMatch[1]) : null;
 
 	// Mahasiswa murni: hanya baca data sendiri.
-	if (roles.length > 0 && roles.every((r) => r === "mahasiswa")) {
+	if (isMahasiswaMurni(roles)) {
 		const isOwnUpload = request.method === "POST" && OWN_UPLOAD_PATH.test(path);
 		if ((request.method !== "GET" && !isOwnUpload) || studentId === null) {
 			throw new AccessError(403, "Forbidden: Insufficient privileges");
 		}
-		const own = await db.query.students.findFirst({
-			where: eq(students.studentUserId, user.id),
-			columns: { id: true },
-		});
-		if (!own || own.id !== studentId) {
+		if (!(await bolehAksesMahasiswa(user, studentId))) {
 			throw new AccessError(403, "Forbidden: bukan data Anda");
 		}
 		return;
 	}
 
-	// PA tanpa peran dosen/staf divisi: hanya mahasiswa bimbingannya.
-	const isRestrictedPa =
-		hasRole(user, "pa") &&
-		!roles.includes("dosen") &&
-		!roles.some((r) => FULL_ACCESS_ROLES.includes(r));
-	if (isRestrictedPa && studentId !== null) {
-		const target = await db.query.students.findFirst({
-			where: eq(students.id, studentId),
-			columns: { paId: true },
-		});
-		if (!target || target.paId !== user.id) {
-			throw new AccessError(
-				403,
-				"Forbidden: mahasiswa ini bukan bimbingan Anda",
-			);
-		}
+	if (!(await bolehAksesMahasiswa(user, studentId))) {
+		throw new AccessError(403, "Forbidden: mahasiswa ini bukan bimbingan Anda");
 	}
 });

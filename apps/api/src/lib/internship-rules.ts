@@ -24,6 +24,8 @@ const SERVER_OWNED = new Set([
 	"agenDpVerifiedBy",
 	"agenPelunasanVerifiedAt",
 	"agenPelunasanVerifiedBy",
+	// Total biaya agensi diisi Finance di buku pembayaran agensi
+	"agenTotalNominal",
 	// Dana talangan lama: sumbernya Finance, kolom ini tidak diubah lagi
 	"danaTahap1Amount",
 	"danaTahap1Date",

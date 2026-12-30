@@ -36,7 +36,12 @@ export function PeminatanBadge({
 	let displayText = info.label;
 	if (showCountryOnly) {
 		displayText = info.countryName;
-	} else if (!info.hasCustomSubProgram && showProgramFallback && program) {
+	} else if (
+		!info.hasCustomSubProgram &&
+		showProgramFallback &&
+		program &&
+		program.trim().toLowerCase() !== info.label.trim().toLowerCase()
+	) {
 		displayText = `${info.label} (${program})`;
 	}
 

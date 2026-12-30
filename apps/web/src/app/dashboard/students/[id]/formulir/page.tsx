@@ -139,108 +139,115 @@ export default function CetakFormulirPage() {
 			</p>
 
 			{/* Dokumen A4 */}
-			<article className="font-dokumen bg-white p-[12mm] text-slate-900 shadow-sm ring-1 ring-slate-200 print:p-0 print:shadow-none print:ring-0">
-				<KopSurat />
+			<div className="overflow-x-auto print:overflow-visible">
+				<article className="font-dokumen printable-area lembar-a4 text-slate-900">
+					<KopSurat />
 
-				<h1 className="mt-4 text-center text-[12pt] font-bold uppercase">
-					Formulir Pendaftaran Mahasiswa Baru
-				</h1>
-				<p className="text-center text-[9pt] text-slate-600">
-					Angkatan {s.cohort || "-"}
-					{s.academicYear ? ` · Tahun Ajaran ${s.academicYear}` : ""}
-				</p>
-
-				<Section
-					title="A. Data Diri"
-					rows={[
-						["Nama Lengkap", s.name],
-						[
-							"Tempat, Tanggal Lahir",
-							[s.birthPlace, fmtDate(s.birthDate)].filter(Boolean).join(", "),
-						],
-						[
-							"Jenis Kelamin / Agama",
-							[s.gender, s.religion].filter(Boolean).join(" / "),
-						],
-						["Kewarganegaraan", s.nationality],
-						["Alamat", alamat],
-						["No. HP / Email", [s.phone, s.email].filter(Boolean).join(" / ")],
-					]}
-				/>
-
-				<Section
-					title="B. Pendidikan & Program"
-					rows={[
-						[
-							"Pendidikan Terakhir / Asal Sekolah",
-							[s.lastEducation, s.schoolOrigin].filter(Boolean).join(" / "),
-						],
-						[
-							"Jurusan / Tahun Lulus",
-							[s.schoolMajor, s.graduationYear].filter(Boolean).join(" / "),
-						],
-						["Pernah Kuliah", s.priorCollege],
-						[
-							"Program / Peminatan",
-							[s.program, s.subProgram].filter(Boolean).join(" / "),
-						],
-						[
-							"Kelas / Batch",
-							[s.classType, s.batch ?? s.period].filter(Boolean).join(" / "),
-						],
-						["Negara Tujuan", s.destinationCountry],
-					]}
-				/>
-
-				<Section
-					title="C. Orang Tua / Wali"
-					rows={[
-						...parentRows("Ayah", ayah),
-						...parentRows("Ibu", ibu),
-						...(wali.name ? parentRows("Wali", wali) : []),
-					]}
-				/>
-
-				<Section
-					title="D. Kontak Darurat"
-					rows={
-						darurat.length
-							? darurat
-									.slice(0, 2)
-									.map(
-										(c, i): Row => [
-											`Kontak ${i + 1}`,
-											[c.name, c.relation, c.phone].filter(Boolean).join(" / "),
-										],
-									)
-							: [["Kontak 1", ""]]
-					}
-				/>
-
-				<section className="mt-5 break-inside-avoid text-[9.5pt]">
-					<p>
-						Dengan ini kami menyatakan bahwa data di atas benar, dan orang
-						tua/wali menyetujui calon mahasiswa mengikuti program pendidikan dan
-						magang di Nusadaya Academy.
+					<h1 className="mt-4 text-center text-[12pt] font-bold uppercase">
+						Formulir Pendaftaran Mahasiswa Baru
+					</h1>
+					<p className="text-center text-[9pt] text-slate-600">
+						Angkatan {s.cohort || "-"}
+						{s.academicYear ? ` · Tahun Ajaran ${s.academicYear}` : ""}
 					</p>
-					<p className="mt-3 text-right">
-						............................, ........................ 20.....
-					</p>
-					<div className="mt-3 grid grid-cols-3 gap-4 text-center">
-						{["Calon Mahasiswa", "Orang Tua / Wali", "Petugas PMB"].map(
-							(who) => (
-								<div key={who}>
-									<p>{who}</p>
-									<div className="h-20" />
-									<p className="border-t border-slate-900 pt-1">
-										(.................................)
-									</p>
-								</div>
-							),
-						)}
-					</div>
-				</section>
-			</article>
+
+					<Section
+						title="A. Data Diri"
+						rows={[
+							["Nama Lengkap", s.name],
+							[
+								"Tempat, Tanggal Lahir",
+								[s.birthPlace, fmtDate(s.birthDate)].filter(Boolean).join(", "),
+							],
+							[
+								"Jenis Kelamin / Agama",
+								[s.gender, s.religion].filter(Boolean).join(" / "),
+							],
+							["Kewarganegaraan", s.nationality],
+							["Alamat", alamat],
+							[
+								"No. HP / Email",
+								[s.phone, s.email].filter(Boolean).join(" / "),
+							],
+						]}
+					/>
+
+					<Section
+						title="B. Pendidikan & Program"
+						rows={[
+							[
+								"Pendidikan Terakhir / Asal Sekolah",
+								[s.lastEducation, s.schoolOrigin].filter(Boolean).join(" / "),
+							],
+							[
+								"Jurusan / Tahun Lulus",
+								[s.schoolMajor, s.graduationYear].filter(Boolean).join(" / "),
+							],
+							["Pernah Kuliah", s.priorCollege],
+							[
+								"Program / Peminatan",
+								[s.program, s.subProgram].filter(Boolean).join(" / "),
+							],
+							[
+								"Kelas / Batch",
+								[s.classType, s.batch ?? s.period].filter(Boolean).join(" / "),
+							],
+							["Negara Tujuan", s.destinationCountry],
+						]}
+					/>
+
+					<Section
+						title="C. Orang Tua / Wali"
+						rows={[
+							...parentRows("Ayah", ayah),
+							...parentRows("Ibu", ibu),
+							...(wali.name ? parentRows("Wali", wali) : []),
+						]}
+					/>
+
+					<Section
+						title="D. Kontak Darurat"
+						rows={
+							darurat.length
+								? darurat
+										.slice(0, 2)
+										.map(
+											(c, i): Row => [
+												`Kontak ${i + 1}`,
+												[c.name, c.relation, c.phone]
+													.filter(Boolean)
+													.join(" / "),
+											],
+										)
+								: [["Kontak 1", ""]]
+						}
+					/>
+
+					<section className="mt-5 break-inside-avoid text-[9.5pt]">
+						<p>
+							Dengan ini kami menyatakan bahwa data di atas benar, dan orang
+							tua/wali menyetujui calon mahasiswa mengikuti program pendidikan
+							dan magang di Nusadaya Academy.
+						</p>
+						<p className="mt-3 text-right">
+							............................, ........................ 20.....
+						</p>
+						<div className="mt-3 grid grid-cols-3 gap-4 text-center">
+							{["Calon Mahasiswa", "Orang Tua / Wali", "Petugas PMB"].map(
+								(who) => (
+									<div key={who}>
+										<p>{who}</p>
+										<div className="h-20" />
+										<p className="border-t border-slate-900 pt-1">
+											(.................................)
+										</p>
+									</div>
+								),
+							)}
+						</div>
+					</section>
+				</article>
+			</div>
 		</div>
 	);
 }

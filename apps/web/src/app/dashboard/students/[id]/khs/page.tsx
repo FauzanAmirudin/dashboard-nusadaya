@@ -1,14 +1,6 @@
 "use client";
 
-import {
-	ArrowLeft,
-	Award,
-	CheckCircle2,
-	GraduationCap,
-	Loader2,
-	Printer,
-	ShieldCheck,
-} from "lucide-react";
+import { ArrowLeft, Loader2, Printer } from "lucide-react";
 import Link from "next/link";
 import {
 	useParams,
@@ -18,7 +10,11 @@ import {
 } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { KopSurat } from "@/components/common/KopSurat";
+import {
+	DokumenAkademik,
+	semesterTeks,
+	TabelNilai,
+} from "@/components/common/DokumenAkademik";
 import { Button } from "@/components/ui/button";
 import {
 	Select,
@@ -46,6 +42,19 @@ function StudentKhsPrintContent() {
 		useState<number>(initialSemester);
 	const [isLoading, setIsLoading] = useState(true);
 	const [summaryData, setSummaryData] = useState<any>(null);
+	const [years, setYears] = useState<
+		{ semester: number; academicYear: string }[]
+	>([]);
+
+	useEffect(() => {
+		if (!studentId) return;
+		fetch(`${API_URL}/students/${studentId}/academic/years`, {
+			headers: { Authorization: `Bearer ${getToken()}` },
+		})
+			.then((res) => res.json())
+			.then((json) => setYears(json.success ? json.data : []))
+			.catch(() => setYears([])); // tahun akademik tampil "-"
+	}, [studentId]);
 
 	const fetchKhsData = useCallback(async () => {
 		setIsLoading(true);
@@ -143,13 +152,14 @@ function StudentKhsPrintContent() {
 	const totalSksPassed = grades
 		.filter((g: any) => g.isPassed)
 		.reduce((sum: number, g: any) => sum + (g.sks || 0), 0);
+	// Registrasi terakhir dipakai bila satu semester pernah diulang
+	const academicYear = years.findLast(
+		(y) => y.semester === selectedSemester,
+	)?.academicYear;
+	// Mahasiswa hanya boleh mencetak KHS yang sudah diterbitkan Akademik
+	const belumTerbit = !isLoading && !summaryData?.khsPublished;
+	const terkunci = isPortal && belumTerbit;
 	const lecturerNotes = grades.filter((g: any) => g.lecturerSemesterNote);
-
-	const todayFormatted = new Date().toLocaleDateString("id-ID", {
-		day: "numeric",
-		month: "long",
-		year: "numeric",
-	});
 
 	return (
 		<div className="min-h-screen bg-slate-100/70 p-4 sm:p-6 lg:p-8 print:p-0 print:bg-white text-slate-900">
@@ -244,6 +254,8 @@ function StudentKhsPrintContent() {
 								<SelectItem value="2">Semester 2</SelectItem>
 								<SelectItem value="3">Semester 3</SelectItem>
 								<SelectItem value="4">Semester 4</SelectItem>
+								<SelectItem value="5">Semester 5</SelectItem>
+								<SelectItem value="6">Semester 6</SelectItem>
 							</SelectContent>
 						</Select>
 					</div>
@@ -251,6 +263,7 @@ function StudentKhsPrintContent() {
 					<Button
 						size="sm"
 						onClick={() => window.print()}
+						disabled={isLoading || terkunci}
 						className="bg-[#0517B0] hover:bg-blue-800 text-white font-bold text-xs gap-1.5 h-8 shadow-xs"
 					>
 						<Printer className="w-3.5 h-3.5" />
@@ -258,6 +271,14 @@ function StudentKhsPrintContent() {
 					</Button>
 				</div>
 			</div>
+
+			{belumTerbit && (
+				<p className="max-w-4xl mx-auto mb-6 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800 print:hidden">
+					{isPortal
+						? "KHS semester ini belum diterbitkan Bagian Akademik, jadi belum bisa dicetak. Nilai sementara bisa dilihat di menu Kuliah."
+						: "Belum diterbitkan. Mahasiswa belum bisa mencetak KHS semester ini."}
+				</p>
+			)}
 
 			{/* Main Document Paper Sheet */}
 			{isLoading ? (
@@ -267,291 +288,53 @@ function StudentKhsPrintContent() {
 						Memuat dokumen KHS resmi...
 					</p>
 				</div>
-			) : (
-				<div className="font-dokumen printable-area max-w-4xl mx-auto bg-white p-8 sm:p-12 rounded-xl border border-slate-200 shadow-sm print:shadow-none print:border-none print:p-0 space-y-5">
-					<KopSurat />
+			) : terkunci ? null : (
+				<div className="overflow-x-auto print:overflow-visible">
+					<div className="printable-area lembar-a4 [--tepi:10mm_12mm]">
+						<DokumenAkademik
+							judul={
+								<>
+									KARTU HASIL STUDI
+									<br />
+									(K H S)
+								</>
+							}
+							nomor={summaryData?.documentNo}
+							identitas={[
+								["Nama", summaryData?.name],
+								["NIM", summaryData?.nim],
+								["Program Studi", summaryData?.program],
+								["Semester", semesterTeks(selectedSemester)],
+								["Tahun Akademik", academicYear],
+							]}
+						>
+							<TabelNilai grades={grades} />
 
-					{/* Judul Dokumen & Legalitas */}
-					<div className="text-center space-y-1">
-						<h3 className="text-base sm:text-lg font-black uppercase tracking-wider text-slate-900 underline underline-offset-4">
-							KARTU HASIL STUDI (KHS)
-						</h3>
-						<p className="text-xs font-mono text-slate-600">
-							Nomor:{" "}
-							<span className="font-bold text-slate-900">
-								{summaryData?.documentNo ||
-									`KHS/NUSADAYA/${new Date().getFullYear()}/A${summaryData?.cohort || "14"}/${summaryData?.nim || studentId}`}
-							</span>
-						</p>
-					</div>
-
-					{/* Identitas Mahasiswa */}
-					<div className="grid grid-cols-2 sm:grid-cols-3 gap-y-2 gap-x-4 p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs">
-						<div>
-							<span className="text-slate-500 block text-[11px]">
-								Nama Mahasiswa:
-							</span>
-							<strong className="text-slate-900 font-bold">
-								{summaryData?.name || "-"}
-							</strong>
-						</div>
-						<div>
-							<span className="text-slate-500 block text-[11px]">
-								Nomor Induk Mahasiswa (NIM):
-							</span>
-							<strong className="text-slate-900 font-mono font-bold">
-								{summaryData?.nim || "-"}
-							</strong>
-						</div>
-						<div>
-							<span className="text-slate-500 block text-[11px]">
-								Angkatan:
-							</span>
-							<strong className="text-slate-900 font-bold">
-								Angkatan {summaryData?.cohort || "-"}
-							</strong>
-						</div>
-						<div>
-							<span className="text-slate-500 block text-[11px]">
-								Program Keahlian:
-							</span>
-							<strong className="text-slate-900 font-bold">
-								{summaryData?.program || "Hospitality Vokasi"}
-							</strong>
-						</div>
-						<div>
-							<span className="text-slate-500 block text-[11px]">
-								Semester / Rombel:
-							</span>
-							<strong className="text-slate-900 font-bold">
-								Semester {selectedSemester} ({summaryData?.rombel || "Kelas A"})
-							</strong>
-						</div>
-						<div>
-							<span className="text-slate-500 block text-[11px]">
-								Dosen Pembimbing Akademik:
-							</span>
-							<strong className="text-slate-900 font-bold">
-								{summaryData?.paName || "Dosen PA"}
-							</strong>
-						</div>
-					</div>
-
-					{/* Tabel Nilai KHS */}
-					<div className="border border-slate-300 rounded-lg overflow-x-auto print:overflow-hidden w-full">
-						<table className="table-zebra w-full text-xs border-collapse">
-							<thead className="bg-slate-100 font-bold text-slate-900 border-b border-slate-300">
-								<tr>
-									<th className="w-10 text-center font-bold text-slate-900 py-2.5 px-2">
-										No
-									</th>
-									<th className="w-24 font-bold text-slate-900 py-2.5 px-3 text-left">
-										Kode MK
-									</th>
-									<th className="font-bold text-slate-900 py-2.5 px-3 text-left">
-										Mata Kuliah
-									</th>
-									<th className="text-center w-16 font-bold text-slate-900 py-2.5 px-2">
-										SKS (K)
-									</th>
-									<th className="text-center w-20 font-bold text-slate-900 py-2.5 px-2">
-										Nilai (N)
-									</th>
-									<th className="text-center w-16 font-bold text-slate-900 py-2.5 px-2">
-										Grade
-									</th>
-									<th className="text-center w-28 font-bold text-slate-900 py-2.5 px-3">
-										Keterangan
-									</th>
-								</tr>
-							</thead>
-							<tbody className="divide-y divide-slate-200">
-								{grades.map((item: any, idx: number) => (
-									<tr
-										key={item.courseId || idx}
-										className="hover:bg-slate-50/50"
-									>
-										<td className="text-center font-mono py-2 px-2">
-											{idx + 1}
-										</td>
-										<td className="font-mono font-bold py-2 px-3">
-											{item.code}
-										</td>
-										<td className="font-medium py-2 px-3">
-											<div className="flex items-center gap-2">
-												<span>{item.name}</span>
-												{item.isCustomEnrollment && (
-													<span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
-														Tambahan
-													</span>
-												)}
-											</div>
-										</td>
-										<td className="text-center font-mono font-bold py-2 px-2">
-											{item.sks}
-										</td>
-										<td className="text-center font-mono font-bold py-2 px-2">
-											{item.grade &&
-											item.grade !== "-" &&
-											item.status !== "BELUM_DINILAI"
-												? item.finalScore
-												: "-"}
-										</td>
-										<td className="text-center font-bold py-2 px-2">
-											<span className="px-2 py-0.5 rounded bg-slate-100 font-bold border border-slate-300">
-												{item.grade || "-"}
-											</span>
-										</td>
-										<td className="text-center font-semibold py-2 px-3">
-											<span
-												className={`text-[11px] px-2.5 py-0.5 rounded font-bold inline-block ${
-													!item.grade ||
-													item.grade === "-" ||
-													item.status === "BELUM_DINILAI"
-														? "text-slate-700 bg-slate-100 border border-slate-300"
-														: item.isPassed
-															? "text-emerald-800 bg-emerald-50 border border-emerald-300"
-															: "text-rose-800 bg-rose-50 border border-rose-300"
-												}`}
-											>
-												{!item.grade ||
-												item.grade === "-" ||
-												item.status === "BELUM_DINILAI"
-													? "BELUM DINILAI"
-													: item.isPassed
-														? "LULUS"
-														: "MENGULANG"}
-											</span>
-										</td>
-									</tr>
-								))}
-
-								<tr className="bg-slate-50 font-bold border-t-2 border-slate-300">
-									<td colSpan={3} className="text-right py-2.5 px-4 font-bold">
-										Total SKS Ditempuh:
-									</td>
-									<td className="text-center font-mono font-bold py-2.5 px-2">
-										{totalSksTaken}
-									</td>
-									<td colSpan={2} className="text-right py-2.5 px-4 font-bold">
-										Total SKS Lulus:
-									</td>
-									<td className="text-center font-mono font-bold py-2.5 px-3 text-emerald-800">
-										{totalSksPassed} SKS
-									</td>
-								</tr>
-							</tbody>
-						</table>
-					</div>
-
-					{/* Rangkuman IP & Prestasi */}
-					<div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 bg-blue-50/70 border border-blue-200 rounded-xl text-xs font-semibold print:bg-white print:border-slate-300">
-						<div>
-							<span className="text-slate-600 block text-[11px]">
-								Indeks Prestasi Semester (IPS):
-							</span>
-							<strong className="text-lg font-mono text-[#0517B0] print:text-black">
-								{ipsDisplay}{" "}
-								<span className="text-xs font-normal text-slate-500">
-									/ 4.00
-								</span>
-							</strong>
-						</div>
-						<div>
-							<span className="text-slate-600 block text-[11px]">
-								Indeks Prestasi Kumulatif (IPK):
-							</span>
-							<strong className="text-lg font-mono text-[#0517B0] print:text-black">
-								{gpaDisplay}{" "}
-								<span className="text-xs font-normal text-slate-500">
-									/ 4.00
-								</span>
-							</strong>
-						</div>
-						<div>
-							<span className="text-slate-600 block text-[11px]">
-								Status Kelulusan SKS:
-							</span>
-							<strong className="text-lg font-mono text-emerald-800 print:text-black">
-								{totalSksPassed}{" "}
-								<span className="text-xs font-normal text-slate-500">
-									dari {totalSksTaken} SKS Lulus
-								</span>
-							</strong>
-						</div>
-					</div>
-
-					{/* Lembar Pengesahan Resmi */}
-					<div
-						className="grid grid-cols-2 gap-8 pt-8 text-xs text-center border-t border-slate-300 print:pt-6"
-						style={{ pageBreakInside: "avoid" }}
-					>
-						<div className="space-y-16">
-							<div>
-								<p className="text-slate-600">Mengetahui,</p>
-								<p className="font-bold text-slate-900">
-									Dosen Pembimbing Akademik (PA)
-								</p>
+							<div className="mt-6 grid grid-cols-[14rem_1fr]">
+								<span>Total SKS Semester Ini</span>
+								<span>: {totalSksTaken} SKS</span>
+								<span>Total SKS Lulus</span>
+								<span>: {totalSksPassed} SKS</span>
+								<span>Indeks Prestasi Semester (IPS)</span>
+								<span>: {ipsDisplay}</span>
+								<span>Indeks Prestasi Kumulatif (IPK)</span>
+								<span>: {gpaDisplay}</span>
 							</div>
-							<div>
-								<p className="font-bold underline text-slate-900 uppercase">
-									{summaryData?.paName || "Dosen Pembimbing Akademik"}
-								</p>
-								<p className="text-[11px] text-slate-500">
-									NIDN / NIP Nusadaya Academy
-								</p>
-							</div>
-						</div>
 
-						<div className="space-y-16">
-							<div>
-								<p className="text-slate-600">Denpasar, {todayFormatted}</p>
-								<p className="font-bold text-slate-900">
-									Kepala Bagian BAAK Akademik
-								</p>
-							</div>
-							<div>
-								<p className="font-bold underline text-slate-900 uppercase">
-									Divisi Akademik Nusadaya
-								</p>
-								<p className="text-[11px] text-slate-500">
-									Biro Administrasi Akademik & Kemahasiswaan
-								</p>
-							</div>
-						</div>
-					</div>
-
-					{/* AKD-124: catatan evaluasi akhir semester dari dosen */}
-					{lecturerNotes.length > 0 && (
-						<div className="space-y-1 text-xs">
-							<p className="font-semibold">Catatan dosen</p>
-							<ul className="space-y-1">
-								{lecturerNotes.map((g: any) => (
-									<li key={g.courseId}>
-										<span className="font-medium">{g.name}:</span>{" "}
-										{g.lecturerSemesterNote}
-									</li>
-								))}
-							</ul>
-						</div>
-					)}
-
-					{/* Footer Catatan Legalitas Dokumen */}
-					<div
-						className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-[10px] text-slate-500 print:pt-2"
-						style={{ pageBreakInside: "avoid" }}
-					>
-						<div className="flex items-center gap-1.5">
-							<ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-							<span>
-								Dokumen akademik ini diterbitkan secara sah oleh Sistem BAAK
-								Terpadu Nusadaya Academy dan tersinkronisasi langsung ke modul
-								Magang (Pra-Paspor) serta Feeder PDDIKTI.
-							</span>
-						</div>
-						<div className="font-mono shrink-0 text-slate-400">
-							Dicetak: {new Date().toLocaleString("id-ID")}
-						</div>
+							{/* AKD-124: catatan evaluasi akhir semester dari dosen */}
+							{lecturerNotes.length > 0 && (
+								<div className="mt-4 text-[10pt]">
+									<p className="font-bold">Catatan dosen</p>
+									<ul>
+										{lecturerNotes.map((g: any) => (
+											<li key={g.courseId}>
+												{g.name}: {g.lecturerSemesterNote}
+											</li>
+										))}
+									</ul>
+								</div>
+							)}
+						</DokumenAkademik>
 					</div>
 				</div>
 			)}

@@ -12,6 +12,7 @@ import {
 	crmData,
 	crmDocuments,
 	crmLogs,
+	finalDecision,
 	financeData,
 	internshipData,
 	odsAttendanceRecords,
@@ -24,8 +25,11 @@ import {
 import { computeCrmChecklist } from "../src/lib/crm-checklist";
 import { sanitizeNoteHtml } from "../src/lib/crm-content";
 import { newlyBelowMinimum } from "../src/lib/crm-pembiasaan";
+import { DEFAULT_CRM_RULES, setCrmRulesCache } from "../src/lib/crm-rules";
+import { refreshCrmStatus } from "../src/lib/crm-store";
 import { JWT_SECRET } from "../src/middleware/auth";
 import { syncAttendanceAggregate } from "../src/routes/attendance";
+import { CRM_ALL_DONE, ensureMonitoringLogs } from "./crm-acc-uji";
 
 const run = Date.now();
 const tokens: Record<string, string> = {};
@@ -153,26 +157,19 @@ beforeAll(async () => {
 	await db.insert(crmData).values({ studentId: sid }).onConflictDoNothing();
 });
 
+// Hapus berurutan banyak mahasiswa uji: bisa >5 dtk saat suite penuh berjalan
+const CLEANUP_TIMEOUT_MS = 30_000;
 afterAll(async () => {
 	for (const id of created) {
 		await call("DELETE", `/students/${id}`, { as: "superadmin" });
 	}
-});
+}, CLEANUP_TIMEOUT_MS);
 
-const COMPLETE = {
-	isMonitoringParent: true,
-	isMonitoringIndustry: true,
-	isVocabComplete: true,
-	practiceAttendance: true,
-	isOds1Report: true,
-	isOds2Report: true,
-	isOds3Report: true,
-	isOds4Report: true,
-	isOds5Report: true,
-	isPrammagangReport: true,
-	isMonthlyVideo: true,
-	isTriDharma: true,
-};
+const COMPLETE = CRM_ALL_DONE;
+/** Snapshot syarat ACC yang diberikan saat pembiasaan diwajibkan */
+const ACC_KEYS_WITH_PEMBIASAAN = computeCrmChecklist(CRM_ALL_DONE, {
+	pembiasaanWajib: true,
+}).items.map((i) => i.key);
 const setCrm = (id: number, values: Partial<typeof crmData.$inferInsert>) =>
 	db.update(crmData).set(values).where(eq(crmData.studentId, id));
 const done = async (id: number, name: string) =>
@@ -371,7 +368,14 @@ describe("R3/R11: presensi", () => {
 		for (const recordId of records) {
 			await ods("PATCH", `${id}/ods/${recordId}`, { status: "hadir" });
 		}
-		await setCrm(id, { ...COMPLETE, isAcc: true, status: "ACC" });
+		// Pembiasaan hanya mencabut ACC bila diwajibkan saat ACC diberikan
+		setCrmRulesCache({ pembiasaanWajib: true });
+		await setCrm(id, {
+			...COMPLETE,
+			isAcc: true,
+			status: "ACC",
+			accChecklistKeys: ACC_KEYS_WITH_PEMBIASAAN,
+		});
 		await ods("PATCH", `${id}/ods/${records[0]}`, { status: "izin" });
 		expect((await row(id))?.isAcc).toBe(true);
 		await ods("PATCH", `${id}/ods/${records[0]}`, { status: "alpha" });
@@ -388,6 +392,20 @@ describe("R3/R11: presensi", () => {
 		expect(await auditsFor(id, "CRM_ATTENDANCE_APPROVAL_REVOKED")).toHaveLength(
 			1,
 		);
+		setCrmRulesCache(DEFAULT_CRM_RULES);
+	});
+
+	it("bawaan (pembiasaan tidak wajib): pembiasaan turun tidak mencabut ACC", async () => {
+		const other = await makeStudent("pembiasaan-bebas");
+		await setCrm(other, {
+			...COMPLETE,
+			isAcc: true,
+			status: "ACC",
+			accChecklistKeys: computeCrmChecklist(COMPLETE).items.map((i) => i.key),
+		});
+		await setCrm(other, { practiceAttendance: false });
+		await refreshCrmStatus(other, { reason: "uji" });
+		expect((await row(other))?.isAcc).toBe(true);
 	});
 
 	it("persetujuan lama tidak dicabut hanya karena sinkron ulang", async () => {
@@ -407,10 +425,10 @@ describe("R3/R11: presensi", () => {
 describe("R4: keputusan akhir memeriksa ACC panel", () => {
 	it("menolak tanpa ACC, menerima bila lengkap, dan tetap bisa dicabut", async () => {
 		const id = await makeStudent("final");
-		const evaluate = (evaluatorDecision: string) =>
+		const evaluate = (evaluatorDecision: string, evaluatorNotes?: string) =>
 			call("PATCH", `/students/${id}/final-decision`, {
 				as: "evaluator",
-				body: { evaluatorDecision },
+				body: { evaluatorDecision, evaluatorNotes },
 			});
 		const approve = (isApproved: boolean) =>
 			call("PATCH", `/students/${id}/final-decision/director-approval`, {
@@ -420,8 +438,12 @@ describe("R4: keputusan akhir memeriksa ACC panel", () => {
 		const denied = await evaluate("layak_berangkat");
 		expect(denied.status).toBe(400);
 		expect(denied.json.message).toContain("CRM");
-		// Keputusan antara memang dibuat sebelum semua ACC
-		expect((await evaluate("lanjut_interview")).status).toBe(200);
+		// Keputusan satu langkah (PR #4): Belum Layak (remedial) boleh sebelum
+		// semua ACC, tetapi wajib beralasan
+		expect((await evaluate("remedial")).status).toBe(400);
+		expect((await evaluate("remedial", "Bahasa perlu diulang")).status).toBe(
+			200,
+		);
 
 		for (const table of [pmbData, financeData, academicData, internshipData]) {
 			await db
@@ -479,16 +501,23 @@ describe("R4: keputusan akhir memeriksa ACC panel", () => {
 		expect(onlyCrm.json.message).toEndWith("belum ACC: CRM.");
 
 		await setCrm(id, COMPLETE);
+		await ensureMonitoringLogs(id);
 		expect(
 			(await call("POST", `/students/${id}/crm/acc`, { as: "crm" })).status,
 		).toBe(200);
 		expect((await evaluate("layak_berangkat")).status).toBe(200);
+		// Keputusan satu langkah: Layak Berangkat = sekaligus persetujuan Direktur
+		const decided = await db.query.finalDecision.findFirst({
+			where: eq(finalDecision.studentId, id),
+		});
+		expect(decided?.isApprovedByDirector).toBe(true);
+		// Persetujuan bisa dicabut, dan tidak bisa disetujui ulang selama
+		// ACC panel belum lengkap
+		expect((await approve(false)).status).toBe(200);
 		await setCrm(id, { isAcc: false });
 		expect((await approve(true)).status).toBe(400);
 		await setCrm(id, { isAcc: true });
 		expect((await approve(true)).status).toBe(200);
-		await setCrm(id, { isAcc: false });
-		expect((await approve(false)).status).toBe(200);
 	});
 });
 
@@ -544,7 +573,7 @@ describe("R6: progres di daftar mahasiswa", () => {
 		);
 		const list = res.json.data?.data ?? res.json.data;
 		const item = list.find((s: any) => s.student.id === id);
-		expect(computeCrmChecklist(item.crm).completed).toBe(12);
+		expect(computeCrmChecklist(item.crm).completed).toBe(16);
 	});
 });
 
@@ -667,12 +696,11 @@ describe("R9/R15: ACC", () => {
 		const id = await makeStudent("balapan");
 		for (let i = 0; i < 40; i++) {
 			await setCrm(id, { ...COMPLETE, isAcc: false, status: "AMAN" });
+			// Monitoring otomatis: checklist turun karena catatan orang tua diarsipkan
+			const logId = await ensureMonitoringLogs(id);
 			await Promise.all([
 				call("POST", `/students/${id}/crm/acc`, { as: "crm" }),
-				call("PATCH", `/students/${id}/crm`, {
-					as: "crm",
-					body: { isMonitoringParent: false },
-				}),
+				call("DELETE", `/students/${id}/crm/log/${logId}`, { as: "crm" }),
 			]);
 			const crm = await row(id);
 			expect([crm?.isAcc, crm?.status]).toEqual([false, "PROSES"]);
@@ -686,6 +714,7 @@ describe("R9/R15: ACC", () => {
 		expect((await cancel()).status).toBe(200);
 		expect(await auditsFor(id, "CRM_ACC_REVOKED")).toHaveLength(0);
 		await setCrm(id, COMPLETE);
+		await ensureMonitoringLogs(id);
 		await call("POST", `/students/${id}/crm/acc`, { as: "crm" });
 		expect((await row(id))?.accBy).toBe(userIds.crm);
 		expect((await cancel()).status).toBe(200);
@@ -848,9 +877,16 @@ describe("Rekap kehadiran manual (academic-data)", () => {
 				body,
 			});
 		await patch({ attendancePiketTotal: 10, attendancePiketPresent: 10 });
-		await setCrm(id, { ...COMPLETE, isAcc: true, status: "ACC" });
+		setCrmRulesCache({ pembiasaanWajib: true });
+		await setCrm(id, {
+			...COMPLETE,
+			isAcc: true,
+			status: "ACC",
+			accChecklistKeys: ACC_KEYS_WITH_PEMBIASAAN,
+		});
 		await patch({ attendancePiketPresent: 5 });
 		const crm = await row(id);
+		setCrmRulesCache(DEFAULT_CRM_RULES);
 		expect([crm?.practiceAttendance, crm?.isAcc]).toEqual([false, false]);
 	});
 });

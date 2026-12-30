@@ -7,7 +7,7 @@ import { db } from "../src/db";
 import { financeData, pmbPaymentPlan, students, users } from "../src/db/schema";
 import { JWT_SECRET } from "../src/middleware/auth";
 
-describe("Waiting list: penerbitan tagihan (VA cukup nomor VA)", () => {
+describe("Waiting list: penerbitan tagihan (VA, rekening, tunai)", () => {
 	let token: string;
 	let studentId: number;
 
@@ -112,6 +112,48 @@ describe("Waiting list: penerbitan tagihan (VA cukup nomor VA)", () => {
 		});
 		expect(plan?.pendaftaranDp).toBe(2000000);
 		expect(plan?.billingBankName).toBe("BCA");
+	});
+
+	it("VA tanpa nomor dan tunai tanpa nominal ditolak 400", async () => {
+		const va = await patch({ billingType: "va", billingNumber: "  " });
+		expect(va.status).toBe(400);
+		const tunai = await patch({ billingType: "tunai" });
+		expect(tunai.status).toBe(400);
+	});
+
+	it("Tunai: cukup nominal, nomor dan bank tagihan lama dikosongkan", async () => {
+		const res = await patch({
+			billingType: "tunai",
+			billingNumber: "999",
+			billingBankName: "BCA",
+			nominal: 10000000,
+		});
+		expect(res.status).toBe(200);
+		const plan = await db.query.pmbPaymentPlan.findFirst({
+			where: eq(pmbPaymentPlan.studentId, studentId),
+		});
+		expect(plan?.billingType).toBe("tunai");
+		expect(plan?.billingNumber).toBeNull();
+		expect(plan?.billingBankName).toBeNull();
+		expect(plan?.pendaftaranDp).toBe(10000000);
+		expect(plan?.billingDueDate).not.toBeNull();
+		const fin = await db.query.financeData.findFirst({
+			where: eq(financeData.studentId, studentId),
+		});
+		expect(fin?.registrasiNominal).toBe(10000000);
+	});
+
+	it("VA dengan nominal: nominal ikut diperbarui", async () => {
+		const res = await patch({
+			billingType: "va",
+			billingNumber: "1234567890",
+			nominal: 7000000,
+		});
+		expect(res.status).toBe(200);
+		const plan = await db.query.pmbPaymentPlan.findFirst({
+			where: eq(pmbPaymentPlan.studentId, studentId),
+		});
+		expect(plan?.pendaftaranDp).toBe(7000000);
 	});
 
 	it("Waiting list tidak muncul di daftar mahasiswa, kecuali includeWaiting", async () => {

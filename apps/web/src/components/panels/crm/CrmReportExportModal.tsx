@@ -1,15 +1,6 @@
 "use client";
 
-import {
-	Download,
-	ExternalLink,
-	FileDown,
-	FileText,
-	Loader2,
-	MessageSquare,
-	Printer,
-	X,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 import React, { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -87,6 +78,7 @@ export function CrmReportExportModal({
 				quality: 0.98,
 				pixelRatio: 2,
 				backgroundColor: "#ffffff",
+				style: { margin: "0", border: "none", boxShadow: "none" },
 			});
 			pdf.addImage(
 				imgPage1,
@@ -106,6 +98,7 @@ export function CrmReportExportModal({
 					quality: 0.98,
 					pixelRatio: 2,
 					backgroundColor: "#ffffff",
+					style: { margin: "0", border: "none", boxShadow: "none" },
 				});
 				pdf.addImage(
 					imgPage2,
@@ -143,69 +136,39 @@ export function CrmReportExportModal({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="w-[96vw] sm:max-w-4xl max-h-[94vh] flex flex-col p-0 gap-0 overflow-hidden rounded-2xl border-slate-200 bg-white z-[60]">
 				{/* Modal Header */}
-				<DialogHeader className="p-4 sm:p-5 pb-3 border-b border-slate-200 shrink-0 bg-white pr-14 flex flex-row items-center justify-between">
-					<div className="min-w-0 pr-4">
-						<DialogTitle className="flex items-center gap-2 text-slate-900 text-base sm:text-lg font-bold">
-							<FileDown className="w-5 h-5 text-[#0517B0] shrink-0" />
-							<span>Ekspor Rekapitulasi Perkembangan Mahasiswa</span>
-						</DialogTitle>
-						<DialogDescription className="text-xs text-slate-500 truncate mt-0.5">
-							Laporan resmi berkala kehadiran, hafalan, dan kedisiplinan untuk
-							Orang Tua / Wali Murid:{" "}
-							<span className="font-semibold text-slate-700">
-								{studentName} ({nim})
-							</span>
-						</DialogDescription>
-					</div>
-
-					<div className="flex items-center gap-2 shrink-0">
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							onClick={handleOpenStandalonePrint}
-							className="h-8 text-xs font-semibold gap-1.5 shrink-0 border-slate-200 hover:bg-slate-50 cursor-pointer shadow-2xs hidden sm:flex"
-							title="Buka tampilan cetak penuh di tab baru"
-						>
-							<ExternalLink className="w-3.5 h-3.5 text-[#0517B0]" />
-							<span>Buka Halaman Cetak</span>
-						</Button>
-					</div>
+				<DialogHeader className="shrink-0 border-b border-slate-200 bg-white p-4 pr-14 sm:p-6 sm:pr-14">
+					<DialogTitle className="text-base font-bold text-slate-900 sm:text-lg">
+						Ekspor Rekap Perkembangan
+					</DialogTitle>
+					<DialogDescription className="sr-only">
+						Laporan berkala kehadiran, hafalan, dan kedisiplinan untuk orang tua
+						atau wali: {studentName} ({nim})
+					</DialogDescription>
 				</DialogHeader>
 
-				{/* Modal Body: Controls & Interactive Preview Sheet */}
-				<div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-100/80 space-y-4">
-					{/* Controls Box: Catatan Tambahan CRM untuk Wali */}
-					<div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs space-y-2">
-						<div className="flex items-center justify-between">
-							<Label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-								<MessageSquare className="w-3.5 h-3.5 text-[#0517B0]" />
-								Catatan / Evaluasi Tambahan CRM untuk Orang Tua (Opsional):
-							</Label>
-							<span className="text-[11px] text-slate-400">
-								Teks ini akan otomatis tercantum pada Bagian IV dokumen laporan
-							</span>
-						</div>
+				{/* Modal Body: Catatan & pratinjau lembar */}
+				<div className="flex-1 space-y-4 overflow-y-auto bg-slate-100/80 p-4 sm:p-6">
+					<div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
+						<Label
+							htmlFor="crm-report-notes"
+							className="text-sm font-semibold leading-snug text-slate-800"
+						>
+							Catatan untuk orang tua (opsional, tercantum di Bagian IV)
+						</Label>
 						<Textarea
+							id="crm-report-notes"
 							placeholder="Contoh: Ananda menunjukkan peningkatan pada setoran hafalan kosakata bahasa asing. Dimohon bantuan orang tua untuk terus mengingatkan kehadiran perkuliahan tepat waktu..."
 							value={customNotes}
 							onChange={(e) => setCustomNotes(e.target.value)}
 							rows={2}
-							className="text-xs bg-slate-50/50 border-slate-200 focus:bg-white resize-none"
+							className="resize-none border-slate-200 bg-slate-50/50 text-base focus:bg-white sm:text-sm"
 						/>
 					</div>
 
-					{/* Label Pratinjau Kertas A4 */}
-					<div className="flex items-center justify-between px-1">
-						<span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-							Pratinjau Lembar Cetak Dokumen Resmi (Format Standar A4)
-						</span>
-						<span className="text-[11px] text-slate-400">
-							Format rapi, bergaris kop formal & bebas tumpang tindih
-						</span>
-					</div>
+					<p className="px-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
+						Pratinjau (A4)
+					</p>
 
-					{/* A4 Paper Container with Real Sheets */}
 					<div className="flex flex-col items-center gap-6 overflow-x-auto py-2">
 						<StudentProgressReportSheet
 							student={student}
@@ -221,54 +184,40 @@ export function CrmReportExportModal({
 					</div>
 				</div>
 
-				{/* Modal Footer: Action Buttons */}
-				<DialogFooter className="m-0 p-3.5 sm:p-4 border-t border-slate-200 bg-white shrink-0 flex flex-col sm:flex-row items-center justify-between gap-2.5">
-					<div className="text-[11px] text-slate-500 hidden sm:block">
-						Mendukung penyimpanan langsung format PDF atau cetak printer fisik.
-					</div>
-
-					<div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							onClick={() => onOpenChange(false)}
-							className="text-xs h-9 px-4 rounded-xl border-slate-200 hover:bg-slate-100 cursor-pointer"
-						>
-							Tutup
-						</Button>
-
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							onClick={handleOpenStandalonePrint}
-							className="text-xs h-9 px-3.5 rounded-xl border-slate-300 text-slate-700 hover:bg-slate-50 gap-1.5 cursor-pointer font-semibold sm:hidden"
-						>
-							<ExternalLink className="w-3.5 h-3.5" />
-							Cetak Tab Baru
-						</Button>
-
-						<Button
-							type="button"
-							size="sm"
-							onClick={handleDownloadPdf}
-							disabled={isExporting}
-							className="bg-[#0517B0] hover:bg-blue-800 text-white text-xs font-bold h-9 px-4 rounded-xl gap-2 cursor-pointer shadow-xs"
-						>
-							{isExporting ? (
-								<>
-									<Loader2 className="w-3.5 h-3.5 animate-spin" />
-									<span>Mengekspor Rekap...</span>
-								</>
-							) : (
-								<>
-									<Download className="w-3.5 h-3.5" />
-									<span>Eksport Rekap</span>
-								</>
-							)}
-						</Button>
-					</div>
+				{/* Modal Footer */}
+				<DialogFooter className="m-0 shrink-0 flex-col-reverse gap-2 border-t border-slate-200 bg-white p-4 sm:flex-row sm:justify-end sm:p-4">
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => onOpenChange(false)}
+						className="h-11 cursor-pointer border-slate-200 text-sm font-semibold"
+					>
+						Tutup
+					</Button>
+					<Button
+						type="button"
+						variant="outline"
+						onClick={handleOpenStandalonePrint}
+						title="Buka tampilan cetak penuh di tab baru"
+						className="h-11 cursor-pointer border-slate-200 text-sm font-semibold text-slate-700"
+					>
+						Buka Halaman Cetak
+					</Button>
+					<Button
+						type="button"
+						onClick={handleDownloadPdf}
+						disabled={isExporting}
+						className="h-11 cursor-pointer bg-[#0517B0] text-sm font-semibold text-white hover:bg-blue-800"
+					>
+						{isExporting ? (
+							<>
+								<Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+								Mengekspor Rekap...
+							</>
+						) : (
+							"Eksport Rekap"
+						)}
+					</Button>
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>

@@ -161,6 +161,8 @@ export const internshipData = pgTable(
 		agenPelunasanVerifiedBy: integer("agen_pelunasan_verified_by").references(
 			() => users.id,
 		),
+		// Total biaya agensi. Termin DP/pelunasan di atas kini diturunkan dari tabel agency_payments.
+		agenTotalNominal: integer("agen_total_nominal"),
 
 		// Dana Talangan - Tahap 1 & 2: kolom lama, tidak dipakai lagi. Sumber dana
 		// talangan ada di Finance (finance_data); kolom ini tidak bisa diubah lewat API.

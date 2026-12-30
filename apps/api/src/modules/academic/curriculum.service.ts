@@ -19,6 +19,10 @@ import {
 	users,
 } from "../../db/schema";
 import { cacheDel, cacheFetch, cacheInvalidatePattern } from "../../lib/cache";
+import {
+	pindahkanAngkatanTetap,
+	semesterBerikutnya,
+} from "./pergantian-semester";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. ACTIVE TERM PROVIDER
@@ -507,10 +511,15 @@ export async function previewSemesterRollover(
 		string,
 		{ currentSem: number; nextSem: number; count: number }
 	> = {};
+	let totalStudentsToPromote = 0;
 	for (const s of activeStudents) {
 		const currentSem = s.currentSemester || 1;
-		const nextSem = Math.min(6, currentSem + 1);
-		const key = `Angkatan ${s.cohort} (Sem ${currentSem} -> ${nextSem})`;
+		const nextSem = semesterBerikutnya(s, targetTerm);
+		if (nextSem > currentSem) totalStudentsToPromote++;
+		const key =
+			nextSem > currentSem
+				? `Angkatan ${s.cohort} (Sem ${currentSem} -> ${nextSem})`
+				: `Angkatan ${s.cohort} (tetap di Sem ${currentSem})`;
 		if (!promotionSummary[key]) {
 			promotionSummary[key] = { currentSem, nextSem, count: 0 };
 		}
@@ -528,7 +537,7 @@ export async function previewSemesterRollover(
 			name: targetTerm.name,
 			status: targetTerm.status,
 		},
-		totalStudentsToPromote: activeStudents.length,
+		totalStudentsToPromote,
 		unassignedGradesCount: unassignedGrades[0]?.count || 0,
 		promotionSummary,
 		isReadyToClose: (unassignedGrades[0]?.count || 0) === 0,
@@ -565,6 +574,11 @@ export async function executeSemesterRollover(
 		.returning();
 
 	try {
+		// Sebelum nilai dikunci: kelas angkatan yang tidak naik ikut ke periode tujuan
+		await db.transaction((tx) =>
+			pindahkanAngkatanTetap(tx, sourceTermId, targetTerm),
+		);
+
 		// TAHAP 1: Kunci & Tutup Periode Sumber (Task 5.3)
 		await db
 			.update(academicTerms)
@@ -620,7 +634,7 @@ export async function executeSemesterRollover(
 		let promotedCount = 0;
 		for (const s of activeStudents) {
 			const currentSem = s.currentSemester || 1;
-			const nextSem = Math.min(6, currentSem + 1);
+			const nextSem = semesterBerikutnya(s, targetTerm);
 
 			// Update semester saat ini pada profil
 			await db
@@ -642,7 +656,7 @@ export async function executeSemesterRollover(
 				})
 				.onConflictDoNothing();
 
-			promotedCount++;
+			if (nextSem > currentSem) promotedCount++;
 		}
 
 		// Log penyelesaian sukses

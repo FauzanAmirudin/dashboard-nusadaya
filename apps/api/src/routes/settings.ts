@@ -7,8 +7,35 @@ import {
 	masterServiceTags,
 	programFeeDefaults,
 } from "../db/schema";
+import { getCrmRules, saveCrmRules } from "../lib/crm-rules";
+import { hasRole } from "../lib/permissions";
 
 export const settingsRoutes = new Elysia({ prefix: "/settings" })
+	// Aturan ACC CRM (mis. Kehadiran & Pembiasaan wajib atau tidak)
+	.get("/crm-rules", ({ user, set }: any) => {
+		if (!user) {
+			set.status = 401;
+			return { success: false, message: "Sesi login berakhir." };
+		}
+		return { success: true, data: getCrmRules() };
+	})
+	.put(
+		"/crm-rules",
+		async ({ body, set, user, request }: any) => {
+			if (!hasRole(user, "superadmin")) {
+				set.status = 403;
+				return {
+					success: false,
+					message: "Hanya superadmin yang dapat mengubah aturan ACC CRM.",
+				};
+			}
+			// ACC yang sudah diberikan tidak dicabut massal: syarat baru berlaku
+			// untuk ACC berikutnya (lihat accChecklistKeys di crm-checklist)
+			const data = await saveCrmRules(body, { user, request });
+			return { success: true, data };
+		},
+		{ body: t.Object({ pembiasaanWajib: t.Boolean() }) },
+	)
 	// Master Event Types
 	.get("/master-events", async () => {
 		const data = await db.query.masterEventTypes.findMany();

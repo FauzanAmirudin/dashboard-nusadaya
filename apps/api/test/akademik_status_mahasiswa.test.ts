@@ -18,6 +18,7 @@ import { cacheDel } from "../src/lib/cache";
 import { getActiveAcademicTerm } from "../src/modules/academic/curriculum.service";
 import * as S from "../src/modules/academic/student-status.service";
 import { getStudentLoginBlock } from "../src/modules/auth/service/auth.service";
+import { buatMahasiswaUji, hapusMahasiswaUji, hari } from "./mahasiswa-uji";
 
 describe("Cuti, aktif kembali, mengundurkan diri & DO (prototipe Bab 17–18)", () => {
 	it("semua skenario prototipe terpenuhi", async () => {
@@ -42,9 +43,7 @@ describe("Cuti, aktif kembali, mengundurkan diri & DO (prototipe Bab 17–18)", 
 				.where(eq(academicTerms.id, term.id));
 			await cacheDel("cache:academic-term:active");
 		};
-		const st = (await db.query.students.findFirst({
-			where: eq(students.id, 347),
-		}))!;
+		const st = await buatMahasiswaUji();
 		const orig = {
 			currentSemester: st.currentSemester,
 			studentStatus: st.studentStatus,
@@ -66,7 +65,7 @@ describe("Cuti, aktif kembali, mengundurkan diri & DO (prototipe Bab 17–18)", 
 			.set({ paId: pa.id, currentSemester: 1 })
 			.where(eq(students.id, st.id));
 		try {
-			await setKrs("2027-01-10");
+			await setKrs(hari(30));
 			await expectErr(
 				S.submitStudentRequest({
 					studentId: st.id,
@@ -80,7 +79,7 @@ describe("Cuti, aktif kembali, mengundurkan diri & DO (prototipe Bab 17–18)", 
 				.update(students)
 				.set({ currentSemester: 3 })
 				.where(eq(students.id, st.id));
-			await setKrs("2026-11-01");
+			await setKrs(hari(-30));
 			await expectErr(
 				S.submitStudentRequest({
 					studentId: st.id,
@@ -90,7 +89,7 @@ describe("Cuti, aktif kembali, mengundurkan diri & DO (prototipe Bab 17–18)", 
 				}),
 				"Cuti setelah masa KRS dibuka",
 			);
-			await setKrs("2027-01-10");
+			await setKrs(hari(30));
 			const big = await S.submitStudentRequest({
 				studentId: st.id,
 				actorId,
@@ -257,7 +256,7 @@ describe("Cuti, aktif kembali, mengundurkan diri & DO (prototipe Bab 17–18)", 
 				studentId: st.id,
 				letterNumber: "SP-01/2026",
 				level: 1,
-				issuedAt: "2026-11-01",
+				issuedAt: hari(-30),
 				reason: "Tidak isi KRS",
 				considerationNote: "Masih bisa dibina",
 			});
@@ -303,6 +302,7 @@ describe("Cuti, aktif kembali, mengundurkan diri & DO (prototipe Bab 17–18)", 
 			await db.update(students).set(orig).where(eq(students.id, st.id));
 			await setKrs(origKrs);
 			console.log("Data uji dibersihkan.");
+			await hapusMahasiswaUji(st.id);
 		}
 		expect(failures).toEqual([]);
 	}, 60000);

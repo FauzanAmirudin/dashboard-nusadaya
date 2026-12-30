@@ -42,6 +42,8 @@ interface DocumentUploadProps {
 	onDocumentsLoaded?: (documents: any[]) => void;
 	hideLabel?: boolean;
 	viewUrlBase?: string;
+	/** Tanpa kotak bergaris di sekitar tiap berkas (untuk dipakai di dalam kartu). */
+	flat?: boolean;
 	/** Tidak dipakai lagi: semua kartu berkas memakai satu tampilan. */
 	layout?: "horizontal" | "stacked";
 	className?: string;
@@ -64,6 +66,7 @@ export function DocumentUpload({
 	viewUrlBase,
 	className,
 	refreshKey,
+	flat = false,
 }: DocumentUploadProps) {
 	const { token } = useAuthStore();
 	// Pas foto diunggah sebagai gambar (JPG/PNG), berkas lain PDF.
@@ -263,7 +266,7 @@ export function DocumentUpload({
 			{documents.map((doc, index) => (
 				<div
 					key={doc.id}
-					className="flex w-full flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4"
+					className={`flex w-full flex-col gap-3 ${flat ? "" : "rounded-xl border border-slate-200 bg-white p-4"}`}
 				>
 					<div className="min-w-0">
 						<p

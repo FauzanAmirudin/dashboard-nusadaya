@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { runAkademikAlurBaruSteps } from "./migrate_akademik_alur_baru";
+import { runKolomPanelSteps } from "./migrate_kolom_panel";
 import * as schema from "./schema";
 
 const connectionString =
@@ -20,6 +21,8 @@ export const client = postgres(connectionString, {
 export const db = drizzle(client, { schema });
 
 export async function ensureDatabaseSchema() {
+	// Di luar try: tetap jalan walau langkah lain gagal, agar profil tidak galat 500
+	await runKolomPanelSteps(client);
 	try {
 		await client`
 			ALTER TABLE users 
@@ -829,6 +832,10 @@ export async function ensureDatabaseSchema() {
 
 			-- Default seedings (Idempotent)
 			INSERT INTO attendance_checkpoint_config (type, label, latitude, longitude, radius_meters, is_active, notes)
+			SELECT 'baris_pagi', 'Kampus Nusadaya Academy Bandar Lampung', -5.40145, 105.2114, 150, true, 'Jl. Raden Imba Kusuma Ratu, Langkapura, Kec. Langkapura, Kota Bandar Lampung, Lampung 35116'
+			WHERE NOT EXISTS (SELECT 1 FROM attendance_checkpoint_config WHERE type = 'baris_pagi' AND cohort IS NULL);
+
+			INSERT INTO attendance_checkpoint_config (type, label, latitude, longitude, radius_meters, is_active, notes)
 			SELECT 'kuliah', 'Kampus Nusadaya Academy Bandar Lampung', -5.40145, 105.2114, 150, true, 'Jl. Raden Imba Kusuma Ratu, Langkapura, Kec. Langkapura, Kota Bandar Lampung, Lampung 35116'
 			WHERE NOT EXISTS (SELECT 1 FROM attendance_checkpoint_config WHERE type = 'kuliah' AND cohort IS NULL);
 
@@ -839,6 +846,10 @@ export async function ensureDatabaseSchema() {
 			INSERT INTO attendance_checkpoint_config (type, label, latitude, longitude, radius_meters, is_active, notes)
 			SELECT 'ods', 'Kampus Nusadaya Academy Bandar Lampung', -5.40145, 105.2114, 150, true, 'Jl. Raden Imba Kusuma Ratu, Langkapura, Kec. Langkapura, Kota Bandar Lampung, Lampung 35116'
 			WHERE NOT EXISTS (SELECT 1 FROM attendance_checkpoint_config WHERE type = 'ods' AND cohort IS NULL);
+
+			INSERT INTO morning_assembly_schedule_config (cohort, day_of_week, target_time, check_in_window_start, check_in_window_end, location, rombel, is_active)
+			SELECT 16, 1, '06:22', '05:30', '07:00', 'Lapangan Utama Kampus', 'Semua', true
+			WHERE NOT EXISTS (SELECT 1 FROM morning_assembly_schedule_config WHERE cohort = 17);
 
 			-- FIN-02: 4 Termin Baku Biaya & Pemisahan Kontrak vs Suhan
 			ALTER TABLE finance_data ADD COLUMN IF NOT EXISTS mandiri_semester_paid_date TIMESTAMP;
@@ -1013,7 +1024,29 @@ export async function ensureDatabaseSchema() {
 			  ADD COLUMN IF NOT EXISTS agen_dp_nominal INTEGER,
 			  ADD COLUMN IF NOT EXISTS agen_pelunasan_paid BOOLEAN DEFAULT false,
 			  ADD COLUMN IF NOT EXISTS agen_pelunasan_date TIMESTAMP,
-			  ADD COLUMN IF NOT EXISTS agen_pelunasan_nominal INTEGER;
+			  ADD COLUMN IF NOT EXISTS agen_pelunasan_nominal INTEGER,
+			  ADD COLUMN IF NOT EXISTS agen_total_nominal INTEGER;
+
+			-- FINANCE: Pembayaran ke agensi mitra (satu baris per pembayaran, bukti wajib)
+			CREATE TABLE IF NOT EXISTS agency_payments (
+			  id SERIAL PRIMARY KEY,
+			  student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+			  nominal INTEGER NOT NULL,
+			  paid_date DATE NOT NULL,
+			  created_by INTEGER REFERENCES users(id),
+			  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+			);
+			CREATE INDEX IF NOT EXISTS idx_agency_payments_student_id ON agency_payments(student_id);
+			DO $$
+			BEGIN
+			  IF NOT EXISTS (SELECT 1 FROM app_migrations WHERE name = 'agency_payments_cascade_v1') THEN
+			    ALTER TABLE agency_payments DROP CONSTRAINT IF EXISTS agency_payments_student_id_fkey;
+			    ALTER TABLE agency_payments
+			      ADD CONSTRAINT agency_payments_student_id_fkey
+			      FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE;
+			    INSERT INTO app_migrations (name) VALUES ('agency_payments_cascade_v1');
+			  END IF;
+			END $$;
 
 			-- SEGMEN 25 POIN 3: Perluasan tabel audit_logs untuk modul Audit Trail
 			ALTER TABLE audit_logs

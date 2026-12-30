@@ -59,8 +59,22 @@ describe("Periode Akademik, Kurikulum Paket Semester, KRS & Rollover (Fase 1 s.d
 			.where(eq(academicTerms.id, fixtureTerm.id));
 		await cacheDel("cache:academic-term:active");
 	};
+	let semesterAsli: { id: number; semester: number | null }[] = [];
+
+	// Pergantian semester menaikkan semua mahasiswa aktif; kembalikan semesternya
+	afterAll(async () => {
+		for (const { id, semester } of semesterAsli) {
+			await db
+				.update(students)
+				.set({ currentSemester: semester })
+				.where(eq(students.id, id));
+		}
+	});
 
 	beforeAll(async () => {
+		semesterAsli = await db
+			.select({ id: students.id, semester: students.currentSemester })
+			.from(students);
 		adminUser = await db.query.users.findFirst({
 			where: eq(users.role, "superadmin"),
 		});

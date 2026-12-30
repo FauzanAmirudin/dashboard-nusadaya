@@ -1,7 +1,7 @@
 /**
  * Mahasiswa menghapus laporan CRM & video pra-magang selama masih menunggu
  * diperiksa (9 Des 2026). Setelah diverifikasi/disetujui, hapus ditolak.
- * Menulis ke DB lokal (mahasiswa 250001), lalu memulihkannya.
+ * Menulis ke DB lokal (mahasiswa uji), lalu menghapusnya.
  */
 import { afterAll, describe, expect, it } from "bun:test";
 import { jwt } from "@elysiajs/jwt";
@@ -11,6 +11,7 @@ import { app } from "../src";
 import { db } from "../src/db";
 import { auditLogs, crmData, crmDocuments, students } from "../src/db/schema";
 import { JWT_SECRET } from "../src/middleware/auth";
+import { buatMahasiswaUji, hapusMahasiswaUji } from "./mahasiswa-uji";
 
 async function tokenFor(role: string, id: number) {
 	const signer = new Elysia()
@@ -29,16 +30,11 @@ const del = (token: string, path: string) =>
 		}),
 	);
 
-const student = await db.query.students.findFirst({
-	where: eq(students.nim, "250001"),
-});
-const sid = student?.id ?? 0;
-const uid = student?.studentUserId ?? 0;
+const student = await buatMahasiswaUji();
+const sid = student.id;
+const uid = student.studentUserId as number;
 const other = await db.query.students.findFirst({
 	where: ne(students.id, sid),
-});
-const crmBefore = await db.query.crmData.findFirst({
-	where: eq(crmData.studentId, sid),
 });
 const docIds: number[] = [];
 
@@ -55,10 +51,7 @@ const auditOf = (action: string, entityId: number) =>
 afterAll(async () => {
 	if (docIds.length)
 		await db.delete(crmDocuments).where(inArray(crmDocuments.id, docIds));
-	if (crmBefore) {
-		const { id: _id, studentId: _sid, ...rest } = crmBefore;
-		await db.update(crmData).set(rest).where(eq(crmData.studentId, sid));
-	}
+	await hapusMahasiswaUji(sid);
 });
 
 const addDoc = async (studentId: number, isVerified: boolean) => {

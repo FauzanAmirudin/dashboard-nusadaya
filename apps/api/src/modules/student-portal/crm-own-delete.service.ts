@@ -22,6 +22,11 @@ const ODS_INDEX: Record<string, number> = {
 	ods_3_report: 2,
 	ods_4_report: 3,
 	ods_5_report: 4,
+	ods_6_report: 5,
+	ods_7_report: 6,
+	ods_8_report: 7,
+	ods_9_report: 8,
+	ods_10_report: 9,
 };
 
 function deny(status: number, message: string): DeleteResult {

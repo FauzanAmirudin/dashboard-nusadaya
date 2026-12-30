@@ -1,6 +1,6 @@
 /**
  * Unggah pas foto wajib gambar JPG/JPEG/PNG (PDF ditolak); berkas lain tetap PDF.
- * Menulis ke DB lokal (mahasiswa 250001) lalu memulihkannya.
+ * Menulis ke DB lokal (mahasiswa uji) lalu menghapusnya.
  */
 import { afterAll, describe, expect, it } from "bun:test";
 import { jwt } from "@elysiajs/jwt";
@@ -8,9 +8,10 @@ import { eq, inArray } from "drizzle-orm";
 import { Elysia } from "elysia";
 import { app } from "../src";
 import { db } from "../src/db";
-import { pmbData, pmbDocuments, students, users } from "../src/db/schema";
+import { pmbData, pmbDocuments, users } from "../src/db/schema";
 import { JWT_SECRET } from "../src/middleware/auth";
 import { fileService } from "../src/modules/file/service/file.service";
+import { buatMahasiswaUji, hapusMahasiswaUji } from "./mahasiswa-uji";
 
 const PNG = Uint8Array.from(
 	atob(
@@ -18,15 +19,10 @@ const PNG = Uint8Array.from(
 	),
 	(c) => c.charCodeAt(0),
 );
-const student = await db.query.students.findFirst({
-	where: eq(students.nim, "250001"),
-});
-const sid = student?.id ?? 0;
+const student = await buatMahasiswaUji();
+const sid = student.id;
 const staff = await db.query.users.findFirst({
 	where: eq(users.role, "pmb"),
-});
-const before = await db.query.pmbData.findFirst({
-	where: eq(pmbData.studentId, sid),
 });
 
 async function pmbToken() {
@@ -73,10 +69,7 @@ afterAll(async () => {
 				mine.map((d) => d.id),
 			),
 		);
-	if (before) {
-		const { id: _i, studentId: _s, ...rest } = before;
-		await db.update(pmbData).set(rest).where(eq(pmbData.studentId, sid));
-	}
+	await hapusMahasiswaUji(sid);
 });
 
 describe("unggah pas foto", () => {

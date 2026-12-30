@@ -21,6 +21,7 @@ import {
 } from "../src/lib/realtime";
 import { JWT_SECRET } from "../src/middleware/auth";
 import { syncAttendanceAggregate } from "../src/routes/attendance";
+import { CRM_ALL_DONE, ensureMonitoringLogs } from "./crm-acc-uji";
 
 const run = Date.now();
 const tokens: Record<string, string> = {};
@@ -114,27 +115,15 @@ const revokedFor = async (id: number) =>
 		})
 	).map((a) => a.summary ?? "");
 
-const ALL_DONE = {
-	isMonitoringParent: true,
-	isMonitoringIndustry: true,
-	isVocabComplete: true,
-	practiceAttendance: true,
-	isOds1Report: true,
-	isOds2Report: true,
-	isOds3Report: true,
-	isOds4Report: true,
-	isOds5Report: true,
-	isPrammagangReport: true,
-	isMonthlyVideo: true,
-	isTriDharma: true,
-};
+const ALL_DONE = CRM_ALL_DONE;
 
-/** Semua 12 item lengkap dan ACC diberikan lewat API */
+/** Semua 16 item lengkap (dengan catatan monitoring) dan ACC diberikan lewat API */
 const grantAcc = async (id: number, extra: Record<string, unknown> = {}) => {
 	await db
 		.update(crmData)
 		.set({ ...ALL_DONE, isAcc: false, ...extra })
 		.where(eq(crmData.studentId, id));
+	await ensureMonitoringLogs(id);
 	const res = await call("POST", `/students/${id}/crm/acc`, { as: "crm" });
 	expect(res.status).toBe(200);
 };
@@ -201,7 +190,7 @@ describe("CRM tahap 2: ACC dievaluasi ulang dari semua jalur", () => {
 		);
 		expect(res.status).toBe(200);
 		const r = await row(sid);
-		// 11 dari 12 item: status kembali PROSES, bukan tertinggal "ACC"
+		// 15 dari 16 item: status kembali PROSES, bukan tertinggal "ACC"
 		expect([r?.isAcc, r?.status]).toEqual([false, "PROSES"]);
 		expect(
 			(await revokedFor(sid)).some((s) =>

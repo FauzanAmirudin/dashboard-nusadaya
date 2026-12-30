@@ -171,7 +171,7 @@ export default function EvaluatorPanelMahasiswa() {
 								data?.skDocumentUrl ? "text-st-selesai-fg" : "text-slate-500"
 							}
 						>
-							{data?.skDocumentUrl ? "Terbit" : "Belum terbit"}
+							{data?.skDocumentUrl ? "Tersedia" : "Belum diunggah"}
 						</dd>
 					</div>
 				</dl>

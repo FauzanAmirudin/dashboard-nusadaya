@@ -9,6 +9,7 @@ import {
 import { API_URL, api, getToken } from "@/lib/eden";
 import { cn } from "@/lib/utils";
 import { openDocumentReview } from "@/utils/document-review";
+import { ODS_TOTAL } from "@/utils/panel-logic";
 import {
 	Disclosure,
 	EmptyText,
@@ -162,7 +163,7 @@ export function TabODS({
 	return (
 		<div>
 			<Summary
-				main={`${completedOdsCount} dari 5 tahap selesai`}
+				main={`${completedOdsCount} dari ${ODS_TOTAL} tahap selesai`}
 				aside={
 					<p className={isOdsReportVerified ? "text-slate-900" : undefined}>
 						{isOdsReportVerified

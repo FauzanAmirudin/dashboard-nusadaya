@@ -77,7 +77,7 @@ const POST_LABEL: Record<string, string> = {
 /** ods_report/ods_1/ods_1_report → 1; selain laporan ODS → null. */
 function odsNumber(key: string) {
 	if (key === "ods_report") return 1;
-	const m = key.match(/^ods_([1-5])(_report)?$/);
+	const m = key.match(/^ods_(10|[1-9])(_report)?$/);
 	return m ? Number(m[1]) : null;
 }
 
@@ -122,7 +122,7 @@ async function reopenCrmFlags(studentId: number, key: string) {
 		const list: Record<string, unknown>[] = Array.isArray(raw) ? [...raw] : [];
 		if (list[ods - 1]) list[ods - 1] = { ...list[ods - 1], isDone: false };
 		Object.assign(set, {
-			[`isOds${ods}Report`]: false,
+			...(ods <= 5 ? { [`isOds${ods}Report`]: false } : {}),
 			isOdsReport: false,
 			odsDetails: list,
 		});

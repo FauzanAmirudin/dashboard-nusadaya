@@ -4,14 +4,13 @@
  * data asli mahasiswa uji disimpan dulu dan dipulihkan di akhir.
  */
 import { describe, expect, it } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { db } from "../src/db";
 import {
 	academicTerms,
 	courseEnrollments,
+	courses,
 	financeSemesters,
-	krsItems,
-	studentSemesterRegistrations,
 	students,
 	users,
 } from "../src/db/schema";
@@ -24,6 +23,12 @@ import {
 	reviewKrs,
 	submitStudentKrs,
 } from "../src/modules/academic/krs.service";
+import {
+	ANGKATAN_UJI,
+	buatMahasiswaUji,
+	hapusMahasiswaUji,
+	hari,
+} from "./mahasiswa-uji";
 
 describe("Alur KRS: mahasiswa → PA → kelas dosen (prototipe Bab 05–07)", () => {
 	it("semua skenario prototipe terpenuhi", async () => {
@@ -45,74 +50,55 @@ describe("Alur KRS: mahasiswa → PA → kelas dosen (prototipe Bab 05–07)", (
 				.where(eq(academicTerms.id, term.id));
 			await cacheDel("cache:academic-term:active");
 		};
-		const st = (await db.query.students.findFirst({
-			where: eq(students.id, 173),
+		const st = await buatMahasiswaUji();
+		const pengampu = (await db.query.users.findFirst({
+			where: eq(users.role, "dosen"),
 		}))!;
-		const origSem = st.currentSemester;
-		const origSub = st.subProgram;
+		const [kelas] = await db
+			.insert(courses)
+			.values({
+				code: `UJI-KRS-${Date.now()}`,
+				name: "MK Uji KRS",
+				type: "teori",
+				sks: 2,
+				dosenId: pengampu.id,
+				cohort: ANGKATAN_UJI,
+				rombel: "Kelas A",
+				semester: 5,
+				termId: term.id,
+				status: "dibuka",
+			})
+			.returning();
 		await db
 			.update(students)
 			.set({ currentSemester: 5, subProgram: "Malaysia-Hospitality" })
 			.where(eq(students.id, st.id));
-		let finId: number | null = null;
-		// Simpan & lepas sementara KRS/peserta kelas yang sudah ada, lalu pulihkan di akhir
-		const snapReg = await db.query.studentSemesterRegistrations.findFirst({
-			where: and(
-				eq(studentSemesterRegistrations.studentId, st.id),
-				eq(studentSemesterRegistrations.termId, term.id),
-			),
-		});
-		const snapItems = snapReg
-			? await db.query.krsItems.findMany({
-					where: eq(krsItems.registrationId, snapReg.id),
-				})
-			: [];
-		const snapEnr = await db.query.courseEnrollments.findMany({
-			where: and(
-				eq(courseEnrollments.studentId, st.id),
-				eq(courseEnrollments.termId, term.id),
-			),
-		});
-		if (snapReg)
-			await db
-				.delete(studentSemesterRegistrations)
-				.where(eq(studentSemesterRegistrations.id, snapReg.id));
-		await db
-			.delete(courseEnrollments)
-			.where(
-				and(
-					eq(courseEnrollments.studentId, st.id),
-					eq(courseEnrollments.termId, term.id),
-				),
-			);
 		try {
 			await setWin({
-				krsStartDate: "2026-12-10",
-				krsEndDate: "2026-12-16",
-				krsReviewEndDate: "2026-12-19",
-				krsRevisionEndDate: "2026-12-22",
+				krsStartDate: hari(8),
+				krsEndDate: hari(14),
+				krsReviewEndDate: hari(17),
+				krsRevisionEndDate: hari(20),
 			});
 			let v = await getStudentKrsView(st.id);
 			ok(
 				/SPP Semester 5 belum lunas/.test(v.gate.reason || ""),
 				`SPP belum lunas → "${v.gate.reason}"`,
 			);
-			const [fin] = await db
+			await db
 				.insert(financeSemesters)
-				.values({ studentId: st.id, semesterNumber: 5, status: "LUNAS" })
-				.returning();
-			finId = fin.id;
+				.values({ studentId: st.id, semesterNumber: 5, status: "LUNAS" });
 			v = await getStudentKrsView(st.id);
 			ok(
 				v.phase === "belum_dibuka" &&
-					/dibuka mulai 2026-12-10/.test(v.gate.reason || ""),
+					(v.gate.reason || "").includes(`dibuka mulai ${hari(8)}`),
 				`Belum dibuka → "${v.gate.reason}"`,
 			);
 			await setWin({
-				krsStartDate: "2026-11-28",
-				krsEndDate: "2026-12-04",
-				krsReviewEndDate: "2026-12-07",
-				krsRevisionEndDate: "2026-12-10",
+				krsStartDate: hari(-4),
+				krsEndDate: hari(2),
+				krsReviewEndDate: hari(5),
+				krsRevisionEndDate: hari(8),
 			});
 			v = await getStudentKrsView(st.id);
 			ok(
@@ -132,7 +118,7 @@ describe("Alur KRS: mahasiswa → PA → kelas dosen (prototipe Bab 05–07)", (
 				where: eq(users.id, st.paId!),
 			}))!;
 			const otherPa = (await db.query.users.findFirst({
-				where: eq(users.id, 51),
+				where: and(eq(users.role, "pa"), ne(users.id, st.paId!)),
 			}))!;
 			const pending = await listPendingKrs(paUser as any);
 			ok(
@@ -180,10 +166,10 @@ describe("Alur KRS: mahasiswa → PA → kelas dosen (prototipe Bab 05–07)", (
 			v = await submitStudentKrs(st.id);
 			ok(v.status === "diajukan", "Ajukan ulang → kembali ke PA");
 			await setWin({
-				krsStartDate: "2026-11-20",
-				krsEndDate: "2026-11-25",
-				krsReviewEndDate: "2026-11-28",
-				krsRevisionEndDate: "2026-12-05",
+				krsStartDate: hari(-12),
+				krsEndDate: hari(-7),
+				krsReviewEndDate: hari(-4),
+				krsRevisionEndDate: hari(3),
 			});
 			const akd = (await db.query.users.findFirst({
 				where: eq(users.role, "akademik"),
@@ -212,12 +198,12 @@ describe("Alur KRS: mahasiswa → PA → kelas dosen (prototipe Bab 05–07)", (
 				"Akademik menyetujui menggantikan PA → Cetak KRS terbuka",
 			);
 			ok(enr.length === v.items.length, `Nama masuk ${enr.length} kelas dosen`);
-			ok(v.gate.canRevise, "Masa perbaikan masih buka → boleh revisi");
+			ok(!v.gate.canRevise, "Paketan: tidak ada revisi setelah disetujui");
 			await setWin({
-				krsStartDate: "2026-11-10",
-				krsEndDate: "2026-11-16",
-				krsReviewEndDate: "2026-11-19",
-				krsRevisionEndDate: "2026-11-22",
+				krsStartDate: hari(-22),
+				krsEndDate: hari(-16),
+				krsReviewEndDate: hari(-13),
+				krsRevisionEndDate: hari(-10),
 			});
 			v = await getStudentKrsView(st.id);
 			ok(
@@ -236,44 +222,9 @@ describe("Alur KRS: mahasiswa → PA → kelas dosen (prototipe Bab 05–07)", (
 		} catch (e: any) {
 			failures.push(String(e));
 		} finally {
-			await db
-				.update(students)
-				.set({
-					studentStatus: "aktif",
-					currentSemester: origSem,
-					subProgram: origSub,
-				})
-				.where(eq(students.id, st.id));
-			const reg = await db.query.studentSemesterRegistrations.findFirst({
-				where: and(
-					eq(studentSemesterRegistrations.studentId, st.id),
-					eq(studentSemesterRegistrations.termId, term.id),
-				),
-			});
-			if (reg) {
-				await db.delete(krsItems).where(eq(krsItems.registrationId, reg.id));
-				await db
-					.delete(studentSemesterRegistrations)
-					.where(eq(studentSemesterRegistrations.id, reg.id));
-			}
-			await db
-				.delete(courseEnrollments)
-				.where(
-					and(
-						eq(courseEnrollments.studentId, st.id),
-						eq(courseEnrollments.termId, term.id),
-					),
-				);
-			if (finId)
-				await db.delete(financeSemesters).where(eq(financeSemesters.id, finId));
-			if (snapReg)
-				await db.insert(studentSemesterRegistrations).values(snapReg);
-			if (snapItems.length) await db.insert(krsItems).values(snapItems);
-			if (snapEnr.length) await db.insert(courseEnrollments).values(snapEnr);
 			await setWin(orig);
-			console.log(
-				"Data uji dibersihkan, KRS asli dipulihkan, tanggal periode dikembalikan.",
-			);
+			await hapusMahasiswaUji(st.id);
+			await db.delete(courses).where(eq(courses.id, kelas.id));
 		}
 		expect(failures).toEqual([]);
 	}, 60000);

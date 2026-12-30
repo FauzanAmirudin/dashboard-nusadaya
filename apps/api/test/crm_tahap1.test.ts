@@ -16,6 +16,7 @@ import {
 } from "../src/db/schema";
 import { computeCrmChecklist } from "../src/lib/crm-checklist";
 import { JWT_SECRET } from "../src/middleware/auth";
+import { CRM_ALL_DONE, ensureMonitoringLogs } from "./crm-acc-uji";
 
 const run = Date.now();
 const tokens: Record<string, string> = {};
@@ -115,21 +116,8 @@ const auditOf = (id: number, action: string) =>
 		where: and(eq(auditLogs.studentId, id), eq(auditLogs.action, action)),
 	});
 
-/** Isi semua 12 indikator langsung di DB (kecuali yang dikecualikan) */
-const ALL_DONE = {
-	isMonitoringParent: true,
-	isMonitoringIndustry: true,
-	isVocabComplete: true,
-	practiceAttendance: true,
-	isOds1Report: true,
-	isOds2Report: true,
-	isOds3Report: true,
-	isOds4Report: true,
-	isOds5Report: true,
-	isPrammagangReport: true,
-	isMonthlyVideo: true,
-	isTriDharma: true,
-};
+const ALL_DONE = CRM_ALL_DONE;
+let parentLogId: number;
 
 let sid: number;
 let other: number;
@@ -180,7 +168,7 @@ afterAll(async () => {
 });
 
 describe("CRM: satu definisi checklist", () => {
-	it("12 indikator, sama dengan panel web", () => {
+	it("16 indikator (ODS 1–10), sama dengan panel web", () => {
 		expect(computeCrmChecklist(ALL_DONE).isComplete).toBe(true);
 		const { isComplete, missing } = computeCrmChecklist({
 			...ALL_DONE,
@@ -191,7 +179,7 @@ describe("CRM: satu definisi checklist", () => {
 		expect(missing).toEqual(["Video Konten Bulanan", "Kegiatan Tri Dharma"]);
 	});
 
-	it("ACC ditolak bila baru 10 item, diterima bila 12", async () => {
+	it("ACC ditolak bila baru 14 item, diterima bila 16", async () => {
 		await db
 			.update(crmData)
 			.set({ ...ALL_DONE, isMonthlyVideo: false, isTriDharma: false })
@@ -204,6 +192,7 @@ describe("CRM: satu definisi checklist", () => {
 		expect(rejected.json.message).toContain("Video Konten Bulanan");
 
 		await db.update(crmData).set(ALL_DONE).where(eq(crmData.studentId, sid));
+		parentLogId = await ensureMonitoringLogs(sid);
 		const ok = await call("POST", `/students/${sid}/crm/acc`, { as: "crm" });
 		expect(ok.status).toBe(200);
 		expect((await crmRow(sid))?.isAcc).toBe(true);
@@ -220,10 +209,12 @@ describe("CRM: satu definisi checklist", () => {
 	});
 
 	it("checklist turun: ACC dicabut, status ikut turun, dan tercatat", async () => {
-		const res = await call("PATCH", `/students/${sid}/crm`, {
-			as: "crm",
-			body: { isMonitoringParent: false },
-		});
+		// Monitoring otomatis: catatan orang tua satu-satunya diarsipkan
+		const res = await call(
+			"DELETE",
+			`/students/${sid}/crm/log/${parentLogId}`,
+			{ as: "crm" },
+		);
 		expect(res.status).toBe(200);
 		const row = await crmRow(sid);
 		expect([row?.isAcc, row?.status]).toEqual([false, "PROSES"]);
@@ -231,12 +222,12 @@ describe("CRM: satu definisi checklist", () => {
 		expect(log.summary).toContain("Monitoring Orang Tua");
 	});
 
-	it("halaman Status memakai 12 indikator", async () => {
+	it("halaman Status memakai 16 indikator", async () => {
 		const res = await call("GET", `/students/${sid}/progress`, {
 			as: "crm",
 		});
 		const crm = res.json.data.panels.find((p: any) => p.id === "crm");
-		expect([crm.total, crm.completed]).toEqual([12, 11]);
+		expect([crm.total, crm.completed]).toEqual([16, 15]);
 	});
 });
 
@@ -265,7 +256,7 @@ describe("CRM: PATCH hanya kolom form", () => {
 
 	it("tipe data salah ditolak", async () => {
 		for (const body of [
-			{ isMonitoringParent: "ya" },
+			{ isVocabComplete: "ya" },
 			{ odsDetails: "x" },
 			{ pramagangStartDate: "bukan-tanggal" },
 		]) {
@@ -365,7 +356,7 @@ describe("CRM: catatan orang tua & industri", () => {
 			).status,
 		).toBe(400);
 		expect((await auditOf(sid, "CRM_LOG_CREATED")).length).toBe(1);
-		// Catatan tidak menandai monitoring selesai (ditandai manual oleh CRM)
+		// Monitoring otomatis (PR #4): catatan orang tua mencentang Monitoring Orang Tua
 		await db
 			.update(crmData)
 			.set({ isMonitoringParent: false })
@@ -374,7 +365,7 @@ describe("CRM: catatan orang tua & industri", () => {
 			as: "crm",
 			body: { logText: "Telepon wali", logType: "orang_tua_masalah" },
 		});
-		expect((await crmRow(sid))?.isMonitoringParent).toBe(false);
+		expect((await crmRow(sid))?.isMonitoringParent).toBe(true);
 	});
 
 	it("hapus = arsip: baris tetap ada, tersembunyi, dan tercatat", async () => {
@@ -399,8 +390,10 @@ describe("CRM: catatan orang tua & industri", () => {
 			as: "mahasiswa",
 		});
 		expect(portal.json.data.logs.some((l: any) => l.id === log.id)).toBe(false);
-		const [audit] = await auditOf(sid, "CRM_LOG_ARCHIVED");
-		expect((audit.beforeData as any).logText).toBe("Wali dihubungi");
+		const audit = (await auditOf(sid, "CRM_LOG_ARCHIVED")).find(
+			(a) => a.entityId === log.id,
+		);
+		expect((audit?.beforeData as any).logText).toBe("Wali dihubungi");
 	});
 });
 

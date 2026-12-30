@@ -23,6 +23,8 @@ export interface ExtraData {
 	ayahIncome?: string;
 	ibuIncome?: string;
 	waliIncome?: string;
+	// Pilihan mahasiswa: ikut Rumah Juang atau tidak
+	rumahJuang?: boolean;
 }
 
 const toYear = (v: unknown): number | undefined => {
@@ -71,5 +73,6 @@ export function normalizeExtraData(input: unknown): ExtraData {
 		ayahIncome: oneOf(d.ayahIncome, INCOME_RANGE_OPTIONS),
 		ibuIncome: oneOf(d.ibuIncome, INCOME_RANGE_OPTIONS),
 		waliIncome: oneOf(d.waliIncome, INCOME_RANGE_OPTIONS),
+		rumahJuang: toBool(d.rumahJuang),
 	};
 }

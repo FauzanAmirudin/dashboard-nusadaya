@@ -904,6 +904,11 @@ export default function ResponseDetailPage() {
 								{data.period || "-"}
 							</span>
 
+							<span className="text-slate-500">Ikut Rumah Juang</span>
+							<span className="sm:col-span-2 font-medium mb-3 sm:mb-0">
+								{data.extraData?.rumahJuang ? "Ya" : "Tidak"}
+							</span>
+
 							<span className="text-slate-500">Rekomendasi</span>
 							<span className="sm:col-span-2 font-medium mb-3 sm:mb-0 [overflow-wrap:anywhere]">
 								{data.rekomendasi || "-"}

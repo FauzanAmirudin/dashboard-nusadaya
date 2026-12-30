@@ -12,6 +12,7 @@ import {
 	courses,
 	crmData,
 	dutySchedules,
+	morningAssemblyRecords,
 	odsAttendanceRecords,
 	practicumSchedules,
 	pramagangAttendanceRecords,
@@ -25,6 +26,7 @@ import { withCrmRow } from "../lib/crm-store";
 import { reconcileInternshipAcc } from "../lib/magang-prerequisites";
 import { hasRole } from "../lib/permissions";
 import { GradeCalculationService } from "../modules/academic/grade-calculation.service";
+import { pilihPercobaanTerbaik } from "../modules/academic/nilai-terbaik";
 import { notifyStudent } from "../modules/notifications/notify.service";
 // Helper to get current WIB date (YYYY-MM-DD) and time (HH:mm)
 /** Pasangan kolom rekap kehadiran yang boleh diisi manual (total, hadir) */
@@ -180,9 +182,12 @@ async function writeAttendanceAggregate(
 	}
 
 	// Agregasi dari tabel courseGrades untuk perkuliahan (karena dosen/akademik menginput absensi per mata kuliah)
-	const studentCourses = await db.query.courseGrades.findMany({
-		where: eq(courseGrades.studentId, studentId),
-	});
+	// MK yang diulang dihitung sekali, sama dengan aturan nilai di transkrip
+	const studentCourses = pilihPercobaanTerbaik(
+		await db.query.courseGrades.findMany({
+			where: eq(courseGrades.studentId, studentId),
+		}),
+	);
 	let courseTotalMeetings = 0;
 	let coursePresentMeetings = 0;
 	for (const cg of studentCourses) {
@@ -212,6 +217,18 @@ async function writeAttendanceAggregate(
 	const pramagangTotal = pramagangRecords.length;
 	const pramagangHadir = pramagangRecords.filter(
 		(r) => r.status === "hadir" || r.status === "izin",
+	).length;
+
+	// Baris Pagi (Threshold 06.22): tetap direkap walau tabnya disembunyikan (AKD-048)
+	const barisRecords = await db.query.morningAssemblyRecords.findMany({
+		where: eq(morningAssemblyRecords.studentId, studentId),
+	});
+	const barisTotal = barisRecords.length;
+	const barisTepatWaktu = barisRecords.filter(
+		(r) => r.status === "hadir" || r.status === "izin",
+	).length;
+	const barisTerlambat = barisRecords.filter(
+		(r) => r.status === "terlambat",
 	).length;
 
 	// Check if academicData exists
@@ -263,6 +280,13 @@ async function writeAttendanceAggregate(
 		existingData?.attendancePramagangTotal,
 		existingData?.attendancePramagangPresent,
 	);
+	const baris = settle(
+		"baris",
+		barisTotal,
+		barisTepatWaktu,
+		existingData?.attendanceBarisTotal,
+		existingData?.attendanceBarisPresent,
+	);
 	const aggregate = {
 		attendanceTotal: kelasPraktikumTotal,
 		attendancePresent: kelasPraktikumHadir,
@@ -272,6 +296,11 @@ async function writeAttendanceAggregate(
 		attendanceOdsPresent: ods.present,
 		attendancePramagangTotal: pramagang.total,
 		attendancePramagangPresent: pramagang.present,
+		attendanceBarisTotal: baris.total,
+		attendanceBarisPresent: baris.present,
+		attendanceBarisLate: baris.fromRecords
+			? barisTerlambat
+			: Math.max(barisTerlambat, existingData?.attendanceBarisLate ?? 0),
 		attendanceSynced: synced,
 	};
 
