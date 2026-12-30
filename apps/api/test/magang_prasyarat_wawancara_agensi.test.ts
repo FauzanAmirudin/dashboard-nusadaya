@@ -57,7 +57,7 @@ describe("Prasyarat Magang (aturan murni)", () => {
 			},
 		};
 		expect(computeMagangPrerequisites(base).missing).toEqual([
-			"SPP Semester 1 lunas",
+			"Cicilan Biaya Pendidikan Semester 1 lunas",
 		]);
 		expect(
 			computeMagangPrerequisites({
@@ -217,7 +217,9 @@ describe("Panel Magang: prasyarat ACC, wawancara, termin agensi", () => {
 		expect(r.status).toBe(200);
 		expect(r.json.data.ok).toBe(false);
 		expect(r.json.data.missing).toContain("ACC PMB");
-		expect(r.json.data.missing).toContain("SPP Semester 1 lunas");
+		expect(r.json.data.missing).toContain(
+			"Cicilan Biaya Pendidikan Semester 1 lunas",
+		);
 	});
 
 	it("ACC Magang ditolak bila prasyarat belum terpenuhi", async () => {

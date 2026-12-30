@@ -187,7 +187,7 @@ describe("Perbaikan temuan uji E2E (endpoint)", () => {
 		const r = await call("POST", "/finance/acc");
 		expect(r.status).toBe(400);
 		expect(r.json.code).toBe("FINANCE_CHECKLIST");
-		expect(r.json.message).toContain("SPP Semester 1");
+		expect(r.json.message).toContain("Cicilan Biaya Pendidikan Semester 1");
 	});
 
 	it("T-02: pos tidak berlaku butuh catatan, lalu dilewati saat ACC", async () => {

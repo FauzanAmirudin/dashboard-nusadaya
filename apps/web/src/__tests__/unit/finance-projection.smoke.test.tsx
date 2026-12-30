@@ -71,3 +71,24 @@ test("grafik komparasi: empat mode, toggle metrik, dan skala Y tetap ada", async
 		expect(html).toContain(t);
 	}
 });
+
+test("sumber tanpa target: tertulis belum diisi, bukan tercapai", () => {
+	const kosong = [
+		{ ...streams[0], target: 0, percentage: 0, sisa: 0, surplus: 2_000_000 },
+	];
+	const kartu = renderToString(
+		<FinanceStreamCards
+			streams={kosong}
+			total={total}
+			selectedCohort="all"
+			canEdit={false}
+			onOpenEditModal={() => {}}
+		/>,
+	);
+	const tabel = renderToString(
+		<FinanceProjectionTable streams={kosong} total={total} />,
+	);
+	expect(kartu).toContain("Target belum diisi");
+	expect(kartu).not.toContain("Target Terpenuhi");
+	expect(tabel).toContain("Target belum diisi");
+});
