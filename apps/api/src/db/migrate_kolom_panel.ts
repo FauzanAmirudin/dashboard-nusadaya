@@ -166,6 +166,124 @@ const KOLOM_PANEL_STEPS: { name: string; sql: string }[] = [
 				ADD COLUMN IF NOT EXISTS acc_checklist_keys jsonb;
 		`,
 	},
+	// Kolom berikut dulu hanya masuk lewat drizzle db:push, sehingga database
+	// produksi yang tidak memakai db:push belum memilikinya.
+	{
+		name: "video pra-magang & bulanan CRM",
+		sql: `
+			ALTER TABLE IF EXISTS crm_data
+				ADD COLUMN IF NOT EXISTS pramagang_video_status varchar(50) DEFAULT 'BELUM_DIUNGGAH',
+				ADD COLUMN IF NOT EXISTS pramagang_video_notes text,
+				ADD COLUMN IF NOT EXISTS pramagang_video_submitted_at timestamp,
+				ADD COLUMN IF NOT EXISTS pramagang_video_reviewed_at timestamp,
+				ADD COLUMN IF NOT EXISTS pramagang_video_reviewed_by integer,
+				ADD COLUMN IF NOT EXISTS monthly_video_link text,
+				ADD COLUMN IF NOT EXISTS monthly_video_title varchar(255),
+				ADD COLUMN IF NOT EXISTS monthly_video_platform varchar(50),
+				ADD COLUMN IF NOT EXISTS monthly_video_status varchar(50) DEFAULT 'BELUM_DIUNGGAH',
+				ADD COLUMN IF NOT EXISTS monthly_video_notes text,
+				ADD COLUMN IF NOT EXISTS monthly_video_submitted_at timestamp,
+				ADD COLUMN IF NOT EXISTS monthly_video_reviewed_at timestamp,
+				ADD COLUMN IF NOT EXISTS monthly_video_reviewed_by integer;
+			DO $$ BEGIN
+				IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'crm_data_pramagang_video_reviewed_by_users_id_fk') THEN
+					ALTER TABLE crm_data ADD CONSTRAINT crm_data_pramagang_video_reviewed_by_users_id_fk
+						FOREIGN KEY (pramagang_video_reviewed_by) REFERENCES users(id);
+				END IF;
+				IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'crm_data_monthly_video_reviewed_by_users_id_fk') THEN
+					ALTER TABLE crm_data ADD CONSTRAINT crm_data_monthly_video_reviewed_by_users_id_fk
+						FOREIGN KEY (monthly_video_reviewed_by) REFERENCES users(id);
+				END IF;
+			END $$;
+		`,
+	},
+	{
+		name: "MoU, Suhan, asesmen & pra-paspor magang",
+		sql: `
+			-- MOU menggantikan MOA, Asesmen menggantikan PDT. Data lama disalin sekali,
+			-- hanya saat kolom barunya pertama kali dibuat (sama dengan migrate_magang_suhan_asesmen.ts).
+			DO $$
+			DECLARE
+				kolom text[];
+			BEGIN
+				IF to_regclass('internship_data') IS NULL THEN
+					RETURN;
+				END IF;
+				SELECT array_agg(column_name::text) INTO kolom
+				FROM information_schema.columns
+				WHERE table_schema = current_schema() AND table_name = 'internship_data';
+
+				IF NOT ('mou_ready' = ANY (kolom)) THEN
+					ALTER TABLE internship_data
+						ADD COLUMN mou_ready boolean DEFAULT false,
+						ADD COLUMN IF NOT EXISTS mou_date timestamp,
+						ADD COLUMN IF NOT EXISTS mou_notes text;
+					IF kolom @> ARRAY['moa_ready', 'moa_date', 'moa_notes'] THEN
+						UPDATE internship_data
+						SET mou_ready = coalesce(moa_ready, false), mou_date = moa_date, mou_notes = moa_notes
+						WHERE moa_ready OR moa_date IS NOT NULL OR moa_notes IS NOT NULL;
+					END IF;
+				END IF;
+
+				IF NOT ('asesmen_ready' = ANY (kolom)) THEN
+					ALTER TABLE internship_data
+						ADD COLUMN asesmen_ready boolean DEFAULT false,
+						ADD COLUMN IF NOT EXISTS asesmen_date timestamp;
+					IF kolom @> ARRAY['pdt_ready', 'pdt_date'] THEN
+						UPDATE internship_data
+						SET asesmen_ready = coalesce(pdt_ready, false), asesmen_date = pdt_date
+						WHERE pdt_ready OR pdt_date IS NOT NULL;
+					END IF;
+				END IF;
+			END $$;
+			ALTER TABLE IF EXISTS internship_data
+				ADD COLUMN IF NOT EXISTS mou_ready boolean DEFAULT false,
+				ADD COLUMN IF NOT EXISTS mou_date timestamp,
+				ADD COLUMN IF NOT EXISTS mou_notes text,
+				ADD COLUMN IF NOT EXISTS suhan_ready boolean DEFAULT false,
+				ADD COLUMN IF NOT EXISTS suhan_no text,
+				ADD COLUMN IF NOT EXISTS suhan_date timestamp,
+				ADD COLUMN IF NOT EXISTS suhan_notes text,
+				ADD COLUMN IF NOT EXISTS asesmen_ready boolean DEFAULT false,
+				ADD COLUMN IF NOT EXISTS asesmen_date timestamp,
+				ADD COLUMN IF NOT EXISTS asesmen_result text,
+				ADD COLUMN IF NOT EXISTS asesmen_notes text,
+				ADD COLUMN IF NOT EXISTS asesmen_pernyataan_ready boolean DEFAULT false,
+				ADD COLUMN IF NOT EXISTS pra_paspor_los boolean DEFAULT false,
+				ADD COLUMN IF NOT EXISTS mitra_penempatan_nama text;
+		`,
+	},
+	{
+		name: "tagihan pembayaran PMB",
+		sql: `
+			ALTER TABLE IF EXISTS pmb_payment_plan
+				ADD COLUMN IF NOT EXISTS billing_type text DEFAULT 'va',
+				ADD COLUMN IF NOT EXISTS billing_number text,
+				ADD COLUMN IF NOT EXISTS billing_bank_name text,
+				ADD COLUMN IF NOT EXISTS billing_account_holder text,
+				ADD COLUMN IF NOT EXISTS billing_due_date timestamp,
+				ADD COLUMN IF NOT EXISTS billing_issued_at timestamp,
+				ADD COLUMN IF NOT EXISTS billing_issued_by integer;
+			DO $$ BEGIN
+				IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'pmb_payment_plan_billing_issued_by_users_id_fk') THEN
+					ALTER TABLE pmb_payment_plan ADD CONSTRAINT pmb_payment_plan_billing_issued_by_users_id_fk
+						FOREIGN KEY (billing_issued_by) REFERENCES users(id);
+				END IF;
+			END $$;
+		`,
+	},
+	{
+		// Langkah sendiri: nilai enum baru tidak boleh dipakai dalam transaksi yang sama
+		name: "status mahasiswa menunggu_pembayaran",
+		sql: `
+			DO $$
+			BEGIN
+				IF to_regtype('student_status') IS NOT NULL THEN
+					ALTER TYPE student_status ADD VALUE IF NOT EXISTS 'menunggu_pembayaran' AFTER 'lulus';
+				END IF;
+			END $$;
+		`,
+	},
 ];
 
 export async function runKolomPanelSteps(sql: {
